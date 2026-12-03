@@ -437,6 +437,11 @@ leaving the page warns before losing it. Each edit is validated immediately by t
 staging validator and its errors are shown next to the field: a `StagingError` (Layer 0 §4.7, CA4-180) with a `field_path` beside that field, one with `field_path=None` at the top of the object's form. Editing the same object again
 replaces its edit.
 
+**Active or pending `add` (CA4-230).** Where this specification offers, counts or finds objects
+that are "active or pending `add`", it means the objects of the candidate composition (§6.3): the
+active generation with the change set's edits applied. A pending `add` counts; a pending `replace`
+counts with its new definition only; a pending `remove` excludes the object.
+
 ### 6.3 Preview
 
 `preview_change_set(change_set)` asks Layer 0 to stage the candidate composition (§4.7) and returns:
@@ -1610,11 +1615,18 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   copy of a descriptor.
 - **Goals (CA4-229).** `goals/list` (`room_id`, optional `change_set`) returns, in
   `reaction_descriptor_id` order, each goal offered for that Room by the §6.5 "Goal device needs"
-  rule, over the active generation plus the change set's pending `add` edits: its
+  rule, over the active generation plus the change set's pending edits (§6.2 "Active or pending
+  `add`", CA4-230): its
   `reaction_descriptor_id`, `version` and label key, and its channel needs. It also returns, for
   each pending `add` of a Reaction in the change set whose subject is that Room, the needs of its
   current fields: one channel need per member intent and one generated-producer need per trigger or
-  input on a core-generated fact. A need is
+  input on a core-generated fact. The query does not stage these Reactions, because their fields
+  may still be empty decisions (CA4-230). It reads only the fields the needs derive from: a member
+  whose `action_intent` is a string gives a channel need; a trigger or input that is an object
+  whose `fact_type` a core-generated rule produces gives a generated-producer need; a Reaction whose
+  `subject` is not an object naming that Room is not listed. A field that is `null`, absent or of
+  another type gives no need, and the query reports no error for it: its staging errors come from
+  `change_set/validate_edit` and preview (§6.2, §6.3). A need is
   `{kind: "channel" | "generated_producer", met, suggestion_keys, template_ids}`, with
   `actuation_adapter_ids` for a channel need and the produced `FactRef` for a generated-producer
   need; `met` is true when an active object or pending `add` meets it, and `suggestion_keys` and
@@ -1795,6 +1807,11 @@ configuration are running?" after an update, without access to the Home Assistan
   `device_sibling` is not selectable with them.
   "Dismiss all" on the group dismisses each key, and a light added to the area later appears in
   the group's count. `goals/list` for a Room id that does not exist returns "not found".
+- Goals over pending edits (CA4-230): with a pending routine Reaction `add` whose `trigger` is
+  `null` and whose bundle has one `light_state` member, `goals/list` returns its channel need and
+  no generated-producer need, with no error; with an empty bundle it returns no channel need. With
+  a pending `remove` of the Room's only light Actuator, the channel need is not `met`; with a
+  pending `remove` of the Room, `goals/list` returns "not found".
 - Learning (CA4-199): after the Rooms, occupancy Sensors and lights of the first start are applied,
   Learning lists the derived survival and routine instances of each Room without any form;
   disabling one and changing an exposed parameter are accepted; editing its scope, bindings or
