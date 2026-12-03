@@ -729,7 +729,8 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
 5. **Configuration compatibility across beta builds.** `CLAUDE.md` says "No backward
    compatibility: sole user". With testers, every update must keep their committed
    configuration (Layer 0 §4.7 code upgrade and legacy-archive migration already exist).
-   Open developer decision; until it is taken, B0 does not ship.
+   Decided 2026-12-03: keep compatibility across beta builds; rule in `CLAUDE.md` "Code rules" and
+   `CODE_RULES.md`. Packaging (item 1) adds a fixture of the previous released build per release.
 6. **Onboarding with many HA entities.** Device and configuration suggestions (Layer 8 §6.5)
    are too many for a first-time administrator even in a small home (home, 2026-12-02: 73 open
    device cards). CA4-229 specified (planning `c0beecbf`): Layer 8 §6.5 "Goal device needs",
@@ -747,7 +748,8 @@ diagnostics; an update to a later beta build keeps the configuration.
 before N3. Codex works one slice at a time in this worktree.
 - Week of 3–7 December: the developer decides item 5 (B-a), then Claude writes its process rule
   and updates `CLAUDE.md`; N4b is already reviewed (fix `6314fe6e`); deployment of I8 up to
-  N4b at home and lab check of N2, P-RESTART, N4a and N4b (authorization required); Codex ONB-1
+  N4b at home and lab check of N2, P-RESTART, N4a and N4b (authorized 2026-12-03, waiting for
+  access to the home network); Codex ONB-1
   (backend: goal device needs, `goals/list`, group `room_id`), then ONB-2 (forms:
   `actuator_channel`, generated-producer fields, Sensor multiple selection).
 - Week of 8–12 December: Codex ONB-3 (panel: goals step, per-Room groups), then item 2

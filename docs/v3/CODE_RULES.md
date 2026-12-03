@@ -57,6 +57,8 @@ Catch the narrowest useful exception and handle it visibly; never use `except Ex
 
 V3 starts clean: do not migrate V2 configuration, history, runtime state, or learning into V3. Once a V3 public contract exists, treat changes to it as potentially breaking and assess them explicitly. Review `unique_id`, entity and device identifiers, entity semantics, config-entry data/options, V3 migration schemas, states, attributes, services/actions, diagnostics, and saved data before changing them. Record the affected consumers and the compatibility or cutover decision; never add V2 compatibility implicitly.
 
+From closed beta 0 on (developer decision 2026-12-03), every build keeps the committed configuration, history and stored state of any earlier released beta build. A stored-format change (manifest, layer archives, SQLite schemas, HA storage helpers) ships with its migration through the Layer 0 §4.7 code-upgrade path and a test that loads data written by the previous released build. A change that cannot migrate stops for a developer decision before code.
+
 ## Verification evidence
 
 Each test must exercise a specified behavior, requirement, invariant, boundary, error condition, state transition, regression, or meaningful property. Coverage percentage is not the primary objective; do not add tests solely to execute uncovered lines. For a bug fix, demonstrate the new regression test failing on the previous implementation for the expected reason before applying the fix. Apply the five testing techniques in `DEVELOPMENT_POLICY.md` to changed code as the proportional-rigor rule (P-14) requires: always for decision, safety, authority, persistence-integrity and temporal logic; focused behavioral tests for wiring and plumbing.
