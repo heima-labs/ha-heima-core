@@ -215,6 +215,72 @@ def test_pending_routine_needs_follow_pending_sensor_and_actuator():
     assert [need["met"] for need in staged[0]["needs"]] == [False, False]
 
 
+def _pending_routine_needs(change_set):
+    decoded = decode_change_set(change_set)
+    generation = SuggestionGeneration(
+        decoded.definitions.rooms,
+        decoded.definitions.zones,
+        decoded.definitions.persons,
+        decoded.definitions.sensors,
+        decoded.definitions.actuators,
+    )
+    return _needs(generation, _snapshot(), "living", decoded.layer5_edits)[1]
+
+
+@pytest.mark.spec("CA4-230/S1")
+def test_pending_routine_with_empty_trigger_keeps_channel_need():
+    change_set = routine_change_set()
+    reaction = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    reaction["payload"]["canonical_descriptor_configuration"]["trigger"] = None
+    staged = _pending_routine_needs(change_set)
+    assert [need["kind"] for need in staged[0]["needs"]] == ["channel"]
+    assert staged[0]["needs"][0]["met"] is True
+
+
+@pytest.mark.spec("CA4-230/S2")
+@pytest.mark.parametrize("bundle", [[], None, [{"action_intent": None}]])
+def test_pending_routine_with_incomplete_bundle_keeps_producer_need(bundle):
+    change_set = routine_change_set()
+    reaction = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    reaction["payload"]["canonical_descriptor_configuration"]["bundle"] = bundle
+    staged = _pending_routine_needs(change_set)
+    assert [need["kind"] for need in staged[0]["needs"]] == ["generated_producer"]
+    assert staged[0]["needs"][0]["met"] is True
+
+
+@pytest.mark.spec("CA4-230/S2")
+def test_pending_routine_skips_invalid_members_but_reads_later_valid_member():
+    change_set = routine_change_set()
+    reaction = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    bundle = reaction["payload"]["canonical_descriptor_configuration"]["bundle"]
+    reaction["payload"]["canonical_descriptor_configuration"]["bundle"] = [
+        None,
+        {"action_intent": None},
+        *bundle,
+    ]
+    staged = _pending_routine_needs(change_set)
+    assert [need["kind"] for need in staged[0]["needs"]] == ["channel", "generated_producer"]
+
+
+@pytest.mark.spec("CA4-230/S3")
+def test_pending_routine_without_subject_or_configuration():
+    change_set = routine_change_set()
+    reaction = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    reaction["payload"]["subject"] = None
+    assert _pending_routine_needs(change_set) == []
+    del reaction["payload"]["subject"]
+    reaction["payload"]["subject"] = {
+        "scope": "room",
+        "room_id": "living",
+        "zone_id": None,
+        "room_ids": None,
+    }
+    del reaction["payload"]["canonical_descriptor_configuration"]
+    staged = _pending_routine_needs(change_set)
+    assert len(staged) == 1
+    assert staged[0]["needs"] == []
+
+
 def test_pending_occupancy_need_matches_room_evidence_and_offers_motion():
     decoded = decode_change_set(routine_change_set())
     room = Room("living", "kitchen", None, 0)

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from copy import deepcopy
 from hashlib import sha256
 from types import SimpleNamespace
 
@@ -44,6 +45,7 @@ from tests.v3.support.first_start_builders import (
     stage_first_start_preview,
     stage_routine,
 )
+from tests.v3.support.successor_builders import successor_edit
 
 
 @pytest.mark.spec("CA4-216/S3")
@@ -824,6 +826,97 @@ def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
     )
     assert admin.results[1][1]["goals"] is None
     assert admin.results[1][1]["staged_reactions"] == []
+
+
+def _successor_goals(monkeypatch, edits, *, room_id="living"):
+    base = stage_routine(routine_change_set())
+    monkeypatch.setattr(
+        object_websocket,
+        "snapshot_suggestion_ha",
+        lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
+    )
+    reaction = deepcopy(
+        next(edit for edit in routine_change_set()["edits"] if edit["object_kind"] == "reaction")
+    )
+    reaction["object_id"] = "pending_lights"
+    reaction["payload"]["reaction_id"] = "pending_lights"
+    edits.append(reaction)
+    edits.sort(key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"]))
+    commands, hass = _commands(monkeypatch, active_composition=base)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass,
+            admin,
+            {
+                "id": 1,
+                "room_id": room_id,
+                "change_set": {
+                    "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                    "edits": edits,
+                },
+            },
+        )
+    )
+    assert admin.errors == []
+    return admin.results[0][1]
+
+
+def _base_object(kind, object_id):
+    base = stage_routine(routine_change_set())
+    objects = getattr(
+        base.registry, {"room": "rooms", "sensor": "sensors", "actuator": "actuators"}[kind]
+    )
+    return objects.by_id[object_id]
+
+
+@pytest.mark.spec("CA4-230/S4")
+def test_goals_query_pending_actuator_remove_unmeets_channel(monkeypatch):
+    result = _successor_goals(
+        monkeypatch,
+        [successor_edit("actuator", "lamp", _base_object("actuator", "lamp"), "remove", None)],
+    )
+    assert result["errors"] == []
+    needs = result["staged_reactions"][0]["needs"]
+    assert needs[0]["kind"] == "channel"
+    assert needs[0]["met"] is False
+
+
+@pytest.mark.spec("CA4-230/S5")
+def test_goals_query_pending_sensor_move_unmeets_old_room_producer(monkeypatch):
+    sensor = _base_object("sensor", "motion")
+    moved = deepcopy(
+        next(
+            item
+            for item in object_websocket._objects(stage_routine(routine_change_set()), "sensor")
+            if item["object_id"] == "motion"
+        )["definition"]
+    )
+    moved["where"] = {"scope": "room", "room_id": "kitchen", "zone_id": None, "room_ids": None}
+    room = deepcopy(
+        next(edit for edit in routine_change_set()["edits"] if edit["object_kind"] == "room")
+    )
+    room["object_id"] = "kitchen"
+    room["payload"]["room_id"] = "kitchen"
+    result = _successor_goals(
+        monkeypatch,
+        [room, successor_edit("sensor", "motion", sensor, "replace", moved)],
+    )
+    assert result["errors"] == []
+    needs = result["staged_reactions"][0]["needs"]
+    assert needs[1]["kind"] == "generated_producer"
+    assert needs[1]["met"] is False
+
+
+@pytest.mark.spec("CA4-230/S6")
+def test_goals_query_pending_room_remove_is_not_found(monkeypatch):
+    result = _successor_goals(
+        monkeypatch,
+        [successor_edit("room", "living", _base_object("room", "living"), "remove", None)],
+    )
+    assert result["errors"] == []
+    assert result["goals"] is None
+    assert result["staged_reactions"] == []
 
 
 def test_goals_query_admin_readiness_and_decode_errors(monkeypatch):

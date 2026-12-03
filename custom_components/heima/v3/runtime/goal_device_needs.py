@@ -1,6 +1,5 @@
 """Derive Room goal device needs from registered contracts and a HA snapshot."""
 
-from collections.abc import Mapping
 from typing import cast
 
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
@@ -145,23 +144,33 @@ def derive_goal_device_needs(
     for edit in layer5_edits:
         if edit["object_kind"] != "reaction" or edit["operation"] != "add":
             continue
-        payload = cast(Mapping[str, object], edit["payload"])
-        subject = cast(Mapping[str, object], payload["subject"])
-        if subject.get("scope") != "room" or subject.get("room_id") != room_id:
+        payload = cast(dict[str, object], edit["payload"])
+        subject = payload.get("subject")
+        if (
+            not isinstance(subject, dict)
+            or subject.get("scope") != "room"
+            or subject.get("room_id") != room_id
+        ):
             continue
-        config = cast(Mapping[str, object], payload["canonical_descriptor_configuration"])
-        needs = [
-            need
-            for member in cast(list[dict[str, object]], config["bundle"])
-            if (
-                need := _channel_need(
-                    cast(str, member["action_intent"]), definitions, suggestions, snapshot, room_id
-                )
-            )
-            is not None
-        ]
-        trigger = cast(Mapping[str, object], config["trigger"])
-        if trigger["fact_type"] in ("occupancy", "occupancy.physical"):
-            needs.append(_occupancy_need(definitions, suggestions, room_id))
+        config = payload.get("canonical_descriptor_configuration")
+        needs = []
+        if isinstance(config, dict):
+            bundle = config.get("bundle")
+            if isinstance(bundle, list):
+                for member in bundle:
+                    if not isinstance(member, dict):
+                        continue
+                    intent = member.get("action_intent")
+                    if not isinstance(intent, str):
+                        continue
+                    need = _channel_need(intent, definitions, suggestions, snapshot, room_id)
+                    if need is not None:
+                        needs.append(need)
+            trigger = config.get("trigger")
+            if isinstance(trigger, dict) and trigger.get("fact_type") in (
+                "occupancy",
+                "occupancy.physical",
+            ):
+                needs.append(_occupancy_need(definitions, suggestions, room_id))
         staged.append({"reaction_id": edit["object_id"], "needs": needs})
     return goals, staged
