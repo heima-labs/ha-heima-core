@@ -54,9 +54,11 @@ test('buttons depend on current mode and exact preconditions', () => {
 
 test('first-start progress follows applied objects in approved section order', () => {
   assert.equal(setupStep({}), 'house');
-  assert.equal(setupStep({room: [{}]}), 'devices');
-  assert.equal(setupStep({room: [{}], sensor: [{}]}), 'people');
+  assert.equal(setupStep({room: [{}]}), 'automations');
+  assert.equal(setupStep({room: [{}], sensor: [{}]}), 'automations');
   assert.equal(setupStep({room: [{}], actuator: [{}], person: [{}]}), 'automations');
+  assert.equal(setupStep({room: [{}], reaction: [{}]}), 'devices');
+  assert.equal(setupStep({room: [{}]}, true), 'devices');
   assert.equal(setupStep({room: [{}], fusion_rule: [{}], person: [{}], reaction: [{}]}), null);
 });
 

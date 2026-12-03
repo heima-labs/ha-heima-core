@@ -47,6 +47,9 @@ class HeimaV3Panel extends LitElement {
     _suggestions: {state: true},
     _showDismissed: {state: true},
     _suggestionSelection: {state: true},
+    _edits: {state: true},
+    _goalsByRoom: {state: true},
+    _draftNeeds: {state: true},
     _selected: {state: true},
     _renameName: {state: true},
     _renameGroup: {state: true},
@@ -96,6 +99,9 @@ class HeimaV3Panel extends LitElement {
     this._suggestions = [];
     this._showDismissed = false;
     this._suggestionSelection = [];
+    this._goalsByRoom = {};
+    this._goalsSerial = 0;
+    this._draftNeeds = [];
     this._reactionItems = [];
     this._selected = null;
     this._renameName = '';
@@ -133,6 +139,7 @@ class HeimaV3Panel extends LitElement {
     this._readError = false;
     this._setupStep = undefined;
     this._setupActive = false;
+    this._goalsSkipped = false;
     this._authoritySelection = null;
     this._dispositionChoices = {};
     this._pendingAction = null;
@@ -177,6 +184,7 @@ class HeimaV3Panel extends LitElement {
       this._loadPanelReads();
       this._loadSetupProgress();
     }
+    if (changed.has('_items') || changed.has('_edits')) this._loadGoals();
   }
 
   async _loadSession() {
@@ -246,7 +254,7 @@ class HeimaV3Panel extends LitElement {
       const responses = await Promise.all(kinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
       this._setupStep = setupStep(Object.fromEntries(kinds.map((kind, i) =>
-        [kind, responses[i].objects])));
+        [kind, responses[i].objects])), this._goalsSkipped);
       if (this._setupActive && this._setupStep) this._navigate(this._setupStep);
       if (!this._setupStep) this._setupActive = false;
     } catch { this._setupStep = undefined; }
@@ -256,6 +264,40 @@ class HeimaV3Panel extends LitElement {
     if (!this._setupStep) return;
     this._setupActive = true;
     this._navigate(this._setupStep);
+  }
+
+  _skipGoals() {
+    this._goalsSkipped = true;
+    this._setupStep = 'devices';
+    this._navigate('devices');
+  }
+
+  async _loadGoals() {
+    if (!this.hass || !this._session?.roles?.includes('administrator') ||
+      !['automations', 'devices'].includes(this._address.section) ||
+      this._baseGeneration === undefined) return;
+    const serial = ++this._goalsSerial;
+    const pendingRooms = new Set(this._edits.filter(edit => edit.object_kind === 'reaction' &&
+      edit.operation === 'add' && edit.payload?.subject?.scope === 'room')
+      .map(edit => edit.payload.subject.room_id));
+    const rooms = candidateObjects('room', this._items, this._edits).filter(room =>
+      this._address.section === 'automations' || pendingRooms.has(room.id));
+    try {
+      const results = await Promise.all(rooms.map(room => this.hass.callWS({
+        type: 'heima/v3/goals/list', room_id: room.id,
+        change_set: changeSet(this._baseGeneration, this._edits)})));
+      if (serial === this._goalsSerial) this._goalsByRoom = Object.fromEntries(rooms.map((room, i) =>
+        [room.id, results[i]]));
+    } catch { if (serial === this._goalsSerial) this._goalsByRoom = {}; }
+  }
+
+  _chooseGoal(roomId, goal) {
+    const descriptor = this._descriptors.find(item =>
+      item.reaction_descriptor_id === goal.reaction_descriptor_id && item.version === goal.version);
+    if (!descriptor) return;
+    this._startDraft('reaction', descriptor);
+    this._setDraftPayload('/subject', {...this._draft.payload,
+      subject: {scope: 'room', room_id: roomId}});
   }
 
   _setAuthorityPerson(id, checked) {
@@ -558,6 +600,16 @@ class HeimaV3Panel extends LitElement {
     } catch { this._dataError = true; }
   }
 
+  async _dismissAllSuggestions(suggestions) {
+    try {
+      for (const suggestion of suggestions.filter(item => !item.dismissed)) {
+        await this.hass.callWS({type: 'heima/v3/suggestions/dismiss',
+          key: suggestion.key, operation_id: crypto.randomUUID()});
+      }
+      await this._loadObjects();
+    } catch { this._dataError = true; }
+  }
+
   _suggestionEntityId(suggestion) {
     return suggestion.object_kind === 'sensor'
       ? suggestion.definition.binding?.entity_id : suggestion.definition.entity_id;
@@ -601,6 +653,13 @@ class HeimaV3Panel extends LitElement {
       (this._items[kind] || []).map(item => item.definition?.device_id).filter(Boolean)));
     const groups = suggestionGroups(this._suggestions, section, registeredDevices);
     if (!['house', 'devices', 'people'].includes(section)) return '';
+    if (section === 'devices') return html`<section class="suggestions">
+      <h3>${this._t('suggestions')}</h3>
+      <label class="suggestion-toggle"><input type="checkbox" .checked=${this._showDismissed}
+        @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}>
+        ${this._t('show_dismissed')}</label>
+      ${groups.length ? groups.map(group => this._renderDeviceSuggestionGroup(group))
+        : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section>`;
     return html`<section class="suggestions"><h3>${this._t('suggestions')}</h3>
       <label class="suggestion-toggle"><input type="checkbox" .checked=${this._showDismissed}
         @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}>
@@ -649,6 +708,67 @@ class HeimaV3Panel extends LitElement {
             ${this._t('accept_group', {count: selected.length})}</button>`;
         })() : ''}
       </article>`) : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section>`;
+  }
+
+  _renderDeviceSuggestionCard(suggestion, selectable = false) {
+    return html`<div class="suggestion">
+      ${selectable ? html`<input type="checkbox" ?disabled=${this._isSuggestionStaged(suggestion)}
+        .checked=${this._suggestionSelection.includes(
+          `${suggestion.key.source}\0${suggestion.key.source_id}`)}
+        aria-label=${this._t('select_suggestion')}
+        @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}>` : ''}
+      <strong>${this._suggestionTitle(suggestion)}</strong>
+      <p>${this._suggestionSummary(suggestion)}</p>
+      ${(suggestion.required_decisions || []).map(path => html`<p>${this._t('confirm_decision',
+        {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}</p>`)}
+      ${suggestion.question ? html`<p>${this._t(suggestion.question)}</p>` : ''}
+      ${suggestion.dismissed ? html`<button @click=${() => this._dismissSuggestion(suggestion, true)}
+        >${this._t('restore_suggestion')}</button>` : html`<button
+        ?disabled=${this._isSuggestionStaged(suggestion)}
+        @click=${() => this._startSuggestion(suggestion)}>${this._t(this._isSuggestionStaged(suggestion)
+          ? 'suggestion_staged' : 'accept_suggestion')}</button><button
+        @click=${() => this._dismissSuggestion(suggestion)}>${this._t('dismiss_suggestion')}</button>`}
+    </div>`;
+  }
+
+  _renderDeviceSuggestionGroup(group) {
+    const roomId = group.key.startsWith('room:')
+      ? group.key.slice('room:'.length) : null;
+    const staged = roomId ? this._goalsByRoom?.[roomId]?.staged_reactions || [] : [];
+    const pendingIds = new Set(this._edits.filter(edit => edit.object_kind === 'reaction' &&
+      edit.operation === 'add' && edit.payload?.subject?.scope === 'room' &&
+      edit.payload.subject.room_id === roomId).map(edit => edit.object_id));
+    const openKeys = new Set(staged.filter(item => pendingIds.has(item.reaction_id))
+      .flatMap(item => item.needs || []).flatMap(need => need.suggestion_keys || [])
+      .map(key => `${key.source}\0${key.source_id}`));
+    const open = group.items.filter(item => roomId && !item.dismissed &&
+      openKeys.has(`${item.key.source}\0${item.key.source_id}`));
+    const other = group.items.filter(item => !open.includes(item));
+    const selectable = item => !item.dismissed && (item.key.source === 'actuator_entity' ||
+      (roomId && item.key.source === 'discovery_entity' &&
+        (item.template_id === 'layer2.occupancy_evidence' ||
+          item.template_id?.startsWith('layer2.environmental.'))));
+    const selected = other.filter(item => selectable(item) &&
+      this._suggestionSelection.includes(`${item.key.source}\0${item.key.source_id}`));
+    const actuatorBatch = selected.length > 1 && !!selected[0].grouping_key && selected.every(item =>
+      item.key.source === 'actuator_entity' && item.grouping_key === selected[0].grouping_key);
+    const sensorBatch = roomId && selected.length > 1 && selected.every(item =>
+      item.key.source === 'discovery_entity');
+    return html`<article class="suggestion-group">
+      <h4>${roomId ? this._t('suggested_room', {id: roomId}) : group.key === 'no-room'
+        ? this._t('no_room') : group.key.startsWith('device:')
+          ? this._t('suggested_device', {id: group.key.slice(7)}) : ''}</h4>
+      ${open.map(item => this._renderDeviceSuggestionCard(item))}
+      ${group.key.startsWith('room:') || group.key === 'no-room' ? html`<details><summary>${this._t('other_devices_in_room',
+        {count: other.filter(item => !item.dismissed).length})}</summary>
+        ${other.map(item => this._renderDeviceSuggestionCard(item, selectable(item)))}
+        <button ?disabled=${!(actuatorBatch || sensorBatch)} @click=${() => actuatorBatch
+          ? this._startSuggestionBatch(selected) : this._startSensorBatch(selected)}
+          >${this._t('accept_group', {count: selected.length})}</button></details>`
+        : other.map(item => this._renderDeviceSuggestionCard(item))}
+      <button @click=${() => this._dismissAllSuggestions(group.items)}
+        >${this._t('dismiss_all')}</button>
+    </article>`;
   }
 
   _answerSuggestionQuestion(answer) {
@@ -921,8 +1041,10 @@ class HeimaV3Panel extends LitElement {
   async _loadDraftNeed() {
     const draft = this._draft;
     const serial = ++this._needSerial;
-    if (draft?.kind !== 'reaction' || draft.current || draft.payload.subject?.scope !== 'room') {
+    if (draft?.kind !== 'reaction' || draft.current || draft.payload.subject?.scope !== 'room' ||
+      !draft.payload.subject.room_id) {
       this._draftNeed = null;
+      this._draftNeeds = [];
       this._draftNeedBinding = null;
       return;
     }
@@ -936,11 +1058,15 @@ class HeimaV3Panel extends LitElement {
         room_id: payload.subject.room_id,
         change_set: changeSet(this._baseGeneration, putEdit(this._edits, edit))});
       if (serial !== this._needSerial || !this._needMatchesDraft(binding)) return;
-      if (response.errors?.length || response.goals == null) { this._draftNeed = null; return; }
-      this._draftNeed = response.staged_reactions?.find(item =>
-        item.reaction_id === payload.reaction_id)?.needs?.find(item =>
-          item.kind === 'generated_producer') || null;
-    } catch { if (serial === this._needSerial && this._needMatchesDraft(binding)) this._draftNeed = null; }
+      if (response.errors?.length || response.goals == null) {
+        this._draftNeed = null; this._draftNeeds = []; return;
+      }
+      this._draftNeeds = response.staged_reactions?.find(item =>
+        item.reaction_id === payload.reaction_id)?.needs || [];
+      this._draftNeed = this._draftNeeds.find(item => item.kind === 'generated_producer') || null;
+    } catch { if (serial === this._needSerial && this._needMatchesDraft(binding)) {
+      this._draftNeed = null; this._draftNeeds = [];
+    } }
   }
 
   _needMatchesDraft(binding) {
@@ -999,9 +1125,36 @@ class HeimaV3Panel extends LitElement {
     const flow = {...this._deviceFlow, consumer: this._draft};
     this._startSuggestion(suggestion);
     if (this._draft && this._draft !== flow.consumer) {
+      if (flow.kind === 'sensor' && flow.consumer.payload.subject?.scope === 'room') {
+        const payload = rederiveSuggestionId(suggestion, {...this._draft.payload,
+          where: structuredClone(flow.consumer.payload.subject)},
+        this._takenSuggestionIds('sensor'));
+        this._draft = {...this._draft, payload, decisionBaseline: structuredClone(payload),
+          requiredDecisions: this._draft.requiredDecisions.filter(path => path !== '/where')};
+      }
       this._deviceFlow = flow;
       this._draft = {...this._draft, deviceFlow: true};
     }
+  }
+
+  _chooseGoalNeedSuggestion(suggestion) {
+    this._deviceFlow = {path: null, kind: suggestion.object_kind, pairs: [], showAll: false};
+    this._chooseDeviceSuggestion(suggestion);
+  }
+
+  _renderGoalNeedCards() {
+    if (this._draft?.kind !== 'reaction' || this._draft.current ||
+      this._draft.payload.subject?.scope !== 'room') return '';
+    const keys = new Set((this._draftNeeds || []).flatMap(need => need.suggestion_keys || [])
+      .map(key => `${key.source}\0${key.source_id}`));
+    const offers = (this._suggestions || []).filter(item => !item.dismissed &&
+      item.room_id === this._draft.payload.subject.room_id &&
+      keys.has(`${item.key.source}\0${item.key.source_id}`));
+    return offers.length ? html`<section class="suggestions"><h3>${this._t('goal_needs')}</h3>
+      ${offers.map(item => html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
+        <p>${this._suggestionSummary(item)}</p><button
+        @click=${() => this._chooseGoalNeedSuggestion(item)}>${this._t('accept_suggestion')}</button>
+      </div>`)}</section>` : '';
   }
 
   _chooseDeviceTemplate(templateId, entityId = null) {
@@ -1040,6 +1193,7 @@ class HeimaV3Panel extends LitElement {
   _cancelDraft() {
     this._validateSerial += 1;
     this._draftNeed = null;
+    this._draftNeeds = [];
     this._draftNeedBinding = null;
     ++this._needSerial;
     if (this._producerFlow) { this._cancelProducerFlow(); return; }
@@ -2157,7 +2311,8 @@ class HeimaV3Panel extends LitElement {
       <button @click=${() => this._loadObjects()}>${this._t('retry')}</button></div>`;
     const visibleKinds = section === 'automations' ? kinds.filter(kind =>
       kind === 'guard_profile' || kind === 'reaction') : kinds;
-    return html`${this._renderSuggestions(section)}${visibleKinds.map(kind => html`<section class="object-list">
+    return html`${this._renderSuggestions(section)}${section === 'automations'
+      ? this._renderGoals() : ''}${visibleKinds.map(kind => html`<section class="object-list">
       <h3>${this._t(`kind.${kind}`)}</h3>
       ${(kind === 'reaction' ? [] : this._items[kind] || []).map(item => html`<button class="item"
         @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
@@ -2168,6 +2323,18 @@ class HeimaV3Panel extends LitElement {
         : html`<button ?disabled=${this._loadingData || this._baseGeneration === undefined}
         @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>`}
     </section>`)}`;
+  }
+
+  _renderGoals() {
+    const rooms = candidateObjects('room', this._items, this._edits);
+    return html`<section class="object-list"><h3>${this._t('add_goal_for_room')}</h3>
+      ${rooms.map(room => html`<div><h4>${this._t('suggested_room', {id: room.id})}</h4>
+        ${(this._goalsByRoom?.[room.id]?.goals || []).map(goal => html`<button
+          @click=${() => this._chooseGoal(room.id, goal)}>${this._t(goal.label_key)}</button>`)}
+      </div>`)}
+      ${this._setupActive && this._setupStep === 'automations'
+        ? html`<button @click=${() => this._skipGoals()}>${this._t('skip_goals')}</button>` : ''}
+    </section>`;
   }
 
   _renderInspector() {
@@ -2192,6 +2359,7 @@ class HeimaV3Panel extends LitElement {
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
       ${this._draft.kind === 'reaction' && this._draft.descriptor
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
+      ${this._renderGoalNeedCards()}
       ${this._draft.kind === 'reaction' && this._draft.descriptor && !this._draft.current &&
         Array.isArray(this._draft.payload.canonical_descriptor_configuration?.bundle)
         ? html`<label><input type="checkbox" .checked=${!!this._draft.groupCreate}

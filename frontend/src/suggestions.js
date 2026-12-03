@@ -12,7 +12,10 @@ export function suggestionGroups(suggestions, section, registeredDeviceIds = new
     groups.get(key).set(`${suggestion.key.source}\0${suggestion.key.source_id}`, suggestion);
   };
   for (const suggestion of visible) {
-    const key = suggestion.key.source === 'actuator_entity' && suggestion.grouping_key
+    const deviceRoom = ['discovery_entity', 'actuator_entity', 'device_sibling'].includes(suggestion.key.source);
+    const key = section === 'devices' && deviceRoom
+      ? suggestion.room_id ? `room:${suggestion.room_id}` : 'no-room'
+      : suggestion.key.source === 'actuator_entity' && suggestion.grouping_key
       ? `actuator:${suggestion.grouping_key}`
       : suggestion.key.source === 'device_sibling' && suggestion.device_id
         ? `device:${suggestion.device_id}`
@@ -25,7 +28,12 @@ export function suggestionGroups(suggestions, section, registeredDeviceIds = new
     if (section === 'devices' && suggestion.device_id &&
       registeredDeviceIds.has(suggestion.device_id)) add(`device:${suggestion.device_id}`, suggestion);
   }
-  return [...groups.entries()].map(([key, items]) => ({key, items: [...items.values()]}));
+  const entries = [...groups.entries()];
+  if (section === 'devices') entries.sort(([a], [b]) => {
+    const rank = key => key === 'no-room' ? 1 : key.startsWith('room:') ? 0 : 2;
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
+  return entries.map(([key, items]) => ({key, items: [...items.values()]}));
 }
 
 export function requiredDecision(requiredDecisions, path) {

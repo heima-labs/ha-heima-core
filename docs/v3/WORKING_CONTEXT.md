@@ -68,27 +68,29 @@ HEAD changes.
 - ONB-2b-fix: evidence batch kind is editable; ids follow each row's kind and
   Room, missing decisions and staging errors render by row and field, and
   admission/vacancy choices come from the Sensor schema.
+- ONB-3: goals are the second setup step, with per-visit Skip; Room goals open
+  Reaction drafts and their device needs. Device suggestions group by Room,
+  retain registered-device cross-listing and batch rules, and dismiss by key.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-2b-fix, complete (2026-12-03)
+## Current slice — ONB-3, complete (2026-12-03)
 
-Base `dbeaa2e9`; planning `a55be2fb`. Scope: evidence kind, batch decisions,
-row and field staging errors, schema choices, and rebuilt bundle. Changed
-`frontend/src/{suggestions,panel}.js`, Node tests, en/it locales, bundle,
-build record and CA4 handoff. Five new Node regressions failed on the base;
-`npm test`: 167 passed; `npm run build`: passed. Full gate: 6,114 passed,
+Base `7e4e1601`; planning `a55be2fb`. Changed setup, panel, suggestions,
+en/it locales, Node and Python tests, bundle, build record and CA4 handoff.
+`npm test`: 177 passed; `npm run build`: passed. Full gate: 6,115 passed,
 one skipped; Ruff format/check, mypy (345 files), economy and diff check
-passed. CA4 coverage is informational for Node scenarios. Mutmut does not
-apply: no Python lines (C-08). No open spec question. Unrelated untracked
-audit and avatar assets untouched. Next: ONB-3 in a new session with
-`v3-slice-start`; no deployment.
-Spec digest: L8 §6.5 shares location per Sensor kind; evidence kind is per
-row, admission empty, vacancy `required`. L2 §3.4 derives evidence ids and
-fact types from Room and kind, suffixing taken ids. L8 §6.2 displays staging
-errors at their field or the object's top; staged edits remain atomic.
+passed. CA4 coverage is informational; Node scenarios are not counted.
+Mutmut does not apply: no production Python lines (C-08). No open spec
+question. Unrelated untracked audit and avatar assets untouched. Next:
+review ONB-3 in a new session with `v3-slice-start`; no deployment.
+Spec digest: L8 §11 puts goals after house; a Reaction passes the step,
+while Skip lasts one visit. L8 §6.5/§13 lists Room goals in order and stages
+their Reaction needs; device suggestions group by `room_id`, with null in
+"No room" and per-key dismissal. Sensor batch needs a Room; sibling items
+are never batch selected. Registered devices cross-list the same key.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

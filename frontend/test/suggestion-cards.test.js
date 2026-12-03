@@ -146,13 +146,13 @@ test('ONB-2b CA4-229/S12: mixed Sensor batch has two sections and sibling has no
   const {panel} = card('discovery_entity', {}, {kind: 'sensor', section: 'devices'});
   panel._suggestions = [
     {key: {source: 'discovery_entity', source_id: 'temperature'}, object_kind: 'sensor',
-      template_id: 'layer2.environmental.temperature', suggested_location: where,
+      template_id: 'layer2.environmental.temperature', suggested_location: where, room_id: 'cucina',
       definition: {sensor_id: 'cucina_temperature', fact_type: 'room_signal.temperature.cucina_temperature', where}},
     {key: {source: 'discovery_entity', source_id: 'motion'}, object_kind: 'sensor',
-      template_id: 'layer2.occupancy_evidence', suggested_location: where,
+      template_id: 'layer2.occupancy_evidence', suggested_location: where, room_id: 'cucina',
       definition: {sensor_id: 'cucina_motion', fact_type: 'occupancy.evidence.motion.cucina_motion', where}},
     {key: {source: 'device_sibling', source_id: 'sibling'}, object_kind: 'sensor',
-      suggested_location: where, definition: {sensor_id: 'sibling', where}},
+      suggested_location: where, room_id: 'cucina', definition: {sensor_id: 'sibling', where}},
   ];
   panel._formSchemas = {sensor: {}};
   panel._revealDraft = () => {};

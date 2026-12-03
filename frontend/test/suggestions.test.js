@@ -10,7 +10,7 @@ function actuator(sourceId, actuatorId, adapter, question = null) {
     definition: {actuator_id: actuatorId, entity_id: sourceId, where: {room_id: 'living'},
       channels: [{channel_kind: 'light', actuation_adapter_id: adapter}], hold_duration: null},
     required_decisions: ['/where', ...(question ? ['/channels'] : [])], question,
-    grouping_key: `living:${adapter}`, suggested_location: {room_id: 'living'}};
+    grouping_key: `living:${adapter}`, suggested_location: {room_id: 'living'}, room_id: 'living'};
 }
 
 test('ONB-2b CA4-229/S10/S11: shared Room derives distinct environmental and evidence ids', () => {
@@ -54,10 +54,11 @@ test('CA4-197/S11: bulk actuators keep each suggested id and share Room, row and
     edit.payload.hold_duration.seconds === 900));
 });
 
-test('CA4-197/S12: distinct actuator rows stay in separate groups', () => {
+test('CA4-197/S12: distinct actuator rows share their Room but retain grouping keys', () => {
   const light = actuator('light.ceiling', 'living_light', 'ha_light_v1');
   const switchItem = actuator('switch.lamp', 'living_light_2', 'ha_switch_v1', 'Does this switch control a light?');
-  assert.equal(suggestionGroups([light, switchItem], 'devices').length, 2);
+  assert.equal(suggestionGroups([light, switchItem], 'devices').length, 1);
+  assert.notEqual(light.grouping_key, switchItem.grouping_key);
 });
 
 test('CA4-197/S11: changed batch Room allocates ids around active and staged Actuators', () => {
@@ -75,13 +76,13 @@ test('CA4-197/S11: changed batch Room allocates ids around active and staged Act
 test('CA4-211/S1-S2: one suggestion key appears in its Room and registered device groups', () => {
   const light = {...actuator('light.one', 'living_light', 'ha_light_v1'), device_id: 'shelly'};
   const sensor = {key: {source: 'discovery_entity', source_id: 'sensor.lux:state'},
-    object_kind: 'sensor', device_id: 'shelly', suggested_location: {room_id: 'living'},
+    object_kind: 'sensor', device_id: 'shelly', suggested_location: {room_id: 'living'}, room_id: 'living',
     definition: {sensor_id: 'living_illuminance', device_id: 'shelly'}};
   const groups = suggestionGroups([light, sensor], 'devices', new Set(['shelly']));
   assert.deepEqual(groups.filter(group => group.items.includes(light)).map(group => group.key),
-    ['actuator:living:ha_light_v1', 'device:shelly']);
+    ['room:living', 'device:shelly']);
   assert.deepEqual(groups.filter(group => group.items.includes(sensor)).map(group => group.key).sort(),
-    ['device:shelly', 'room:living:sensor']);
+    ['device:shelly', 'room:living']);
   assert.equal(groups.find(group => group.key === 'device:shelly').items.length, 2);
   const moved = {...light.definition, actuator_id: 'kitchen_light', where: {room_id: 'kitchen'}};
   assert.equal(suggestionStaged(light, [{object_kind: 'actuator', object_id: 'kitchen_light',

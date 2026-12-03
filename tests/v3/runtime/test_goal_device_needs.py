@@ -82,6 +82,22 @@ def test_light_goal_uses_only_current_room_offers():
     assert vanished == []
 
 
+@pytest.mark.spec("CA4-229/S9")
+def test_temperature_suggestion_without_registered_goal():
+    generation = SuggestionGeneration(rooms=(Room("cucina", "kitchen", None, 0),))
+    snapshot = _snapshot(
+        EntitySnapshot(
+            "sensor.temperature", "sensor", "temperature", "measurement", "°C", None, "kitchen"
+        )
+    )
+    suggestions = compute_configuration_suggestions(generation, snapshot)
+    assert len(suggestions) == 1
+    assert suggestions[0].key.source == "discovery_entity"
+    assert suggestions[0].room_id == "cucina"
+    assert suggestions[0].template_id == "layer2.environmental.temperature"
+    assert _needs(generation, snapshot) == ([], [])
+
+
 @pytest.mark.spec("CA4-229/S14")
 def test_vanished_light_is_removed_from_pending_need():
     edits = decode_change_set(routine_change_set()).layer5_edits
