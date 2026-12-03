@@ -621,7 +621,7 @@ class SuggestionKey:
   advisory is offered nowhere: with the Initial-V3 catalog, `environment.air_extraction` and
   `safety.weather_protection` are not offered. A new catalog row or translation entry makes such a
   goal available with no Layer 8 change. Choosing a goal opens the Reaction form of that descriptor
-  with the Room as subject; its member fields are `actuator_channel` fields (§6.6), so the goal, its
+  with the Room as subject; its member fields are Actuator channel fields (§6.6), so the goal, its
   devices and its Reaction are edits of one change set with one preview and one apply (CA4-198 S9,
   CA4-209). A need that is still unmet in the change set is a staging error of the Reaction and is
   shown next to its field. The goals are listed by `goals/list` (§13) in descriptor id order, in the
@@ -708,10 +708,9 @@ class FieldPresentation:
     required_decision: bool               # no default; the administrator must choose
     length: int | None = None             # list only: exact item count (a fixed tuple, CA4-213)
     variants: tuple["VariantPresentation", ...] | None = None  # variant only, owner order
-    reference: Literal["room", "zone", "opening", "state_producer", "actuator_channel"] | None = None
+    reference: Literal["room", "zone", "opening", "state_producer"] | None = None
                                           # choice only: the choices name Heima objects of this
-                                          # kind (CA4-216; actuator_channel CA4-229); None: a
-                                          # closed vocabulary
+                                          # kind (CA4-216); None: a closed vocabulary
     requirement: "ProducerRequirement | None" = None  # state_producer only (CA4-209)
 
 @dataclass(frozen=True)
@@ -823,7 +822,10 @@ class FormSchema:
   reference `choice`.
 - **Choice scope (CA4-213).** The choices of a field never depend on the value of another field
   (for example the fact types compatible with a guard capability): the schema offers the whole
-  set, and staging rejects an incompatible combination next to its field.
+  set, and staging rejects an incompatible combination next to its field. The one exception is
+  the Actuator channel field below (CA4-231): the panel shows only the channels that fit the
+  Reaction's subject and the member's `action_intent`, from data the backend supplies; this filter
+  is presentation only, and staging stays the authority.
 - **Closure (CA4-213).** Every type reachable from an editable definition is presented by exactly
   one of: a scalar widget, `choice` (with or without `choice_values`), `ha_picker`, `duration`,
   `object`, `list`, `map` or `variant`. A Reaction's form is drawn from `reactions/descriptors`
@@ -915,11 +917,15 @@ class FormSchema:
     with the learned cells, the mode choice and `ceiling_lx` prefilled with the highest upper
     uncertainty bound, editable. A later revision rejected by the bounds shows a revision-specific
     review; one within them is applied by the system and listed in history.
-- **Actuator channel fields (CA4-229).** A Reaction member's `{actuator_id, controlled_channel}` is
-  one `choice` field with `reference="actuator_channel"`. Its choices are the channels of Actuators,
-  active or pending `add`, whose `where` lies in the Reaction subject (its Room, a Room of its Zone,
-  or any Room for `casa`) and whose catalog row the core translation table pairs with the member's
-  `action_intent` (Layer 5 §6.0); a channel of any other row is not offered. An advice member that
+- **Actuator channel fields (CA4-229, CA4-231).** A Reaction member's `{actuator_id,
+  controlled_channel}` is presented as one choice field. It has no `FieldPresentation`: a Reaction
+  form is drawn from `reactions/descriptors` (§13), and the panel builds this field from the
+  descriptor's `member_channel_pairs` and the Actuator definitions it already holds. Its choices are
+  the channels of Actuators, active (`objects/list`) or pending `add` (§6.2), whose `where` lies in
+  the Reaction subject (its Room, a Room of its Zone, or any Room for `casa`) and whose
+  `(channel_kind, actuation_adapter_id)` is listed in `member_channel_pairs` for the member's
+  `action_intent`; a channel of any other pair is not offered, and an intent with an empty list
+  offers no channel. An advice member that
   names only an opening uses the `opening` reference instead (Layer 5 §3.2 "Member delivery"). A
   value is the pair, labeled by the Actuator's label and, when the Actuator has more than one
   channel, the channel's `controlled_channel`. Next to the choices the field offers
@@ -1612,7 +1618,13 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   `version`, label key (§12), `requires_household_consent`, `direct_guard_contract`,
   `permitted_direct_envelope`, `legal_action_intents`, `delay_timer_paths` and
   `max_actuation_members` (Layer 5 §3 `RegisteredReactionDescriptor`). Admin-direct forms are built from it; the panel holds no
-  copy of a descriptor.
+  copy of a descriptor. Each descriptor also carries `member_channel_pairs` (CA4-231): one entry per
+  `legal_action_intents` value, mapping the intent to the list of
+  `{channel_kind, actuation_adapter_id}` pairs that the core translation table (Layer 5 §6.0)
+  indexes for it, in `(channel_kind, actuation_adapter_id)` order, or to an empty list when the
+  table has no entry for it. It is derived from the table at each request, the same source as the
+  channel needs of `goals/list`; the panel holds no copy of the table (§6.6 "Actuator channel
+  fields").
 - **Goals (CA4-229).** `goals/list` (`room_id`, optional `change_set`) returns, in
   `reaction_descriptor_id` order, each goal offered for that Room by the §6.5 "Goal device needs"
   rule, over the active generation plus the change set's pending edits (§6.2 "Active or pending
@@ -1812,6 +1824,12 @@ configuration are running?" after an update, without access to the Home Assistan
   no generated-producer need, with no error; with an empty bundle it returns no channel need. With
   a pending `remove` of the Room's only light Actuator, the channel need is not `met`; with a
   pending `remove` of the Room, `goals/list` returns "not found".
+- Actuator channel field (CA4-231): `reactions/descriptors` returns for `routine.actuation_bundle`
+  `member_channel_pairs` `{"light_state": [{"channel_kind": "light", "actuation_adapter_id":
+  "ha_light_v1"}, {"channel_kind": "light", "actuation_adapter_id": "ha_switch_v1"}]}`. In a
+  routine form for Room `cucina`, a `light_state` member offers the light channels of the active
+  and pending Actuators at `cucina` and no channel of an Actuator in another Room or of a
+  zero-channel Actuator.
 - Learning (CA4-199): after the Rooms, occupancy Sensors and lights of the first start are applied,
   Learning lists the derived survival and routine instances of each Room without any form;
   disabling one and changing an exposed parameter are accepted; editing its scope, bindings or

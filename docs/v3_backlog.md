@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-231 — Source of the Reaction member's Actuator channel choices
+
+**Status:** DONE (2026-12-03; specification readiness). **Severity:** P1, blocks ONB-2 of the closed beta 0. **Origin:** Claude, 2026-12-03, while preparing the ONB-2 prompt (implementation `0a534468`). **References:** [Layer 8 §6.5, §6.6, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 5 §3, §6.0](specs/v3/layer5_action_reactions_spec.md). **Review:** [CA4-231](specs/v3/reviews/CA4-231.md).
+
+**Problem.** CA4-229 declared a Reaction member's `{actuator_id, controlled_channel}` as a `FieldPresentation` with `reference="actuator_channel"`, but no query delivers a `FieldPresentation` for a Reaction form (it is drawn from `reactions/descriptors`), and the panel has no translation-table pairs to filter channels. The rule also made the choices depend on other fields, against "Choice scope" (CA4-213).
+
+**Approved resolution (2026-12-03).** Option A′: `reactions/descriptors` adds `member_channel_pairs` to each descriptor (per legal action intent, the `{channel_kind, actuation_adapter_id}` pairs the core translation table indexes, or an empty list). The panel builds the member's channel choice from those pairs and the active and pending Actuator definitions, filtered by the Reaction subject and the member's intent; "Choice scope" names this field as its one presentation-only exception, staging stays the authority. `actuator_channel` is removed from the `FieldPresentation.reference` Literal. Acceptance added in §16. See the [CA4-231 review](specs/v3/reviews/CA4-231.md); no V3 runtime test ran.
+
 #### CA4-230 — Goal needs over pending edits and incomplete Reactions
 
 **Status:** DONE (2026-12-03; specification readiness). **Severity:** P2: `goals/list` failed on an in-progress Reaction form, and pending removals were still counted. **Origin:** developer, 2026-12-03, review of ONB-1 (implementation `06017895`). **References:** [Layer 8 §6.2, §13, §16](specs/v3/layer8_administration_spec.md). **Review:** [CA4-230](specs/v3/reviews/CA4-230.md).
