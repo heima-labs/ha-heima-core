@@ -71,27 +71,26 @@ HEAD changes.
 - ONB-3: goals are the second setup step, with per-visit Skip; Room goals open
   Reaction drafts and their device needs. Device suggestions group by Room,
   retain registered-device cross-listing and batch rules, and dismiss by key.
+- DIAG-1: the HA platform and admin websocket share a three-section diagnostics
+  builder and the §14.2 versions builder; no deployment before DIAG-2 redaction.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-3-fix, complete (2026-12-03)
+## Current slice — DIAG-1, complete (2026-12-03)
 
-Base `d4fa1475`; planning `a55be2fb`. Changed `panel.js`, `onb3.test.js`,
-bundle and build record. Room/no-room "Dismiss all" is inside Other devices
-and targets only non-dismissed other keys; device groups have none. Skip
-derives the next step from configured objects. Staged need cards are disabled.
-Focused Node: 11 passed; `npm test`: 178 passed; `npm run build`: passed.
-Full gate: 6,115 passed, one skipped; Ruff, mypy (345 files), economy and
-diff check passed. CA4 coverage informational; Node scenarios not counted.
-Mutmut inapplicable under C-08: no production Python lines. No open spec
-question. Unrelated untracked audit and avatar assets untouched. Next:
-review ONB-3-fix in a new session with `v3-slice-start`; no deployment.
-Spec digest: L8 §6.5 Room group's closed Other list owns "Dismiss all";
-each listed suggestion keeps its own key. L8 §11 Skip lasts one visit and
-progress follows configured objects. Staged need offers stay visible but
-cannot be accepted again. Device cross-listing keeps the same key.
+Base `5352906b`; planning `a55be2fb`. Changed `__init__.py`, two `diagnostics.py`
+modules, `info_websocket.py`, `health_projection.py`, diagnostics/setup tests,
+and `testing/DIAG1_MUTATION_EVIDENCE.md`. Full gate: 6,125 passed, one skipped;
+Ruff, mypy (346 files), economy and diff check passed. CA4-115 has no scenario IDs.
+Mutation: diagnostics 147 killed/7 equivalent; versions 88 killed/0 survived.
+No open spec question; unrelated audit/avatar files untouched. Next: DIAG-2
+redaction in a new session; no deployment before it. Spec digest: L8 §14.1
+schema `heima_diagnostics_v1`, UTC `generated_at`, 24h/7d window, per-section
+class-only `section_error`, admin slow path in health error/no manifest; L8 §14.2
+versions shared with Info. DIAG-1 omits redaction, cap, windowed sections and
+recovery state. L8 §16 CA4-115 has no scenario IDs.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

@@ -61,6 +61,11 @@ class HealthProjection:
             self._degradations.discard(code)
         self._refresh()
 
+    @property
+    def degradation_codes(self) -> tuple[str, ...]:
+        """Current degradation codes in stable order."""
+        return tuple(sorted(self._degradations))
+
     def _refresh(self) -> None:
         occurrence = self.runtime.observe(
             no_active_manifest=not self._manifest_active,

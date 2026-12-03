@@ -214,6 +214,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         lambda hass, owner, identity: registered.append(owner),
     )
     monkeypatch.setattr(heima, "register_info_websocket", lambda hass, owner, identity: None)
+    monkeypatch.setattr(heima, "register_diagnostics_websocket", lambda hass, owner, identity: None)
     monkeypatch.setattr(
         heima, "register_object_websocket", lambda hass, owner: registered.append(owner)
     )
@@ -405,6 +406,7 @@ async def test_stored_composition_restages_after_ha_started(
         "register_reaction_governance_websocket",
         "register_panel_governance_websocket",
         "register_info_websocket",
+        "register_diagnostics_websocket",
     ):
         monkeypatch.setattr(heima, name, lambda hass, owner, *_feeds: None)
 

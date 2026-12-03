@@ -14,6 +14,7 @@ from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.build_info import BuildIdentity, load_build_identity
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
+from .v3.adapters.ha.diagnostics import register_diagnostics_websocket
 from .v3.adapters.ha.house_avatar_feed import HouseAvatarFeed
 from .v3.adapters.ha.info_websocket import register_info_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
@@ -93,6 +94,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         await hass.async_add_executor_job(reaction_descriptor_labels)
         register_session_websocket(hass, runtime, identity)
         register_info_websocket(hass, runtime, identity)
+        register_diagnostics_websocket(hass, runtime, identity)
         register_object_websocket(hass, runtime)
         register_validate_edit_websocket(hass, runtime)
         register_preview_websocket(hass, runtime)
@@ -108,6 +110,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     except Exception:
         _LOGGER.exception("Heima V3 panel registration failed")
     hass.data[DOMAIN] = runtime
+    hass.data["heima_build_identity"] = identity
     occupancy = OccupancyEntityFeed()
     hass.data["heima_occupancy"] = occupancy
     automation = ReactionAutomationFeed()
