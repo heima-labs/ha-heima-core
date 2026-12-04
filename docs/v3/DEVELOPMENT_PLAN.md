@@ -731,15 +731,22 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      builder), active generation with manifest and full configuration, health projection.
      Works without a manifest. Recovery state waits for a live owner:
      `compose_recovery_bootstrap` has only test callers at `99c43353`. The 5 MB cap moves to
-     DIAG-3, the first slice with windowed sections; §14.1 does not define a section's "share"
-     (question for the developer at DIAG-3).
+     DIAG-3a, the first slice with windowed sections; the share rule is CA4-233 (planning
+     `feacb1a9`).
    - **DIAG-2 — redaction.** Stable in-file pseudonyms (§14.1 "Redaction"), including
      `recipient_id` and `ha_person_id` as fact-type suffixes; owner-redacted sources copied as
      they are. Also from the DIAG-1 review (`d94bfca4`): the configuration section is the
      committed definition of every layer, not the `objects/list` projection. Developer decision
      2026-12-03: the entity_id of a Person's HA person entity takes that person's pseudonym.
-   - **DIAG-3 — Layer 0 §10 and windowed sections.** Only owners that exist; inventory of
-     sources at slice start.
+   - **DIAG-3a — windowed records, cap, pseudonym failure.** Windowed record lists from
+     durable sources: apply outcomes (`actuator.apply_outcome` facts), runtime errors
+     (`system.health` facts), Layer 5 authority transitions. The 5 MB cap and the
+     pseudonym-failure rule of CA4-233 (§14.1 "Bounds").
+   - **DIAG-3b — Layer 0 §10 live state.** A read port from `HAActiveCycle` (today a local in
+     `__init__.py`) to the builder; sections for producer diagnostics, divergence holds, timing,
+     clock, committed-state observers, plus the durable notification outbox, observation
+     continuity and retry-queue losses. Only owners that exist; recovery, Layer 6 availability
+     episodes and Layer 8 rejected commands wait for live owners (after B0).
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
