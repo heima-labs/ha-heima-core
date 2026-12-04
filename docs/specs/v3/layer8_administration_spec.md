@@ -1726,7 +1726,8 @@ developer or a script.
 - **Bounds.** At most 5 MB. Only the windowed record lists (decisions, apply outcomes, holds,
   runtime errors, availability episodes, rejected commands) are truncated; every other section is
   bounded by its owner and is always complete. The windowed lists share in equal parts what the
-  other sections leave of the 5 MB; a list over its share keeps its newest records and reports
+  other sections leave of the 5 MB, and the part a list does not use goes in equal parts to the
+  lists that need more; a list over its final share keeps its newest records and reports
   `truncated: {kept, dropped}`. If the other sections alone exceed 5 MB, every windowed list keeps
   no record and the file exceeds the cap (CA4-233). A section whose builder fails reports
   `section_error` with its reason, and the rest of the file is still produced. If the pseudonym

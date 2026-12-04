@@ -6329,7 +6329,7 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Problem.** CA4-115 caps the diagnostics file at 5 MB and truncates "a section over its share", but no rule defined a section's share or what may be truncated. It also did not say which sections the file may contain when the pseudonym mapping cannot be built.
 
-**Approved resolution (2026-12-04).** Layer 8 §14.1 "Bounds": only the windowed record lists are truncated; every other section is always complete. The windowed lists share equally what the other sections leave of the 5 MB, and each keeps its newest records with `truncated: {kept, dropped}`; if the other sections alone exceed 5 MB, the lists keep no record and the file exceeds the cap. If the pseudonym mapping cannot be built, every section except `versions` and the health projection reports `section_error`. Acceptance in §16 updated. See the [CA4-233 review](specs/v3/reviews/CA4-233.md); no V3 runtime test ran.
+**Approved resolution (2026-12-04).** Layer 8 §14.1 "Bounds": only the windowed record lists are truncated; every other section is always complete. The windowed lists share equally what the other sections leave of the 5 MB, the part a list does not use goes equally to the lists that need more, and each keeps its newest records with `truncated: {kept, dropped}`; if the other sections alone exceed 5 MB, the lists keep no record and the file exceeds the cap. If the pseudonym mapping cannot be built, every section except `versions` and the health projection reports `section_error`. Acceptance in §16 updated. See the [CA4-233 review](specs/v3/reviews/CA4-233.md); no V3 runtime test ran.
 
 #### CA4-232 — Diagnostics redaction of the HA person entity id
 
