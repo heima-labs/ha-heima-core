@@ -19,6 +19,7 @@ from ...storage.read_composed_generation import (
     read_last_system_manifest,
     read_latest_composed_generation,
 )
+from ...storage.read_diagnostics_records import read_diagnostics_records
 from ...storage.read_durable_clock_floor import (
     read_durable_clock_floor,
     read_durable_cycle_id_floor,
@@ -171,6 +172,31 @@ class HAStartupRuntime(StartupRuntimeCore):
                 raise RuntimeError("V3 Info records could not be read") from completion.error
             if completion.value is None:
                 raise RuntimeError("V3 Info records lost their result")
+            return completion.value
+
+    async def read_diagnostics_records(
+        self, start: EvidenceInstant, end: EvidenceInstant
+    ) -> dict[str, list[dict[str, object]]]:
+        """Read all windowed sections in one SQLite worker request."""
+        async with self._host.exclusive():
+            attempt = self._host.dispatch(
+                "configuration_read",
+                lambda connection: TransactionResult(
+                    read_diagnostics_records(connection, start, end), False
+                ),
+                write_pending=False,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
+            self._host.settle(attempt, completion, retained=False)
+            if completion.error is not None:
+                raise RuntimeError("V3 diagnostics records could not be read") from completion.error
+            if completion.value is None:
+                raise RuntimeError("V3 diagnostics records lost their result")
             return completion.value
 
     def orderly_stop(

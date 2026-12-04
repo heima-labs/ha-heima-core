@@ -4,15 +4,19 @@ import asyncio
 import platform
 import sys
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
+from hypothesis import given, seed, settings
+from hypothesis import strategies as st
 
 from custom_components.heima.diagnostics import async_get_config_entry_diagnostics
 from custom_components.heima.v3.adapters.ha.build_info import load_build_identity
 from custom_components.heima.v3.adapters.ha.diagnostics import (
+    _bound_lists,
+    _encoded_size,
     _pseudonyms,
     _redact,
     register_diagnostics_websocket,
@@ -109,9 +113,14 @@ def setup(monkeypatch, tmp_path: Path):
     async def records():
         return None, {}
 
+    async def windowed(_start, _end):
+        return {name: [] for name in ("decisions", "apply_outcomes", "holds", "runtime_errors")}
+
     health = HealthProjection()
     health.rebuild(manifest_active=False)
-    runtime = SimpleNamespace(active_composition=None, read_info_records=records)
+    runtime = SimpleNamespace(
+        active_composition=None, read_info_records=records, read_diagnostics_records=windowed
+    )
     hass = SimpleNamespace(
         data={"heima": runtime, "heima_build_identity": identity, "heima_health": health},
         async_add_executor_job=executor,
@@ -143,7 +152,18 @@ def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup)
     assert (
         set(queried)
         == set(downloaded)
-        == {"schema", "generated_at", "versions", "generation", "health"}
+        == {
+            "schema",
+            "generated_at",
+            "window",
+            "versions",
+            "generation",
+            "health",
+            "decisions",
+            "apply_outcomes",
+            "holds",
+            "runtime_errors",
+        }
     )
     assert queried["schema"] == downloaded["schema"] == "heima_diagnostics_v1"
     assert datetime.fromisoformat(queried["generated_at"]).tzinfo == UTC
@@ -193,6 +213,202 @@ def test_resident_rejected_and_window_schema(setup):
         _query(api, hass, "heima/v3/diagnostics", window="30d")
 
 
+def test_windowed_builder_and_ha_default(setup):
+    api, hass, runtime = setup
+
+    async def windowed(start, end):
+        assert end > start
+        record = {"when": start, "value": "older" if end[:10] != start[:10] else "same"}
+        return {
+            "decisions": [record]
+            if (datetime.fromisoformat(end) - datetime.fromisoformat(start)).days == 7
+            else [],
+            "apply_outcomes": [],
+            "holds": [],
+            "runtime_errors": [],
+        }
+
+    runtime.read_diagnostics_records = windowed
+    one_day = asyncio.run(async_get_config_entry_diagnostics(hass, object()))
+    seven_days = _query(api, hass, "heima/v3/diagnostics", window="7d").results[0][1]
+    assert one_day["window"]["name"] == "24h"
+    assert seven_days["window"]["name"] == "7d"
+    assert one_day["decisions"] == {"records": []}
+    assert len(seven_days["decisions"]["records"]) == 1
+    assert (
+        datetime.fromisoformat(one_day["window"]["end"])
+        - datetime.fromisoformat(one_day["window"]["start"])
+    ) == timedelta(days=1)
+
+
+def test_windowed_read_failure_isolated(setup):
+    api, hass, runtime = setup
+
+    async def broken(_start, _end):
+        raise OSError("private database path")
+
+    runtime.read_diagnostics_records = broken
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    for name in ("decisions", "apply_outcomes", "holds", "runtime_errors"):
+        assert result[name] == {"section_error": "OSError"}
+    assert result["generation"]["configuration"] == {}
+    assert result["health"]["state"] == "error"
+    assert "private database path" not in str(result)
+
+
+def test_builder_caps_redacted_records(setup, monkeypatch):
+    api, hass, runtime = setup
+    from custom_components.heima.v3.adapters.ha import diagnostics
+
+    async def windowed(_start, _end):
+        return {
+            "decisions": [{"value": "private" * 50, "n": index} for index in range(10)],
+            "apply_outcomes": [],
+            "holds": [],
+            "runtime_errors": [],
+        }
+
+    runtime.read_diagnostics_records = windowed
+    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", 1700)
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert _encoded_size(result) <= 1700
+    kept = result["decisions"]["records"]
+    assert 0 < len(kept) < 10
+    assert [record["n"] for record in kept] == list(range(10 - len(kept), 10))
+
+
+def _bounded_example(monkeypatch, counts, cap):
+    from custom_components.heima.v3.adapters.ha import diagnostics
+
+    names = ("decisions", "apply_outcomes", "holds", "runtime_errors")
+    result = {"configuration": {"complete": "c" * 40}}
+    for name, count in zip(names, counts, strict=True):
+        result[name] = {"records": [{"n": index, "text": "é" * 30} for index in range(count)]}
+    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", cap)
+    _bound_lists(result)
+    return result
+
+
+@pytest.mark.spec("CA4-233/S1")
+@pytest.mark.spec("CA4-233/S7")
+def test_no_truncation_while_file_fits(monkeypatch):
+    full = _bounded_example(monkeypatch, (1, 5, 1, 1), 100_000)
+    result = _bounded_example(monkeypatch, (1, 5, 1, 1), _encoded_size(full))
+    assert result == full
+
+
+@pytest.mark.spec("CA4-233/S2")
+@pytest.mark.spec("CA4-233/S7")
+def test_unused_small_list_shares_go_to_large_list(monkeypatch):
+    full = _bounded_example(monkeypatch, (1, 8, 1, 1), 100_000)
+    result = _bounded_example(monkeypatch, (1, 8, 1, 1), _encoded_size(full) - 70)
+    assert _encoded_size(result) <= _encoded_size(full) - 70
+    for name in ("decisions", "holds", "runtime_errors"):
+        assert result[name] == full[name]
+    kept = result["apply_outcomes"]["records"]
+    assert kept == full["apply_outcomes"]["records"][-len(kept) :]
+    assert result["apply_outcomes"]["truncated"] == {"kept": len(kept), "dropped": 8 - len(kept)}
+
+
+@pytest.mark.spec("CA4-233/S3")
+def test_two_large_lists_share_capacity(monkeypatch):
+    full = _bounded_example(monkeypatch, (6, 6, 0, 0), 100_000)
+    result = _bounded_example(monkeypatch, (6, 6, 0, 0), _encoded_size(full) - 220)
+    left = result["decisions"]["records"]
+    right = result["apply_outcomes"]["records"]
+    assert len(left) == len(right) < 6
+    assert left == full["decisions"]["records"][-len(left) :]
+    assert right == full["apply_outcomes"]["records"][-len(right) :]
+    for name in ("decisions", "apply_outcomes"):
+        assert result[name]["truncated"] == {
+            "kept": len(result[name]["records"]),
+            "dropped": 6 - len(result[name]["records"]),
+        }
+
+
+@pytest.mark.parametrize("kept", [1, 2, 3, 4])
+def test_exact_byte_boundary_keeps_newest_suffix(monkeypatch, kept):
+    full = _bounded_example(monkeypatch, (5, 0, 0, 0), 100_000)
+    records = full["decisions"]["records"]
+    expected = dict(full)
+    expected["decisions"] = {
+        "records": records[-kept:],
+        "truncated": {"kept": kept, "dropped": 5 - kept},
+    }
+    exact = _encoded_size(expected)
+    at = _bounded_example(monkeypatch, (5, 0, 0, 0), exact)
+    below = _bounded_example(monkeypatch, (5, 0, 0, 0), exact - 1)
+    assert at == expected
+    assert len(below["decisions"]["records"]) == kept - 1
+    assert _encoded_size(below) <= exact - 1
+
+
+def test_truncation_count_digit_boundary(monkeypatch):
+    full = _bounded_example(monkeypatch, (12, 0, 0, 0), 100_000)
+    records = full["decisions"]["records"]
+    expected = dict(full)
+    expected["decisions"] = {
+        "records": records[-10:],
+        "truncated": {"kept": 10, "dropped": 2},
+    }
+    result = _bounded_example(monkeypatch, (12, 0, 0, 0), _encoded_size(expected))
+    assert result == expected
+
+
+@pytest.mark.spec("CA4-233/S4")
+def test_nonwindowed_over_cap_remains_complete(monkeypatch):
+    result = _bounded_example(monkeypatch, (2, 1, 1, 1), 30)
+    assert result["configuration"] == {"complete": "c" * 40}
+    for name, count in (
+        ("decisions", 2),
+        ("apply_outcomes", 1),
+        ("holds", 1),
+        ("runtime_errors", 1),
+    ):
+        assert result[name] == {"records": [], "truncated": {"kept": 0, "dropped": count}}
+
+
+def test_nonwindowed_over_cap_preserves_empty_lists(monkeypatch):
+    result = _bounded_example(monkeypatch, (2, 0, 0, 0), 30)
+    assert result["decisions"] == {"records": [], "truncated": {"kept": 0, "dropped": 2}}
+    for name in ("apply_outcomes", "holds", "runtime_errors"):
+        assert result[name] == {"records": []}
+
+
+@seed(233)
+@settings(max_examples=35, deadline=None)
+@given(
+    st.tuples(*(st.integers(min_value=0, max_value=12) for _ in range(4))),
+    st.integers(min_value=0, max_value=1500),
+)
+def test_windowed_cap_property(counts, spare):
+    from custom_components.heima.v3.adapters.ha import diagnostics
+
+    names = ("decisions", "apply_outcomes", "holds", "runtime_errors")
+    result = {"configuration": {"complete": "c" * 40}}
+    for name, count in zip(names, counts, strict=True):
+        result[name] = {"records": [{"n": index, "text": "é" * 30} for index in range(count)]}
+    empty = {"configuration": result["configuration"]}
+    for name, count in zip(names, counts, strict=True):
+        empty[name] = {"records": [], "truncated": {"kept": 0, "dropped": count}}
+    cap = _encoded_size(empty) + spare
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", cap)
+        _bound_lists(result)
+    assert _encoded_size(result) <= cap
+    assert result["configuration"] == {"complete": "c" * 40}
+    for name, count in zip(names, counts, strict=True):
+        records = result[name]["records"]
+        expected = [{"n": index, "text": "é" * 30} for index in range(count)]
+        assert records == (expected[-len(records) :] if records else [])
+        if "truncated" in result[name]:
+            assert result[name]["truncated"] == {
+                "kept": len(records),
+                "dropped": count - len(records),
+            }
+
+
+@pytest.mark.spec("CA4-233/S6")
 def test_raising_section_does_not_block_others(setup, monkeypatch):
     api, hass, _runtime = setup
     from custom_components.heima.v3.adapters.ha import diagnostics
@@ -353,9 +569,9 @@ def test_active_configuration_and_person_redaction(setup):
     )
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
     downloaded = asyncio.run(async_get_config_entry_diagnostics(hass, object()))
-    assert {key: value for key, value in result.items() if key != "generated_at"} == {
-        key: value for key, value in downloaded.items() if key != "generated_at"
-    }
+    assert {
+        key: value for key, value in result.items() if key not in ("generated_at", "window")
+    } == {key: value for key, value in downloaded.items() if key not in ("generated_at", "window")}
     strings = set(_strings(result))
     assert not {"p", "u", "person.p", "notify.mobile_app_phone"} & strings
     assert not any(value.endswith(".p") for value in strings)
@@ -493,7 +709,8 @@ def test_system_actor_stays_when_same_text_is_a_user_id():
     assert "system" not in mapping
 
 
-def test_pseudonym_map_failure_suppresses_generation_only(setup, monkeypatch):
+@pytest.mark.spec("CA4-233/S5")
+def test_pseudonym_map_failure_suppresses_all_private_sections(setup, monkeypatch):
     api, hass, runtime = setup
     runtime.active_composition = _preview(person=True)
     from custom_components.heima.v3.adapters.ha import diagnostics
@@ -504,6 +721,8 @@ def test_pseudonym_map_failure_suppresses_generation_only(setup, monkeypatch):
     monkeypatch.setattr(diagnostics, "_pseudonyms", broken)
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
     assert result["generation"] == {"section_error": "ValueError"}
+    for name in ("decisions", "apply_outcomes", "holds", "runtime_errors"):
+        assert result[name] == {"section_error": "ValueError"}
     assert result["versions"]["core_version"] == "3.0.0-dev"
     assert result["health"]["state"] == "error"
     assert "private personal detail" not in str(result)

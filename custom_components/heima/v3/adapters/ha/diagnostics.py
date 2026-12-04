@@ -3,13 +3,15 @@
 import json
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib import import_module
-from typing import Protocol, TypedDict, cast
+from typing import Literal, Protocol, TypedDict, cast
 
+from ...contracts.instants import format_instant
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.form_schema import plain
 from ...runtime.health_projection import HealthProjection
+from ...storage.read_diagnostics_records import WINDOWED_SECTIONS
 from .build_info import BuildIdentity
 from .info_websocket import build_versions, process_start
 from .startup import HAStartupRuntime
@@ -34,7 +36,70 @@ class _Connection(Protocol):
 
 class _Message(TypedDict):
     id: int
-    window: str
+    window: Literal["24h", "7d"]
+
+
+DIAGNOSTICS_MAX_BYTES = 5_000_000
+
+
+def _encoded_size(value: object) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def _bound_lists(result: dict[str, object]) -> None:
+    """Share the remaining compact-JSON bytes across newest record suffixes."""
+    if _encoded_size(result) <= DIAGNOSTICS_MAX_BYTES:
+        return
+    original = {
+        name: cast(list[object], cast(dict[str, object], result[name])["records"])
+        for name in WINDOWED_SECTIONS
+        if "records" in cast(dict[str, object], result[name])
+    }
+    for name, records in original.items():
+        result[name] = {"records": []}
+        if records:
+            result[name] = {"records": [], "truncated": {"kept": 0, "dropped": len(records)}}
+    base_size = _encoded_size(result)
+    if base_size > DIAGNOSTICS_MAX_BYTES:
+        return
+    costs: dict[str, list[int]] = {}
+    for name, records in original.items():
+        cumulative = [0]
+        empty_marker_size = _encoded_size(result[name])
+        for record in reversed(records):
+            cumulative.append(
+                cumulative[-1] + _encoded_size(record) + (1 if len(cumulative) > 1 else 0)
+            )
+        costs[name] = [
+            size
+            + (
+                _encoded_size(
+                    {"records": [], "truncated": {"kept": number, "dropped": len(records) - number}}
+                )
+                if number < len(records)
+                else _encoded_size({"records": []})
+            )
+            - empty_marker_size
+            for number, size in enumerate(cumulative)
+        ]
+
+    # A complete list loses its truncated marker; account for that saving.
+    demand = {name: max(0, sizes[-1]) for name, sizes in costs.items()}
+    available = DIAGNOSTICS_MAX_BYTES - base_size
+    low, high = 0, max(demand.values(), default=0)
+    while low < high:
+        share = (low + high + 1) // 2
+        if sum(min(size, share) for size in demand.values()) <= available:
+            low = share
+        else:
+            high = share - 1
+    for name, records in original.items():
+        share = min(demand[name], low)
+        count = max((number for number, size in enumerate(costs[name]) if size <= share), default=0)
+        section: dict[str, object] = {"records": records[-count:] if count else []}
+        if count < len(records):
+            section["truncated"] = {"kept": count, "dropped": len(records) - count}
+        result[name] = section
 
 
 def _generation(active: ChangeSetPreview | None) -> dict[str, object]:
@@ -121,13 +186,22 @@ def _health(hass: _Hass) -> dict[str, object]:
 
 
 async def build_diagnostics(
-    hass: _Hass, runtime: HAStartupRuntime, identity: BuildIdentity
+    hass: _Hass,
+    runtime: HAStartupRuntime,
+    identity: BuildIdentity,
+    window: Literal["24h", "7d"] = "24h",
 ) -> dict[str, object]:
     """Build independent sections and redact the complete file."""
     active = runtime.active_composition
+    generated_at = datetime.now(UTC)
+    start = format_instant(
+        generated_at - timedelta(days=7) if window == "7d" else generated_at - timedelta(hours=24)
+    )
+    end = format_instant(generated_at)
     result: dict[str, object] = {
         "schema": "heima_diagnostics_v1",
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": generated_at.isoformat(),
+        "window": {"name": window, "start": start, "end": end},
     }
     try:
         started = process_start()
@@ -143,11 +217,21 @@ async def build_diagnostics(
         except Exception as error:
             result[name] = {"section_error": type(error).__name__}
     try:
+        records = await runtime.read_diagnostics_records(start, end)
+        for name in WINDOWED_SECTIONS:
+            result[name] = {"records": records[name]}
+    except Exception as error:
+        for name in WINDOWED_SECTIONS:
+            result[name] = {"section_error": type(error).__name__}
+    try:
         mapping, person_ids = _pseudonyms(active)
     except Exception as error:
-        result["generation"] = {"section_error": type(error).__name__}
+        for name in ("generation", *WINDOWED_SECTIONS):
+            result[name] = {"section_error": type(error).__name__}
         return result
-    return cast(dict[str, object], _redact(result, mapping, person_ids))
+    redacted = cast(dict[str, object], _redact(result, mapping, person_ids))
+    _bound_lists(redacted)
+    return redacted
 
 
 def register_diagnostics_websocket(
@@ -163,7 +247,7 @@ def register_diagnostics_websocket(
             return
         connection.send_result(
             message["id"],
-            await build_diagnostics(hass, runtime, identity),
+            await build_diagnostics(hass, runtime, identity, message["window"]),
         )
 
     api.async_register_command(
