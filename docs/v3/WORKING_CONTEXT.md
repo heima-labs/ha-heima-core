@@ -76,17 +76,21 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-2, complete (2026-12-03)
+## Current slice — DIAG-2-fix, complete (2026-12-04)
 
-Base `d94bfca4`; planning `bc0f3971`. Changed the two diagnostics modules,
-`info_websocket.py`, recipient builders/tests and CA4 reconciliation. Full gate:
-6,130 passed, one skipped; Ruff, mypy, economy, diff and CA4-232 coverage passed.
-Mutation: 167 killed, one equivalent `cast` annotation.
-No open spec question; unrelated audit/avatar files untouched. Next: DIAG-3
-in a new session; no deployment. Spec digest: L8 §14.1 exports the active id,
-manifest and full configuration; stable per-file tokens replace Person ids and
-references, HA user ids and notify targets. CA4-232 follows the Person source
-for `person.<token>`; other entity ids stay. L8 §16 covers the download.
+Base `85f17ac4`; planning `bc0f3971`. Scope: entity-id fields use exact
+mapping only, including list items; remove unreachable `actor_ref == "system"`
+branch and its hand-built test mapping. Changed `diagnostics.py` and its test.
+Two new regression assertions failed on the base as expected; focused module:
+16 passed after the fix. Full gate: 6,131 passed, one skipped; Ruff format/check,
+mypy, economy, diff and CA4-232 coverage passed. Mutmut `_redact`: 43 killed,
+no survivors. No open spec question. Next: DIAG-3 in a new session; no
+deployment. Unrelated audit/avatar files untouched. Spec digest: L8 §14.1
+exports the active id, manifest and full
+configuration; stable per-file tokens replace Person ids and references, HA
+user ids and notify targets. CA4-232 maps the Person source entity exactly to
+`person.<token>`; other entity-id field values stay, even when their suffix is
+a Person id. Non-entity keys retain suffix replacement. L8 §16 covers download.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

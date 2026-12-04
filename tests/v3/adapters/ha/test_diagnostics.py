@@ -415,6 +415,9 @@ def test_tracker_entity_with_person_suffix_stays(setup):
     assert _redact({"entity_id": "device_tracker.p"}, mapping, person_ids) == {
         "entity_id": "device_tracker.p"
     }
+    assert _redact({"source_entity_id": "device_tracker.p"}, mapping, person_ids) == {
+        "source_entity_id": "device_tracker.p"
+    }
     assert _redact({"entity_id": "light.lamp"}, mapping, person_ids) == {"entity_id": "light.lamp"}
     assert _redact({"p": "occupancy.evidence.person.p"}, mapping, person_ids) == {
         "person_1": "occupancy.evidence.person.person_1"
@@ -423,6 +426,24 @@ def test_tracker_entity_with_person_suffix_stays(setup):
         _query(api, hass, "heima/v3/diagnostics").results[0][1]["generation"]["manifest"]
         is not None
     )
+
+
+@pytest.mark.spec("CA4-232/S4")
+def test_entity_id_list_only_replaces_exact_person_entity(setup):
+    _api, _hass, runtime = setup
+    runtime.active_composition = _preview(person=True)
+    mapping, person_ids = _pseudonyms(runtime.active_composition)
+    assert _redact(
+        {
+            "calendar_entity_ids": ["calendar.p", "person.p"],
+            "fact_type": "occupancy.evidence.person.p",
+        },
+        mapping,
+        person_ids,
+    ) == {
+        "calendar_entity_ids": ["calendar.p", "person.person_1"],
+        "fact_type": "occupancy.evidence.person.person_1",
+    }
 
 
 def test_pseudonym_numbers_sort_original_values_and_cover_orphan_link():
@@ -470,11 +491,6 @@ def test_system_actor_stays_when_same_text_is_a_user_id():
     )
     mapping, _person_ids = _pseudonyms(active)
     assert "system" not in mapping
-    assert _redact(
-        {"actor_ref": "system", "ha_user_id": "system"},
-        {"system": "ha_user_1"},
-        frozenset(),
-    ) == {"actor_ref": "system", "ha_user_id": "ha_user_1"}
 
 
 def test_pseudonym_map_failure_suppresses_generation_only(setup, monkeypatch):

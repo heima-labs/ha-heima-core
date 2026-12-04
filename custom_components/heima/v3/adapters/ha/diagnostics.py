@@ -89,9 +89,9 @@ def _redact(value: object, mapping: dict[str, str], person_ids: frozenset[str]) 
     if isinstance(value, dict):
         return {
             _redact(key, mapping, person_ids): (
-                item
-                if (key == "entity_id" and isinstance(item, str) and item not in mapping)
-                or (key == "actor_ref" and item == "system")
+                _redact(item, mapping, frozenset())
+                if isinstance(key, str)
+                and (key == "entity_id" or key.endswith(("_entity_id", "_entity_ids")))
                 else _redact(item, mapping, person_ids)
             )
             for key, item in value.items()
