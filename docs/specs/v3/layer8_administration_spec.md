@@ -1723,9 +1723,15 @@ developer or a script.
   identifier keeps its configured value. Sources already redacted by
   their owners (Layer 0 `FactSource`/`ApplyStepSource`, Layer 5 redacted snapshots) are copied as
   they are.
-- **Bounds.** At most 5 MB. A section over its share is truncated with
-  `truncated: {kept, dropped}`; a section whose builder fails reports `section_error` with its
-  reason, and the rest of the file is still produced.
+- **Bounds.** At most 5 MB. Only the windowed record lists (decisions, apply outcomes, holds,
+  runtime errors, availability episodes, rejected commands) are truncated; every other section is
+  bounded by its owner and is always complete. The windowed lists share in equal parts what the
+  other sections leave of the 5 MB; a list over its share keeps its newest records and reports
+  `truncated: {kept, dropped}`. If the other sections alone exceed 5 MB, every windowed list keeps
+  no record and the file exceeds the cap (CA4-233). A section whose builder fails reports
+  `section_error` with its reason, and the rest of the file is still produced. If the pseudonym
+  mapping cannot be built, every section except `versions` and the health projection reports
+  `section_error`, so no personal data leaves unredacted (CA4-233).
 - **Availability.** A slow-path query, never in a cycle, administrators only. It works with health
   `error`, during recovery and without an active manifest. When the integration is not loaded,
   only HA's own logs remain.
@@ -1980,7 +1986,9 @@ configuration are running?" after an update, without access to the Home Assistan
   HA person `entity_id` (`person.<token>`, CA4-232), while other `entity_id`s stay;
   with health `error` and no active manifest the file is still produced, with the runtime error
   section filled; a section whose builder raises reports `section_error` and the others are
-  complete; a 7-day window over a busy house stays within 5 MB with `truncated` markers; a resident
+  complete; a 7-day window over a busy house stays within 5 MB, the configuration complete and the
+  oldest apply outcomes dropped with `truncated` markers (CA4-233); when the pseudonym mapping
+  fails only `versions` and the health projection are filled (CA4-233); a resident
   calling `diagnostics` is rejected.
 - Dependent Reaction adoption (CA4-207): replacing a guard profile used by two Reactions previews
   two `breaking` entries, never an error without an object reference; applying it alone makes both

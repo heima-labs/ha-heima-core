@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-232 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-233 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -51,6 +51,7 @@ device suggestions) to the Layer 8 first start; CA4-230 defines "active or pendi
 Layer 8 §6.2 and the `goals/list` reading of an incomplete Reaction in §13 and needs no map change;
 CA4-231 adds `member_channel_pairs` to the Layer 8 §13 descriptor query and needs no map change;
 CA4-232 gives the HA person `entity_id` the person's pseudonym in the Layer 8 §14.1 redaction and
+needs no map change; CA4-233 defines the Layer 8 §14.1 size share and pseudonym-failure rule and
 needs no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
