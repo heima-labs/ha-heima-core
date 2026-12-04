@@ -326,6 +326,35 @@ def test_two_large_lists_share_capacity(monkeypatch):
         }
 
 
+@pytest.mark.spec("CA4-233/S7")
+def test_leftover_share_fills_smaller_records(monkeypatch):
+    from custom_components.heima.v3.adapters.ha import diagnostics
+
+    result = {name: {"records": []} for name in diagnostics.WINDOWED_SECTIONS}
+    result["decisions"] = {"records": [{"text": "a" * 589} for _ in range(10)]}
+    result["apply_outcomes"] = {"records": [{"text": "b" * 88} for _ in range(10)]}
+    empty = {name: {"records": []} for name in diagnostics.WINDOWED_SECTIONS}
+    empty["decisions"]["truncated"] = {"kept": 0, "dropped": 10}
+    empty["apply_outcomes"]["truncated"] = {"kept": 0, "dropped": 10}
+    cap = _encoded_size(empty) + 1400
+    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", cap)
+
+    _bound_lists(result)
+
+    assert len(result["decisions"]["records"]) == 1
+    assert len(result["apply_outcomes"]["records"]) == 8
+    assert _encoded_size(result) <= cap
+
+    exact = {name: {"records": []} for name in diagnostics.WINDOWED_SECTIONS}
+    exact["decisions"] = {"records": [{"text": "a" * 589} for _ in range(10)]}
+    exact["apply_outcomes"] = {"records": [{"text": "b" * 88} for _ in range(10)]}
+    exact_cap = _encoded_size(result)
+    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", exact_cap)
+    _bound_lists(exact)
+    assert len(exact["apply_outcomes"]["records"]) == 8
+    assert _encoded_size(exact) == exact_cap
+
+
 @pytest.mark.parametrize("kept", [1, 2, 3, 4])
 def test_exact_byte_boundary_keeps_newest_suffix(monkeypatch, kept):
     full = _bounded_example(monkeypatch, (5, 0, 0, 0), 100_000)
@@ -380,14 +409,16 @@ def test_nonwindowed_over_cap_preserves_empty_lists(monkeypatch):
 @given(
     st.tuples(*(st.integers(min_value=0, max_value=12) for _ in range(4))),
     st.integers(min_value=0, max_value=1500),
+    st.tuples(*(st.integers(min_value=0, max_value=80) for _ in range(4))),
 )
-def test_windowed_cap_property(counts, spare):
+def test_windowed_cap_property(counts, spare, sizes):
     from custom_components.heima.v3.adapters.ha import diagnostics
 
     names = ("decisions", "apply_outcomes", "holds", "runtime_errors")
     result = {"configuration": {"complete": "c" * 40}}
-    for name, count in zip(names, counts, strict=True):
-        result[name] = {"records": [{"n": index, "text": "é" * 30} for index in range(count)]}
+    for name, count, size in zip(names, counts, sizes, strict=True):
+        result[name] = {"records": [{"n": index, "text": "é" * size} for index in range(count)]}
+    original = {name: list(result[name]["records"]) for name in names}
     empty = {"configuration": result["configuration"]}
     for name, count in zip(names, counts, strict=True):
         empty[name] = {"records": [], "truncated": {"kept": 0, "dropped": count}}
@@ -399,13 +430,22 @@ def test_windowed_cap_property(counts, spare):
     assert result["configuration"] == {"complete": "c" * 40}
     for name, count in zip(names, counts, strict=True):
         records = result[name]["records"]
-        expected = [{"n": index, "text": "é" * 30} for index in range(count)]
+        expected = original[name]
         assert records == (expected[-len(records) :] if records else [])
         if "truncated" in result[name]:
             assert result[name]["truncated"] == {
                 "kept": len(records),
                 "dropped": count - len(records),
             }
+            next_count = len(records) + 1
+            expanded = dict(result)
+            expanded[name] = {"records": expected[-next_count:]}
+            if next_count < count:
+                expanded[name]["truncated"] = {
+                    "kept": next_count,
+                    "dropped": count - next_count,
+                }
+            assert _encoded_size(expanded) > cap
 
 
 @pytest.mark.spec("CA4-233/S6")

@@ -93,9 +93,28 @@ def _bound_lists(result: dict[str, object]) -> None:
             low = share
         else:
             high = share - 1
+    chosen: dict[str, int] = {}
     for name, records in original.items():
         share = min(demand[name], low)
-        count = max((number for number, size in enumerate(costs[name]) if size <= share), default=0)
+        chosen[name] = max(
+            (number for number, size in enumerate(costs[name]) if size <= share), default=0
+        )
+    leftover = available - sum(costs[name][count] for name, count in chosen.items())
+    while True:
+        added = False
+        for name in WINDOWED_SECTIONS:
+            if name not in chosen or chosen[name] == len(original[name]):
+                continue
+            count = chosen[name]
+            marginal = costs[name][count + 1] - costs[name][count]
+            if marginal <= leftover:
+                chosen[name] += 1
+                leftover -= marginal
+                added = True
+        if not added:
+            break
+    for name, records in original.items():
+        count = chosen[name]
         section: dict[str, object] = {"records": records[-count:] if count else []}
         if count < len(records):
             section["truncated"] = {"kept": count, "dropped": len(records) - count}

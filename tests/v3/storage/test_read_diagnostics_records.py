@@ -5,7 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.storage.history_record_selection import prepare_history_query_index
-from custom_components.heima.v3.storage.read_diagnostics_records import read_diagnostics_records
+from custom_components.heima.v3.storage.read_diagnostics_records import (
+    DIAGNOSTICS_RECORDS_SQL,
+    read_diagnostics_records,
+)
 from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 
@@ -30,6 +33,7 @@ def test_windowed_records_filter_commit_type_and_inclusive_boundaries(tmp_path):
             ("event", "actuator.apply_outcome", 11, True),
             ("event", "actuator.apply_outcome", 4, False),
             ("state", "reaction.decisionX", 5, True),
+            ("state", "reaction.decision.", 8, True),
             ("event", "another.type", 6, True),
             ("state", "actuator.apply_outcome", 7, True),
         ]
@@ -58,3 +62,25 @@ def test_windowed_records_filter_commit_type_and_inclusive_boundaries(tmp_path):
     assert [row["when"] for row in selected["runtime_errors"]] == [at(3)]
     assert selected["decisions"][0]["value"] == 1
     owner.close()
+
+
+def test_decision_query_uses_fact_type_range_index(tmp_path):
+    owner = SQLiteTransactionWriter(tmp_path / "diagnostics.db", busy_timeout_ms=0)
+
+    def explain(connection):
+        prepare_cycle_batch_schema(connection)
+        prepare_history_query_index(connection)
+        return [
+            row[3]
+            for row in connection.execute(
+                "EXPLAIN QUERY PLAN " + DIAGNOSTICS_RECORDS_SQL,
+                ("2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"),
+            )
+        ]
+
+    plan = owner.run(explain)
+    owner.close()
+    fact_searches = [row for row in plan if "SEARCH f USING INDEX" in row]
+    assert fact_searches
+    assert all("(kind=?)" not in row for row in fact_searches)
+    assert any("kind=? AND <expr>>? AND <expr><?" in row for row in fact_searches)

@@ -76,22 +76,25 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-3a, complete (2026-12-04)
+## Current slice — DIAG-3a-fix, complete (2026-12-04)
 
-Base `c749b7e5`; planning `9b0f2277`. Added committed-fact diagnostics reads,
-24 h / 7 d windows, four list sections, compact UTF-8 5 MB sharing and
-pseudonym-failure suppression. Changed the storage reader, startup runtime,
-diagnostics builder and focused tests. Full gate: 6,146 passed, one skipped;
-Ruff format/check, mypy, economy, diff and CA4 coverage passed. Focused: 31
-passed. Mutmut: 209 killed, 23 survived, 5 timed out; four targeted survivors
-then killed. Remaining 19 equivalents: `testing/DIAG3A_MUTATION_EVIDENCE.md`.
-SQL reader and runtime wiring exempt. No open spec question. Next: DIAG-3b in
-a new session; no deployment. Unrelated audit/avatar files untouched. Spec
-digest: L8 §14.1 / CA4-233: only windowed lists truncate; complete sections
-precede equal shares of 5 MB, with unused shares redistributed. Retain newest
-records and report exact counts. Mapping failure suppresses all but versions
-and health. Four lists read committed facts in an inclusive window ending at
-generated_at. CA4-232 exact Person entity mapping remains in force.
+Base `9281fd3a`; planning `9b0f2277`. The diagnostics reader now uses the
+fact-type range of the history index and excludes the empty decision suffix.
+The list cap redistributes bytes left by whole-record shares in section-order
+rounds. Removed only the unreachable diagnostics result guard. Changed the
+storage reader, diagnostics builder, startup runtime and their focused tests.
+Regression tests failed before the behavior changes; focused tests: 33 passed.
+Full gate: 6,148 passed, one skipped; Ruff format/check, mypy, economy, diff
+and CA4 coverage passed. Mutmut on `_bound_lists`: 133 killed, 24 survived,
+7 timed out; an exact-boundary test killed the changed-line `<=` survivor.
+Other changed-line survivors are equivalents. SQL selection and runtime wiring
+are exempt. No open spec question. Next: DIAG-3b in a new session; no
+deployment. Unrelated audit/avatar files untouched. Spec digest: L8 §14.1 /
+CA4-233: only windowed lists truncate; complete sections precede equal shares
+of 5 MB, with unused bytes redistributed to truncated lists round-robin.
+Retain newest records and report exact counts. Diagnostics are slow-path,
+never in a cycle. Four lists read committed facts in an inclusive window.
+CA4-232 exact Person entity mapping remains in force.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

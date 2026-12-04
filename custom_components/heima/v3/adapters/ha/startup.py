@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from sqlite3 import Connection
+from typing import cast
 
 from ...contracts.cycle_commit import CycleCommitMarker
 from ...contracts.generations import ComposedGenerationManifest
@@ -195,9 +196,7 @@ class HAStartupRuntime(StartupRuntimeCore):
             self._host.settle(attempt, completion, retained=False)
             if completion.error is not None:
                 raise RuntimeError("V3 diagnostics records could not be read") from completion.error
-            if completion.value is None:
-                raise RuntimeError("V3 diagnostics records lost their result")
-            return completion.value
+            return cast(dict[str, list[dict[str, object]]], completion.value)
 
     def orderly_stop(
         self,
