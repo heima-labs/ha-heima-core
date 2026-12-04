@@ -744,12 +744,35 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      (`system.health`). Availability episodes wait: `automation.availability` has no producer at
      `88b46cd9`. The 5 MB cap with redistribution and the pseudonym-failure rule of CA4-233
      (§14.1 "Bounds", planning `9b0f2277`).
-   - **DIAG-3b — Layer 0 §10 live state.** A read port from `HAActiveCycle` (today a local in
-     `__init__.py`) to the builder; sections for producer diagnostics, divergence holds, timing,
-     clock, committed-state observers, plus the durable notification outbox, observation
-     continuity and retry-queue losses. Only owners that exist; recovery, Layer 6 availability
-     episodes and Layer 8 rejected commands wait for live owners (after B0). Authority transitions
-     are not a §14.1 windowed list; they feed the automation-state projection.
+   - **DIAG-3b — Layer 0 §10 state.** Only owners that exist; recovery, response ingress,
+     runtime health telemetry, persistence, Layer 6 availability episodes and Layer 8 rejected
+     commands wait for live owners (after B0). Authority transitions are not a §14.1 windowed
+     list; they feed the automation-state projection. Developer decision 2026-12-04 (planning
+     `9b0f2277`, implementation `8df12805`): split in two slices.
+     - **DIAG-3b1 — read port and live sections.** `HAActiveCycle` (today a local in
+       `__init__.py`) is published in `hass.data` like `heima_health` and read through a typed
+       Protocol; no owner gives `section_error`. Owners are read without `_write_lock`, each one
+       atomically. Sections: producer diagnostics (ledger snapshot), divergence holds (every
+       Layer 0 §10 field, beyond `HoldAdmissionView`, and `durability_pending` of §6.4: the last
+       transition's `manual_hold.lifecycle` fact is still queued after a failed batch write),
+       timing (pending `AtJob`s of both schedulers and `CronEntry`s), clock (last cycle instant,
+       last comparison, gaps, re-armed `wall_clock` jobs), committed-state observers (last
+       delivered `cycle_when`, pending, subscriber failures), live retry queue (bytes, budget and
+       its `RetryQueueBudget.source`, stream and global losses, epoch). New owner accessors: queued
+       items on `FactRetryQueue`, the last transition `operation_id` in the live hold.
+     - **DIAG-3b2 — durable sections.** Notification outbox counts per kind and phase with the
+       oldest `ready` age; observation continuity (watermark, open process interruption, per-stream
+       state, hold-audit continuity blockers after FIX-HOLD-AUDIT); durable stream and global
+       queue losses.
+   - **FIX-HOLD-AUDIT — Layer 0 §6.4 audit construction failure.** At `8df12805` a failed
+     `manual_hold.lifecycle` construction or admission raises through `emit_hold_transition`
+     (`divergence_hold_event.py`) and blocks the whole HA cycle (`active_cycle.py` `_drain`).
+     §6.4 requires a producer-contract diagnostic, no truncated fact, the live hold kept, and a
+     continuity blocker from the transition instant.
+   - **FIX-HISTORY-MAINT — live history maintenance.** At `8df12805`
+     `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention and count
+     ceilings never run and the fact table grows without bound. The trigger comes from the spec
+     (Layer 0 §4.3/§4.4), checked before the prompt.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
