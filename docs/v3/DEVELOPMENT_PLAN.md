@@ -739,14 +739,17 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      committed definition of every layer, not the `objects/list` projection. Developer decision
      2026-12-03: the entity_id of a Person's HA person entity takes that person's pseudonym.
    - **DIAG-3a — windowed records, cap, pseudonym failure.** Windowed record lists from
-     durable sources: apply outcomes (`actuator.apply_outcome` facts), runtime errors
-     (`system.health` facts), Layer 5 authority transitions. The 5 MB cap and the
-     pseudonym-failure rule of CA4-233 (§14.1 "Bounds").
+     committed cycle facts: decisions (`reaction.decision.*`), apply outcomes
+     (`actuator.apply_outcome`), holds (`manual_hold.lifecycle`), runtime errors
+     (`system.health`). Availability episodes wait: `automation.availability` has no producer at
+     `88b46cd9`. The 5 MB cap with redistribution and the pseudonym-failure rule of CA4-233
+     (§14.1 "Bounds", planning `9b0f2277`).
    - **DIAG-3b — Layer 0 §10 live state.** A read port from `HAActiveCycle` (today a local in
      `__init__.py`) to the builder; sections for producer diagnostics, divergence holds, timing,
      clock, committed-state observers, plus the durable notification outbox, observation
      continuity and retry-queue losses. Only owners that exist; recovery, Layer 6 availability
-     episodes and Layer 8 rejected commands wait for live owners (after B0).
+     episodes and Layer 8 rejected commands wait for live owners (after B0). Authority transitions
+     are not a §14.1 windowed list; they feed the automation-state projection.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
