@@ -93,8 +93,8 @@ passed, one skipped; Ruff format/check, mypy, economy and diff passed. Mutmut
 on 237 changed source lines: 260 generated, 245 killed; nine of 15 survivors
 killed after added tests, six equivalent under valid runtime inputs (see
 `testing/DIAG3B1B_MUTATION_EVIDENCE.md`). No CA4 scenario table applies.
-No open spec question. Next: start DIAG-3b2 with `v3-slice-start`; history
-maintenance waits for planning CA4-234. No deployment; unrelated audit/avatar files untouched.
+No open spec question. Next: FIX-APPLY-COMMIT, then FIX-HISTORY-MAINT (CA4-234
+DONE, planning `e82fd69a`), DIAG-3b2, DIAG-4 (DEVELOPMENT_PLAN `042eb346`). No deployment; unrelated audit/avatar files untouched.
 Spec digest: L0 §10 clock reports last comparison and per-gap direction,
 size, detection point, floor status, end rule and re-armed jobs; concurrent
 gaps remain individual. L0 §3.5 ends gaps at first cycle after detection or
