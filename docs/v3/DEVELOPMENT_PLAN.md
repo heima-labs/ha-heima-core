@@ -801,10 +801,28 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      Revised 2026-12-05 after FIX-HOLD-AUDIT (`dfddb59e`): the FIX-HISTORY-MAINT preflight
      found no maintenance interval and no bound on writer occupancy (planning CA4-234,
      `819a9131`). DIAG-3b1b runs next; FIX-HISTORY-MAINT follows the CA4-234 decision.
-   - **FIX-HISTORY-MAINT — live history maintenance.** At `8df12805`
-     `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention and count
-     ceilings never run and the fact table grows without bound. The trigger comes from the spec
-     (Layer 0 §4.3/§4.4), checked before the prompt.
+     Proposed after CA4-234 (planning `e82fd69a`): DIAG-3b1b, FIX-APPLY-COMMIT,
+     FIX-HISTORY-MAINT, DIAG-3b2, DIAG-4. FIX-APPLY-COMMIT comes first because, until it is
+     fixed, every maintenance step would delay HA commands.
+   - **FIX-APPLY-COMMIT — HA commands wait for the durable batch.** At `b4980c03`
+     `ActiveCycleExecutionOwner._drain` runs `_apply_phase` only after `_persistence_phase`
+     returns True (`active_cycle_execution.py:662-663`), and `_flush_pending_write` returns False
+     when the batch or a clock-gap write fails (`active_cycle_persistence.py:125-147`). A slow
+     write delays every HA command, and a failing store stops actuation. Layer 0 §4.6: the queue
+     "never blocks admission, a cycle or an HA command"; §4.2: the end-of-cycle batch keeps the
+     hot path free of I/O; the only wait in the cycle path is the `reaction.follow_up`
+     preparation (§4.5.1; architecture map §3). No spec rule or implementation decision requires
+     a durable batch before dispatch (searched 2026-12-05). Developer decision 2026-12-05: a
+     separate fix. The preflight checks every Layer 5 rule that reads the decision record before
+     a call, before the prompt.
+   - **FIX-HISTORY-MAINT — live history maintenance (CA4-234, planning `e82fd69a`).** At
+     `8df12805` `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention
+     and count ceilings never run and the fact table grows without bound. Layer 0 §4.3
+     "Maintenance scheduling and writer share" decides the trigger (an `AtJob` at the earliest
+     evictable instant, O(1) batch counts, footprint headroom), one-stream indexed steps and the
+     alternation with the queue. The A3 pruning steps decode and group every retained row
+     (`time_pruning.py`, `count_pruning.py`, `global_retention_watermark.py`), against §4.2/§4.3
+     and the 2026-09-08 decision: the fix replaces them with indexed steps.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
