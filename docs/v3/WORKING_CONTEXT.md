@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `819a9131`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `e82fd69a`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -82,26 +82,25 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-3b1b, complete (2026-12-05)
+## Current slice — FIX-APPLY-COMMIT, complete (2026-12-05)
 
-Base `b4980c03`; planning `819a9131` (one planning commit since the prior
-handoff: CA4-234, unrelated to this slice). Changed retry-queue counters and
-discard callback; last-transition hold status; comparison/gap/re-arm telemetry;
-observer delivery/failure telemetry; the four live diagnostics sections; and
-focused tests in seven files. Focused tests: 184 passed. Full gate: 6,166
-passed, one skipped; Ruff format/check, mypy, economy and diff passed. Mutmut
-on 237 changed source lines: 260 generated, 245 killed; nine of 15 survivors
-killed after added tests, six equivalent under valid runtime inputs (see
-`testing/DIAG3B1B_MUTATION_EVIDENCE.md`). No CA4 scenario table applies.
-No open spec question. Next: FIX-APPLY-COMMIT, then FIX-HISTORY-MAINT (CA4-234
-DONE, planning `e82fd69a`), DIAG-3b2, DIAG-4 (DEVELOPMENT_PLAN `042eb346`). No deployment; unrelated audit/avatar files untouched.
-Spec digest: L0 §10 clock reports last comparison and per-gap direction,
-size, detection point, floor status, end rule and re-armed jobs; concurrent
-gaps remain individual. L0 §3.5 ends gaps at first cycle after detection or
-wall exceeding frozen floor. L0 §4.8 reports last delivered cycle_when and
-subscriber failures. L0 §4.6 reports ordinary per-stream discarded counts,
-global-epoch aggregate counts and closure/new-epoch count; discarded hold
-audit is lost, never written. Telemetry is in-memory O(1) per event.
+Base `2764153c`; planning `e82fd69a` (changed since prior context; CA4-234).
+Changed `active_cycle_execution.py` to dispatch immediately after cycle completion,
+then attempt the durable batch, independent of its result. Added failed-before-COMMIT
+dispatch and order regression; moved the stale-authority test's revocation to the
+dispatch fence. The regression failed on the base as expected. Focused tests:
+2 passed, then 4 passed after fence-test update. Full gate: 6,167 passed, one
+skipped; Ruff format/check, mypy, economy and diff passed. No CA4 ids apply.
+Mutmut on seven changed-line mutants: seven killed, zero survivors. No open
+spec question. Next: FIX-CYCLE-CONTINUE, then
+FIX-HISTORY-MAINT (CA4-234), DIAG-3b2, DIAG-4. No deployment; unrelated
+audit/avatar files untouched.
+Spec digest: L0 §4.2 end-of-cycle batch keeps the hot path free of I/O;
+reaction.follow_up preparation is the sole synchronous write. L0 §4.6 queue
+never blocks admission, a cycle or an HA command. L0 §4.8 retry-queue value
+is already current state. L5 §6.0.1 target-lifecycle facts are historical
+evidence only; live authority is process-local. L5 §6.0 dispatch fence runs
+in memory immediately before each HA call.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

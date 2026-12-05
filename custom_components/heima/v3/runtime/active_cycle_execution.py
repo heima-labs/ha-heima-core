@@ -1,4 +1,4 @@
-"""Run one staged generation through intake, decision, commit, and apply."""
+"""Run one staged generation through intake, decision, apply, and persistence."""
 
 import logging
 from abc import ABC, abstractmethod
@@ -659,8 +659,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             raise
         finally:
             self._cycle_batch = None
-        if await self._persistence_phase(ctx, completed, intake.intake):
-            await self._apply_phase(ctx)
+        await self._apply_phase(ctx)
+        await self._persistence_phase(ctx, completed, intake.intake)
 
     async def _begin_cycle(
         self, deadline: tuple[str, FusionDeadline] | None
