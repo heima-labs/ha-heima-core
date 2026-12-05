@@ -844,6 +844,28 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      alternation with the queue. The A3 pruning steps decode and group every retained row
      (`time_pruning.py`, `count_pruning.py`, `global_retention_watermark.py`), against §4.2/§4.3
      and the 2026-09-08 decision: the fix replaces them with indexed steps.
+     Split (developer-approved 2026-12-06, P-13: each slice names the next as consumer):
+     - **HM-1 — storage.** O(1) durable counters per `fact_type` and record bytes, updated by the
+       batch and by evictions; one-stream time, count and watermark steps through the history
+       index and the outbox join, without decoding; earliest evictable `when` per type; the batch
+       returns newly evictable `when`s and count/watermark due. Removes the A3 pruning modules,
+       `MaintainHistory` and `HAStartupRuntime.maintain_history`. D-HM-1: the last footprint
+       measurement is durable and is taken only when none is stored and record bytes are
+       positive. D-HM-2: counters filled once at schema staging. D-HM-3: inside a watermark
+       step the limit test is measured footprint minus removed bytes times the last ratio;
+       `dbstat` once per watermark phase.
+     - **HM-2 — runtime.** One writer coordinator off the cycle path: today `_drain` →
+       `run_once` → `_persistence_phase` awaits `_flush_pending_write`, so a step would delay the
+       next cycle (§4.3 writer share, §4.6). Alternation of one backlog flush (D-FCC-1) and one
+       maintenance turn; the maintenance `AtJob` armed at start, after work, on a batch's newly
+       evictable `when` and on a `ready` retirement; step outcome as a §10.1 write kind.
+       D-HM-4: the `dbstat` measurement is its own maintenance turn, never inside an eviction
+       step. Re-arm on a generation that changes an effective window waits for I9 (no
+       retention declaration exists).
+     - **HM-3 — metadata (CA4-235, planning `81ff874a`).** Discard instants of coverage
+       metadata join the same `AtJob`; one-stream and process-wide metadata steps after the
+       record steps; adds prune code for queue-loss intervals, global epochs, clock gaps and
+       process interruptions, and wires the existing marker, source-age gap and seed pruning.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
    - **FIX-L0-DIAG-EMIT — Layer 0 diagnostics not emitted live.** At `e49394bd` no code emits
      `clock_regression` (Layer 0 §3.5) or `durable_queue_overflow` (§4.6), and
