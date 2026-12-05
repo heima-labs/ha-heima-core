@@ -92,7 +92,7 @@ diff and CA4-232/233 coverage passed. Mutmut: 53 killed, 24 survived on the
 initial run; the remaining-time floor survivor was killed manually after adding
 its boundary test. Other survivors affect serialization field names or a cast;
 see `testing/DIAG3B1A_MUTATION_EVIDENCE.md`. No open spec question. Next:
-DIAG-3b1b in a new session. No deployment; unrelated audit/avatar files untouched.
+FIX-HOLD-AUDIT in a new session (order in DEVELOPMENT_PLAN, 2026-12-05). No deployment; unrelated audit/avatar files untouched.
 Spec digest: L0 §10 lists the six live sections; DIAG-3b1b adds recorded clock,
 observer and queue telemetry. L0 §6.4: each live hold transition has its own
 operation id; durability means its lifecycle fact is still queued. L0 §4.6:

@@ -779,6 +779,10 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
        point, `wall_behind_floor` and end rule, plus the re-armed `wall_clock` jobs and their
        failures (§3.5); per observer subscription the last delivered `cycle_when` and subscriber
        failure count (§4.8). Each value is added to the DIAG-3b1a section of its owner.
+       From the DIAG-3b1a review (`7beb7a61`): `durability_pending` reads only the retry-queue
+       items, so a lifecycle fact discarded under §4.6 shows `false`, which reads as written
+       (§6.4: overflow never certifies the audit fact as written). The discard telemetry of this
+       slice must let the hold record tell a discarded lifecycle fact from a written one.
      - **DIAG-3b2 — durable sections.** Notification outbox counts per kind and phase with the
        oldest `ready` age; observation continuity (watermark, open process interruption, per-stream
        state, hold-audit continuity blockers after FIX-HOLD-AUDIT); durable stream and global
@@ -787,7 +791,13 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      `manual_hold.lifecycle` construction or admission raises through `emit_hold_transition`
      (`divergence_hold_event.py`) and blocks the whole HA cycle (`active_cycle.py` `_drain`).
      §6.4 requires a producer-contract diagnostic, no truncated fact, the live hold kept, and a
-     continuity blocker from the transition instant.
+     continuity blocker from the transition instant. Existing constructs carry it:
+     `ProducerAccountingState.producer_blocked_at` (today always `None`) for the §4.4
+     watermark and orderly stop, and an `InProcessContinuity` gap with reason
+     `required_stream_unavailable` on the lifecycle stream. The DIAG-3b1a hold record shows
+     whether the last transition's audit was constructed.
+   - Order (developer decision 2026-12-05, after the DIAG-3b1a review): FIX-HOLD-AUDIT,
+     FIX-HISTORY-MAINT, DIAG-3b1b, DIAG-3b2, DIAG-4. Live defects come before telemetry.
    - **FIX-HISTORY-MAINT — live history maintenance.** At `8df12805`
      `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention and count
      ceilings never run and the fact table grows without bound. The trigger comes from the spec
