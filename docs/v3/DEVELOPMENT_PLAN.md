@@ -803,6 +803,7 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      `819a9131`). DIAG-3b1b runs next; FIX-HISTORY-MAINT follows the CA4-234 decision.
      After CA4-234 (planning `e82fd69a`), developer-confirmed 2026-12-05: DIAG-3b1b,
      FIX-APPLY-COMMIT, FIX-HISTORY-MAINT, DIAG-3b2, DIAG-4, then FIX-L0-DIAG-EMIT.
+     FIX-CYCLE-CONTINUE, found in the FIX-APPLY-COMMIT preflight, follows FIX-APPLY-COMMIT.
      FIX-APPLY-COMMIT comes first because, until it is fixed, every maintenance step would delay
      HA commands.
    - **FIX-APPLY-COMMIT — HA commands wait for the durable batch.** At `b4980c03`
@@ -814,8 +815,21 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      hot path free of I/O; the only wait in the cycle path is the `reaction.follow_up`
      preparation (§4.5.1; architecture map §3). No spec rule or implementation decision requires
      a durable batch before dispatch (searched 2026-12-05). Developer decision 2026-12-05: a
-     separate fix. The preflight checks every Layer 5 rule that reads the decision record before
-     a call, before the prompt.
+     separate fix. Preflight 2026-12-05 (implementation `e0a55347`): Layer 5 §6.0.1 makes the
+     target-lifecycle facts "historical evidence only" and keeps live command authority
+     process-local; the dispatch fence (§6.0) is in memory; `_apply_phase` reads no batch state.
+     Scope: dispatch right after the cycle completes, independent of the batch write and its
+     outcome.
+   - **FIX-CYCLE-CONTINUE — a failed batch stops every later cycle.** At `e0a55347`
+     `_run_once_locked` returns without a cycle while `_flush_pending_write` fails
+     (`active_cycle_execution.py:574-575`), so a failing store stops intake, evaluation and
+     commands. This was the I2d3c implementation choice "retry before any new HA intake"
+     (`testing/I2D3C_WRITER_AND_PERIODIC.md`), not a spec rule. Layer 0 §4.2 (1064-1066): after a
+     failed batch the live process continues and the ordered queue retries every uncommitted
+     transition at a later end-of-cycle batch; §4.6 (1566-1567) never blocks a cycle; §4.8
+     (1875-1876) a value in the retry queue is already the current state. Runs right after
+     FIX-APPLY-COMMIT; its preflight checks multi-cycle markers in the queue, global closure
+     retry and the watermark rule.
    - **FIX-HISTORY-MAINT — live history maintenance (CA4-234, planning `e82fd69a`).** At
      `8df12805` `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention
      and count ceilings never run and the fact table grows without bound. Layer 0 §4.3
