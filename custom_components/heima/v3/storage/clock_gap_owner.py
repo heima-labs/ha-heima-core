@@ -1,12 +1,13 @@
 """Coordinator clock-gap intents with exact durable boundary settlement."""
 
 from collections import deque
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from sqlite3 import Connection
 
 from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.clock import ClockComparison, CycleTick
 from ..runtime.persistence_health import DurableWriteOutcome
+from ..runtime.timing_clock import ClockRearmFault
 from .accounting_inventory import (
     AccountedSQLResult,
     AccountingInventory,
@@ -16,6 +17,18 @@ from .accounting_inventory import (
 from .clock_gaps import ClockGapBoundaryReceipt, ClockGapDurability
 from .sqlite_clock_gaps import ClockGapBoundaryWrite
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
+
+
+@dataclass(frozen=True, slots=True)
+class ClockGapDiagnostic:
+    gap_id: str
+    direction: str
+    size_ns: int
+    detection_point: str
+    wall_behind_floor: bool
+    end_rule: str
+    rearmed_jobs: tuple[tuple[str, str], ...] = ()
+    rearm_failures: tuple[tuple[str, str, str], ...] = ()
 
 
 class ClockGapOwner:
@@ -36,6 +49,9 @@ class ClockGapOwner:
         self._host = host
         self._next_id = 0
         self._gaps: dict[str, ClockGapDurability] = {}
+        self._diagnostics: dict[str, ClockGapDiagnostic] = {}
+        self._last_comparison: ClockComparison | None = None
+        self._last_gap_id: str | None = None
         self._closing_queued: set[str] = set()
         self._pending: deque[tuple[ClockGapBoundaryWrite, AccountingItem]] = deque()
         self._active: WriterAttempt[AccountedSQLResult] | None = None
@@ -45,21 +61,60 @@ class ClockGapOwner:
         return tuple(self._gaps.values())
 
     @property
+    def diagnostics(self) -> tuple[ClockGapDiagnostic, ...]:
+        return tuple(self._diagnostics.values())
+
+    @property
     def pending_boundaries_acknowledged(self) -> bool:
         return not self._pending and self._active is None
 
     def observe(self, comparison: ClockComparison) -> None:
+        self._last_comparison = comparison
+        self._last_gap_id = None
         gap = comparison.gap
         if gap is None:
             return
         self._next_id += 1
         gap_id = f"{self._run_id}:{self._next_id}"
+        self._last_gap_id = gap_id
+        size = comparison.adjustment_ns
+        if size is None:
+            size = comparison.bootstrap_offset_ns
+        assert size is not None and comparison.discontinuity is not None
+        assert comparison.detection_point is not None
+        self._diagnostics[gap_id] = ClockGapDiagnostic(
+            gap_id,
+            comparison.discontinuity,
+            abs(size),
+            comparison.detection_point,
+            comparison.wall_behind_floor,
+            "wall_clock_exceeds_floor"
+            if gap.await_floor_recovery
+            else "first_cycle_after_detection",
+        )
         state = ClockGapDurability(gap_id, gap, True, False, None, None)
         self._queue(ClockGapBoundaryWrite(gap_id, "opening", gap.start, True))
         self._gaps[gap_id] = state
         if gap.end is not None:
             self._queue(ClockGapBoundaryWrite(gap_id, "closing", gap.end, False))
             self._closing_queued.add(gap_id)
+
+    def record_rearm(
+        self,
+        comparison: ClockComparison,
+        rearmed_jobs: tuple[tuple[str, str], ...],
+        failures: tuple[ClockRearmFault, ...],
+    ) -> None:
+        if comparison is not self._last_comparison or self._last_gap_id is None:
+            return
+        gap_id = self._last_gap_id
+        self._diagnostics[gap_id] = replace(
+            self._diagnostics[gap_id],
+            rearmed_jobs=rearmed_jobs,
+            rearm_failures=tuple(
+                (fault.job.owner, fault.job.job_id, fault.error_type) for fault in failures
+            ),
+        )
 
     def finish_at_cycle(self, tick: CycleTick) -> None:
         for gap_id, state in tuple(self._gaps.items()):

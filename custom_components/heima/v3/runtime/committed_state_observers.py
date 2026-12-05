@@ -35,6 +35,8 @@ class CommittedStateChange:
 class CommittedStateObserverSlot:
     subscription: CommittedStateSubscription
     pending: bool
+    last_delivered_cycle_when: EvidenceInstant | None
+    failure_count: int
 
 
 type CommittedStateDeclaration = tuple[
@@ -49,6 +51,8 @@ class _Slot:
     last: FactChangeFingerprint | None | object = _UNSEEN
     pending: CommittedStateChange | None = None
     scheduled: bool = False
+    last_delivered_cycle_when: EvidenceInstant | None = None
+    failure_count: int = 0
 
 
 class CommittedStateObservers:
@@ -60,7 +64,12 @@ class CommittedStateObservers:
     @property
     def slots(self) -> tuple[CommittedStateObserverSlot, ...]:
         return tuple(
-            CommittedStateObserverSlot(slot.subscription, slot.pending is not None)
+            CommittedStateObserverSlot(
+                slot.subscription,
+                slot.pending is not None,
+                slot.last_delivered_cycle_when,
+                slot.failure_count,
+            )
             for slot in self._slots.values()
         )
 
@@ -108,9 +117,11 @@ class CommittedStateObservers:
         slot.pending = None
         if change is None:
             return
+        slot.last_delivered_cycle_when = change.cycle_when
         try:
             slot.callback(change)
         except Exception:
+            slot.failure_count += 1
             _LOGGER.exception("Committed-state subscriber %s failed", subscriber_id)
 
     def close(self) -> None:

@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `9b0f2277`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `819a9131`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -75,32 +75,33 @@ HEAD changes.
   implemented; no new recorded telemetry beyond hold operation id and queue budget.
 - FIX-HOLD-AUDIT: failed lifecycle construction or claim admission keeps the
   cycle running and the hold effective, with a producer blocker and stream gap.
+- DIAG-3b1b: the live sections now include discard, clock-gap/re-arm and
+  observer delivery telemetry, plus exact last-transition hold discard status.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HOLD-AUDIT, complete (2026-12-05)
+## Current slice — DIAG-3b1b, complete (2026-12-05)
 
-Base `f81ff977`; planning `9b0f2277`. Lifecycle fact construction catches
-ValueError/TypeError and records a bounded producer diagnostic; admission False
-adds no duplicate diagnostic. The owner keeps the earliest failed instant for
-watermark accounting, opens one process-local gap per lifecycle stream, and
-exposes failed operation ids for channel-specific `audit_constructed` diagnostics.
-The hold and later cycles remain live. Changed runtime hold/owner, HA accounting
-and diagnostics, and three test files. The regression failed before the fix at
-`PayloadValidationError`; focused tests: 29 passed. Full gate: 6,159 passed,
-one skipped; Ruff format/check, mypy, economy and diff passed. No CA4 ids apply.
-Mutmut: 181 killed in the two scoped functions; 76 survivors change existing
-fact-field projection lines, and one unchecked equality mutant is equivalent.
-See `testing/FIX_HOLD_AUDIT_MUTATION_EVIDENCE.md`. No open spec question. Next: DIAG-3b1b in a
-new session (FIX-HISTORY-MAINT waits for planning CA4-234). No deployment; unrelated audit/avatar files untouched.
-Spec digest: L0 §6.4 invalid hold audit construction reports a producer-contract
-failure, publishes no fact, keeps the hold effective, and blocks continuity from
-the attempted instant. L0 §4.4 watermark cannot cross that instant; lifecycle
-reads report `required_stream_unavailable` from it. Unknown metadata instead
-uses request start. L0 §10 producer ledger is bounded, in memory and O(1). The
-construction path has no overflow branch; process-local blockers do not persist.
+Base `b4980c03`; planning `819a9131` (one planning commit since the prior
+handoff: CA4-234, unrelated to this slice). Changed retry-queue counters and
+discard callback; last-transition hold status; comparison/gap/re-arm telemetry;
+observer delivery/failure telemetry; the four live diagnostics sections; and
+focused tests in seven files. Focused tests: 184 passed. Full gate: 6,166
+passed, one skipped; Ruff format/check, mypy, economy and diff passed. Mutmut
+on 237 changed source lines: 260 generated, 245 killed; nine of 15 survivors
+killed after added tests, six equivalent under valid runtime inputs (see
+`testing/DIAG3B1B_MUTATION_EVIDENCE.md`). No CA4 scenario table applies.
+No open spec question. Next: start DIAG-3b2 with `v3-slice-start`; history
+maintenance waits for planning CA4-234. No deployment; unrelated audit/avatar files untouched.
+Spec digest: L0 §10 clock reports last comparison and per-gap direction,
+size, detection point, floor status, end rule and re-armed jobs; concurrent
+gaps remain individual. L0 §3.5 ends gaps at first cycle after detection or
+wall exceeding frozen floor. L0 §4.8 reports last delivered cycle_when and
+subscriber failures. L0 §4.6 reports ordinary per-stream discarded counts,
+global-epoch aggregate counts and closure/new-epoch count; discarded hold
+audit is lost, never written. Telemetry is in-memory O(1) per event.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

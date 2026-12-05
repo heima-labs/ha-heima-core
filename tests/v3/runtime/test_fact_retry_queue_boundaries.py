@@ -117,6 +117,8 @@ def test_boundary_global_fifo_and_inflight_detachment(last_cycle):
     assert queue.detached_in_flight_bytes == old.byte_size
     assert queue.global_loss is not None
     assert queue.global_loss.first_lost_at == at(1)
+    assert queue.global_discarded_counts == (0, 1)
+    assert queue.discarded_by_stream == {}
     queue.retry(attempt)
     assert queue.detached_in_flight_bytes == 0
     assert queue.pending_boundaries == (new,)
@@ -167,6 +169,59 @@ def test_oversized_boundary_is_lost_with_a_global_marker_only_attempt():
     attempt = queue.lease_through(boundary.candidate.order)
     assert attempt.lease is None and attempt.boundaries == ()
     assert attempt.global_loss is queue.global_loss
+
+
+def test_boundary_loss_after_closure_opens_counted_new_epoch():
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=RESERVE)
+    first = fact(1, size=500)
+    assert not queue.admit(first).retained
+    old = queue.global_loss
+    queue.acknowledge(queue.lease_through(first.candidate.order))
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None, last_cycle_id=1)
+    context = coordinator.begin_cycle(at(2), "closure")
+    coordinator.capture_input_barrier(context)
+    queue.begin_global_closure(coordinator.complete_cycle(context), old)
+    boundary = marker(3)
+    assert queue.admit_boundary(boundary).discarded == (boundary.candidate.order,)
+    assert queue.closure_new_epoch_count == 1
+    assert queue.global_discarded_counts == (0, 1)
+    queue.complete_global_closure()
+    queue.acknowledge(queue.lease_new_epoch_opening())
+    second = queue.global_loss
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None, last_cycle_id=3)
+    context = coordinator.begin_cycle(at(4), "closure")
+    coordinator.capture_input_barrier(context)
+    queue.begin_global_closure(coordinator.complete_cycle(context), second)
+    queue.admit_boundary(marker(5))
+    assert queue.closure_new_epoch_count == 2
+    assert queue.global_discarded_counts == (0, 1)
+
+
+def test_boundary_overflow_counts_every_discarded_kind_and_earliest_loss():
+    old_boundary = marker(1)
+    old_fact = fact(2, size=200)
+    incoming = marker(3)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=100_000)
+    queue.admit_boundary(old_boundary)
+    queue.admit(old_fact)
+    queue.publish_capacity(RESERVE)
+    discarded = queue.admit_boundary(incoming).discarded
+    assert discarded == (
+        incoming.candidate.order,
+        old_boundary.candidate.order,
+        old_fact.candidate.order,
+    )
+    assert queue.global_discarded_counts == (1, 2)
+    assert queue.global_loss.first_lost_at == at(1)
+
+
+def test_global_boundary_extensions_keep_aggregate_count():
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=RESERVE)
+    queue.admit_boundary(marker(1))
+    queue.admit_boundary(marker(3))
+    assert queue.global_discarded_counts == (0, 2)
+    assert queue.discarded_by_stream == {}
 
 
 def test_global_closure_rejects_pending_cycle_marker_after_last_fact_ordinal():

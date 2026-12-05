@@ -9,7 +9,11 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.instants import format_instant, parse_instant
 from custom_components.heima.v3.contracts.timing import AtJob, CronEntry, IntervalRecurrence, Window
-from custom_components.heima.v3.runtime.clock import CycleClock, ExecutionClockReading
+from custom_components.heima.v3.runtime.clock import (
+    ClockComparison,
+    CycleClock,
+    ExecutionClockReading,
+)
 from custom_components.heima.v3.runtime.interval_recurrences import IntervalRecurrences
 from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.runtime.timing_clock import (
@@ -17,6 +21,8 @@ from custom_components.heima.v3.runtime.timing_clock import (
     ClockSample,
     TimingClock,
 )
+from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
+from custom_components.heima.v3.storage.clock_gap_owner import ClockGapOwner
 
 ANCHOR = "2026-10-15T12:00:00.000000+00:00"
 
@@ -171,6 +177,68 @@ def test_rearm_failure_keeps_comparison_and_gap_observable():
     assert timer.handles[0].cancelled
     with pytest.raises(FrozenInstanceError):
         faults[0].message = "changed"
+
+
+def test_each_discontinuity_keeps_its_own_diagnostic_and_rearm_result():
+    source = Source()
+    timer = Timer()
+    scheduler = AtJobScheduler(timer)
+    gaps = ClockGapOwner("run", AccountingInventory(), None)
+    clock = TimingClock(
+        CycleClock(), source, scheduler, gaps.observe, lambda _fault: None, gaps.record_rearm
+    )
+    clock.next_cycle()
+    arm(scheduler, 110)
+
+    source.current = ClockSample(instant(70), 60_000_000_000)
+    clock.next_cycle()
+    forward = gaps.diagnostics[0]
+    assert forward.gap_id == gaps.durabilities[0].gap_id
+    assert (forward.direction, forward.size_ns, forward.detection_point) == (
+        "forward",
+        10_000_000_000,
+        "cycle_start",
+    )
+    assert forward.end_rule == "first_cycle_after_detection"
+    assert forward.rearmed_jobs == (("owner", "wall"),)
+    gaps.record_rearm(ClockComparison(instant(70), 0, None), (), ())
+    assert gaps.diagnostics[0].rearmed_jobs == (("owner", "wall"),)
+
+    source.current = ClockSample(instant(-2), 61_000_000_000)
+    clock.next_cycle()
+    backward = gaps.diagnostics[1]
+    assert backward.direction == "backward"
+    assert backward.size_ns == 73_000_000_000
+    assert backward.wall_behind_floor is True
+    assert backward.end_rule == "wall_clock_exceeds_floor"
+
+    timer.fail = True
+    source.current = ClockSample(instant(1), 62_000_000_000)
+    clock.check_periodic()
+    periodic = gaps.diagnostics[2]
+    assert periodic.detection_point == "periodic_check"
+    assert periodic.end_rule == "first_cycle_after_detection"
+    assert periodic.rearmed_jobs == ()
+    assert periodic.rearm_failures == (("owner", "wall", "RuntimeError"),)
+    assert gaps.durabilities[1].gap.end is None
+    assert gaps.durabilities[2].gap.end is None
+
+
+def test_bootstrap_discontinuity_uses_floor_offset_size():
+    source = Source()
+    gaps = ClockGapOwner("run", AccountingInventory(), None)
+    clock = TimingClock(
+        CycleClock(instant(5)),
+        source,
+        AtJobScheduler(Timer()),
+        gaps.observe,
+        lambda _fault: None,
+        gaps.record_rearm,
+    )
+    clock.next_cycle()
+    assert [(item.direction, item.size_ns, item.end_rule) for item in gaps.diagnostics] == [
+        ("backward", 5_000_000_000, "wall_clock_exceeds_floor")
+    ]
 
 
 def test_failed_rearm_cannot_deliver_old_arm_before_corrected_wall_due():

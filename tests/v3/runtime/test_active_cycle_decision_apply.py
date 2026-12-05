@@ -35,6 +35,7 @@ from custom_components.heima.v3.runtime.change_set_preview import (
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
 )
+from custom_components.heima.v3.runtime.clock import ClockComparison
 from custom_components.heima.v3.runtime.divergence_hold import (
     ConfirmedChannelTarget,
     facet_fingerprint,
@@ -1037,6 +1038,7 @@ async def test_failed_hold_audit_keeps_cycle_and_blocks_continuity(tmp_path, mon
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     hass.data["heima_active_cycle"] = owner
     try:
+        assert owner.last_clock_comparison is None
         await owner.run_once()
         channel = owner._normalizer._channels[("lamp", "on_off")]
         owner.confirm_reaction_target(
@@ -1119,6 +1121,15 @@ async def test_failed_hold_audit_keeps_cycle_and_blocks_continuity(tmp_path, mon
         await runtime.aclose()
 
 
+def test_active_cycle_records_last_clock_comparison():
+    observed = []
+    owner = SimpleNamespace(_gaps=SimpleNamespace(observe=observed.append))
+    comparison = ClockComparison("2026-01-01T00:00:00.000000+00:00", 0, None)
+    HAActiveCycle._observe_clock(owner, comparison)
+    assert owner._last_clock_comparison is comparison
+    assert observed == [comparison]
+
+
 @given(st.integers(min_value=-60, max_value=60))
 @settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
 def test_repeated_hold_audit_failure_opens_one_gap_per_stream(monkeypatch, other_offset):
@@ -1144,6 +1155,7 @@ def test_repeated_hold_audit_failure_opens_one_gap_per_stream(monkeypatch, other
         _actuator_generation_fingerprint="fingerprint",
         _hold_audit_blocked_at=None,
         _hold_audit_failures={},
+        _hold_audit_discards={},
         _hold_audit_gap_streams=set(),
     )
     batch = SimpleNamespace(bind_event_ingress=lambda **kwargs: SimpleNamespace())
@@ -1178,7 +1190,9 @@ def test_repeated_hold_audit_failure_opens_one_gap_per_stream(monkeypatch, other
         target=SimpleNamespace(actuator_id="b"),
     )
     emit_hold(first)
+    owner._hold_audit_discards[first.entry.key] = first.operation_id
     emit_hold(second)
+    assert owner._hold_audit_discards == {}
     assert owner._hold_audit_blocked_at == first.observed_at
     assert owner._hold_audit_failures == {first.entry.key: second.operation_id}
     assert len(continuity._boundaries) == 1
@@ -1254,12 +1268,17 @@ async def test_hold_diagnostics_follow_queued_lifecycle_acknowledgement(tmp_path
         assert len(queued) == 1
         hold = _divergence_holds(hass)["entries"][0]
         assert hold["durability_pending"] is True
+        assert hold["audit_discarded"] is False
+        assert hold["written"] is False
         assert hold["last_operation_id"] == queued[0].value["operation_id"]
         assert hold["expected_fingerprint"] == queued[0].value["expected_fingerprint"]
         assert hold["observed_fingerprint"] == queued[0].value["observed_fingerprint"]
         assert hold["expected_fingerprint"] == facet_fingerprint(hold["expected_values"])
         await owner.run_once()
-        assert _divergence_holds(hass)["entries"][0]["durability_pending"] is False
+        written = _divergence_holds(hass)["entries"][0]
+        assert written["durability_pending"] is False
+        assert written["audit_discarded"] is False
+        assert written["written"] is True
     finally:
         await owner.aclose()
         await runtime.aclose()

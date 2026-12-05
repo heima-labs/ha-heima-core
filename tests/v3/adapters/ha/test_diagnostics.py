@@ -31,7 +31,7 @@ from custom_components.heima.v3.contracts.timing import AtJob, CronEntry, Interv
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
     NormalizedActuatorObservationEdge,
 )
-from custom_components.heima.v3.runtime.clock import ClockGap
+from custom_components.heima.v3.runtime.clock import ClockComparison, ClockGap
 from custom_components.heima.v3.runtime.committed_state_observers import (
     CommittedStateObservers,
     CommittedStateSubscription,
@@ -49,6 +49,7 @@ from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.queue_loss import GlobalQueueLoss
 from custom_components.heima.v3.runtime.retry_queue_policy import retry_queue_budget
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.storage.clock_gap_owner import ClockGapDiagnostic
 from custom_components.heima.v3.storage.clock_gaps import ClockGapDurability
 from tests.v3.support.recipient_builders import recipient_candidate
 
@@ -347,6 +348,9 @@ def test_live_owner_sections_and_hold_durability(setup):
         global_loss=None,
         pending_global_loss=None,
         closing_global_loss=None,
+        discarded_by_stream={"manual_hold.lifecycle": 1},
+        global_discarded_counts=(2, 1),
+        closure_new_epoch_count=1,
     )
     observers = CommittedStateObservers()
     observers.redeclare(
@@ -366,12 +370,32 @@ def test_live_owner_sections_and_hold_durability(setup):
         ),
         divergence_holds=holds.live_holds,
         hold_audit_failures={},
+        hold_audit_discards={},
         retry_queue=queue,
         retry_queue_budget=retry_queue_budget(None),
         pending_jobs=(AtJob("job-1", "owner-1", when, "test", "elapsed"),),
         cron_entries=(CronEntry("cron-1", "owner-1", IntervalRecurrence(Window(60)), "tick"),),
         clock_gaps=(
             ClockGapDurability("gap-1", ClockGap(when, None, True), True, False, None, None),
+        ),
+        clock_gap_diagnostics=(
+            ClockGapDiagnostic(
+                "gap-1",
+                "backward",
+                2_000_000_000,
+                "cycle_start",
+                True,
+                "wall_clock_exceeds_floor",
+                (("owner-1", "job-1"),),
+                (("owner-2", "job-2", "RuntimeError"),),
+            ),
+        ),
+        last_clock_comparison=ClockComparison(
+            when,
+            -2_000_000_000,
+            "backward",
+            detection_point="cycle_start",
+            wall_behind_floor=True,
         ),
         last_cycle_instant=when,
         execution_instant=when,
@@ -406,7 +430,9 @@ def test_live_owner_sections_and_hold_durability(setup):
         "observed_fingerprint": facet_fingerprint({"power": "true"}),
         "last_operation_id": transition.operation_id,
         "audit_constructed": True,
+        "audit_discarded": False,
         "durability_pending": True,
+        "written": False,
     }
     other = replace(
         holds.live_holds[0],
@@ -417,18 +443,62 @@ def test_live_owner_sections_and_hold_durability(setup):
     active.hold_audit_failures = {key: transition.operation_id}
     marked = _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"]["entries"]
     assert [item["audit_constructed"] for item in marked] == [False, True]
+    assert [item["audit_discarded"] for item in marked] == [False, False]
     active.divergence_holds = holds.live_holds
     active.hold_audit_failures = {}
     assert result["timing"]["active_cycle"]["pending_jobs"][0]["job_id"] == "job-1"
     assert result["timing"]["active_cycle"]["cron_entries"][0]["job_id"] == "cron-1"
     assert result["clock"]["gaps"][0]["opening_receipt_present"] is False
+    assert result["clock"]["last_cycle_instant"] == when
+    assert result["clock"]["last_clock_comparison"]["adjustment_ns"] == -2_000_000_000
+    assert result["clock"]["gaps"][0]["size_ns"] == 2_000_000_000
+    assert result["clock"]["gaps"][0]["direction"] == "backward"
+    assert result["clock"]["gaps"][0]["detection_point"] == "cycle_start"
+    assert result["clock"]["gaps"][0]["wall_behind_floor"] is True
+    assert result["clock"]["gaps"][0]["end_rule"] == "wall_clock_exceeds_floor"
+    assert result["clock"]["gaps"][0]["rearm_failures"] == [
+        {"owner": "owner-2", "job_id": "job-2", "error_type": "RuntimeError"}
+    ]
+    assert result["clock"]["gaps"][0]["rearmed_jobs"] == [{"owner": "owner-1", "job_id": "job-1"}]
     assert result["retry_queue"]["capacity_bytes"] == 33554432
     assert result["retry_queue"]["budget_source"] == "floor"
     assert result["retry_queue"]["pending_recovery_keys"] == 2
     assert result["retry_queue"]["acknowledged_recovery_keys"] == 1
     assert result["retry_queue"]["baseline_loss"]["first_lost_at"] == when
+    assert result["retry_queue"]["discarded_by_stream"] == {"manual_hold.lifecycle": 1}
+    assert result["retry_queue"]["global_discarded_facts"] == 2
+    assert result["retry_queue"]["global_discarded_boundaries"] == 1
+    assert result["retry_queue"]["closure_new_epoch_count"] == 1
+    queue.global_loss = GlobalQueueLoss(when, when, when, AppendOrder(2, 1))
+    assert (
+        _query(api, hass, "heima/v3/diagnostics").results[0][1]["retry_queue"][
+            "discarded_by_stream"
+        ]
+        == {}
+    )
+    queue.global_loss = None
     assert result["committed_state_observers"]["subscriptions"][0]["pending"] is False
+    assert result["committed_state_observers"]["subscriptions"][0]["failure_count"] == 0
+    assert (
+        result["committed_state_observers"]["subscriptions"][0]["last_delivered_cycle_when"] is None
+    )
     queue.queued_facts = ()
+    active.hold_audit_discards = {key: transition.operation_id}
+    discarded = _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"][
+        "entries"
+    ][0]
+    assert discarded["audit_discarded"] is True
+    assert discarded["durability_pending"] is False
+    assert discarded["audit_constructed"] is True
+    assert discarded["written"] is False
+    active.divergence_holds = (*holds.live_holds, other)
+    assert [
+        item["audit_discarded"]
+        for item in _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"][
+            "entries"
+        ]
+    ] == [True, False]
+    active.divergence_holds = holds.live_holds
     assert (
         _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"]["entries"][0][
             "durability_pending"

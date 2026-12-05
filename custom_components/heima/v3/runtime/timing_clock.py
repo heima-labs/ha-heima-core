@@ -46,12 +46,17 @@ class TimingClock:
         scheduler: AtJobScheduler,
         observe: Callable[[ClockComparison], None],
         report_rearm_fault: Callable[[ClockRearmFault], None],
+        record_rearm: Callable[
+            [ClockComparison, tuple[tuple[str, str], ...], tuple[ClockRearmFault, ...]], None
+        ]
+        | None = None,
     ) -> None:
         self._clock = clock
         self._source = source
         self._scheduler = scheduler
         self._observe = observe
         self._report_rearm_fault = report_rearm_fault
+        self._record_rearm = record_rearm
 
     def read_execution(self) -> ExecutionClockReading:
         """Read an execution reference without advancing cycle/comparison baselines."""
@@ -75,7 +80,19 @@ class TimingClock:
         if comparison.requires_wall_clock_rearm:
             reading = comparison.execution_clock
             assert reading is not None
-            for failure in self._scheduler.rearm_wall_clock(reading):
-                self._report_rearm_fault(
-                    ClockRearmFault(comparison, failure.job, failure.error_type, failure.message)
+            attempted = tuple(
+                (job.owner, job.job_id)
+                for job in self._scheduler.pending_jobs
+                if job.basis == "wall_clock"
+            )
+            faults = tuple(
+                ClockRearmFault(comparison, failure.job, failure.error_type, failure.message)
+                for failure in self._scheduler.rearm_wall_clock(reading)
+            )
+            if self._record_rearm is not None:
+                failed = {(fault.job.owner, fault.job.job_id) for fault in faults}
+                self._record_rearm(
+                    comparison, tuple(job for job in attempted if job not in failed), faults
                 )
+            for fault in faults:
+                self._report_rearm_fault(fault)

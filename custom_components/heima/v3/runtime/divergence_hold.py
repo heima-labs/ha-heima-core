@@ -170,6 +170,10 @@ class DivergenceHoldManager:
         self._channels = registered_channels
         self._generation_fingerprint = actuator_generation_fingerprint
 
+    def last_operation_id(self, key: ChannelKey) -> str | None:
+        hold = self._holds.get(key)
+        return None if hold is None else hold.last_operation_id
+
     def confirm(self, target: ConfirmedChannelTarget) -> None:
         """Install only a physically confirmed, current-generation expectation."""
         target.__post_init__()

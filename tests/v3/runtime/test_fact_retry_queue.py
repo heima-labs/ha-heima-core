@@ -143,6 +143,8 @@ def test_state_collapse_applies_loss_and_marker_reserve_atomically():
     assert q.queued_facts == (b, newer)
     assert q.stream_losses == (StreamQueueLoss("state.a", instant(1), instant(1)),)
     assert q.global_loss is None
+    assert q.discarded_by_stream == {"state.a": 1}
+    assert q.global_discarded_counts == (0, 0)
     assert q.queued_bytes == b.byte_size + newer.byte_size + marker_size()
     assert q.accounted_bytes == q.queued_bytes + RESERVE
 
@@ -183,6 +185,7 @@ def test_growing_stream_loss_is_not_cleared_by_older_ack():
     attempt = q.lease_through(b.candidate.order)
     q.admit(item(4, kind="event"))
     assert q.stream_losses == (StreamQueueLoss("event.a", instant(1), instant(4)),)
+    assert q.discarded_by_stream == {"event.a": 2}
     assert q.stream_losses[0] is not old_marker
     q.acknowledge(attempt)
     assert q.pending_orders == orders(3)
@@ -228,6 +231,8 @@ def test_new_global_version_cannot_be_cleaned_by_old_attempt_or_close_on_ack():
     q.admit(item(3, kind="event"))
     assert q.global_loss.invalidation_order == AppendOrder(2, 1)
     assert q.global_loss.last_lost_at == instant(3)
+    assert q.global_discarded_counts == (3, 0)
+    assert q.discarded_by_stream == {}
     assert q.lease_through(AppendOrder(3, 1)).global_loss is q.global_loss
 
 
@@ -248,6 +253,9 @@ def test_closure_cut_keeps_later_overflow_in_a_new_global_epoch():
     q.acknowledge(q.lease_through(AppendOrder(1, 1)))
     q.begin_global_closure(completed(2, 1), old)
     assert q.admit(item(3, kind="event")).discarded == orders(3)
+    assert q.closure_new_epoch_count == 1
+    assert q.global_discarded_counts == (1, 0)
+    assert q.discarded_by_stream == {}
     assert q.global_loss.first_lost_at == instant(3)
     assert q.global_loss.invalidation_order == AppendOrder(3, 1)
     with pytest.raises(RuntimeError):
@@ -259,6 +267,11 @@ def test_closure_cut_keeps_later_overflow_in_a_new_global_epoch():
     assert opening.lease is None and opening.global_loss is q.global_loss
     q.acknowledge(opening)
     assert q.global_loss is not None
+    previous = q.global_loss
+    q.begin_global_closure(completed(4), previous)
+    q.admit(item(5, kind="event"))
+    assert q.closure_new_epoch_count == 2
+    assert q.global_discarded_counts == (1, 0)
 
 
 def test_closure_cannot_start_with_unsettled_prefix_or_active_attempt():

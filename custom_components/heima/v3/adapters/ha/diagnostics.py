@@ -10,6 +10,7 @@ from typing import Literal, Protocol, TypedDict, cast
 from ...contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ...contracts.timing import AtJob, CronEntry
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.clock import ClockComparison
 from ...runtime.committed_state_observers import CommittedStateObservers
 from ...runtime.divergence_hold import ChannelKey, LiveHoldSnapshot, facet_fingerprint
 from ...runtime.event_claim_admission import ProducerDiagnostic
@@ -18,6 +19,7 @@ from ...runtime.form_schema import plain
 from ...runtime.health_projection import HealthProjection
 from ...runtime.queue_loss import GlobalQueueLoss
 from ...runtime.retry_queue_policy import RetryQueueBudget
+from ...storage.clock_gap_owner import ClockGapDiagnostic
 from ...storage.clock_gaps import ClockGapDurability
 from ...storage.read_diagnostics_records import WINDOWED_SECTIONS
 from .build_info import BuildIdentity
@@ -42,6 +44,9 @@ class _ActiveCycleReadPort(Protocol):
     def hold_audit_failures(self) -> Mapping[ChannelKey, str]: ...
 
     @property
+    def hold_audit_discards(self) -> Mapping[ChannelKey, str]: ...
+
+    @property
     def retry_queue(self) -> FactRetryQueue: ...
 
     @property
@@ -55,6 +60,12 @@ class _ActiveCycleReadPort(Protocol):
 
     @property
     def clock_gaps(self) -> tuple[ClockGapDurability, ...]: ...
+
+    @property
+    def clock_gap_diagnostics(self) -> tuple[ClockGapDiagnostic, ...]: ...
+
+    @property
+    def last_clock_comparison(self) -> ClockComparison | None: ...
 
     @property
     def last_cycle_instant(self) -> EvidenceInstant | None: ...
@@ -324,6 +335,9 @@ def _divergence_holds(hass: _Hass) -> dict[str, object]:
     for hold in owner.divergence_holds:
         expected = dict(hold.target.expected_facets)
         observed = dict(hold.observed_facets)
+        audit_constructed = hold.last_operation_id != owner.hold_audit_failures.get(hold.entry.key)
+        audit_discarded = hold.last_operation_id == owner.hold_audit_discards.get(hold.entry.key)
+        durability_pending = hold.last_operation_id in queued_operations
         entries.append(
             {
                 "actuator_id": hold.entry.actuator_id,
@@ -348,10 +362,10 @@ def _divergence_holds(hass: _Hass) -> dict[str, object]:
                 "expected_fingerprint": facet_fingerprint(expected),
                 "observed_fingerprint": facet_fingerprint(observed),
                 "last_operation_id": hold.last_operation_id,
-                "audit_constructed": (
-                    hold.last_operation_id != owner.hold_audit_failures.get(hold.entry.key)
-                ),
-                "durability_pending": hold.last_operation_id in queued_operations,
+                "audit_constructed": audit_constructed,
+                "audit_discarded": audit_discarded,
+                "durability_pending": durability_pending,
+                "written": audit_constructed and not durability_pending and not audit_discarded,
             }
         )
     return {"entries": entries}
@@ -359,9 +373,11 @@ def _divergence_holds(hass: _Hass) -> dict[str, object]:
 
 def _clock(hass: _Hass) -> dict[str, object]:
     owner = _active_cycle(hass)
-    return {
-        "last_cycle_instant": owner.last_cycle_instant,
-        "gaps": [
+    details = {item.gap_id: item for item in owner.clock_gap_diagnostics}
+    gaps = []
+    for item in owner.clock_gaps:
+        detail = details[item.gap_id]
+        gaps.append(
             {
                 "gap_id": item.gap_id,
                 "start": item.gap.start,
@@ -369,9 +385,25 @@ def _clock(hass: _Hass) -> dict[str, object]:
                 "await_floor_recovery": item.gap.await_floor_recovery,
                 "opening_receipt_present": item.opening_receipt is not None,
                 "closing_receipt_present": item.closing_receipt is not None,
+                "direction": detail.direction,
+                "size_ns": detail.size_ns,
+                "detection_point": detail.detection_point,
+                "wall_behind_floor": detail.wall_behind_floor,
+                "end_rule": detail.end_rule,
+                "rearmed_jobs": [
+                    {"owner": owner_id, "job_id": job_id}
+                    for owner_id, job_id in detail.rearmed_jobs
+                ],
+                "rearm_failures": [
+                    {"owner": owner_id, "job_id": job_id, "error_type": error_type}
+                    for owner_id, job_id, error_type in detail.rearm_failures
+                ],
             }
-            for item in owner.clock_gaps
-        ],
+        )
+    return {
+        "last_cycle_instant": owner.last_cycle_instant,
+        "last_clock_comparison": plain(owner.last_clock_comparison),
+        "gaps": gaps,
     }
 
 
@@ -382,6 +414,8 @@ def _committed_state_observers(hass: _Hass) -> dict[str, object]:
                 "subscriber_id": slot.subscription.subscriber_id,
                 "fact_key": plain(slot.subscription.fact_key),
                 "pending": slot.pending,
+                "last_delivered_cycle_when": slot.last_delivered_cycle_when,
+                "failure_count": slot.failure_count,
             }
             for slot in _active_cycle(hass).committed_states.slots
         ]
@@ -397,6 +431,10 @@ def _retry_queue(hass: _Hass) -> dict[str, object]:
         "capacity_bytes": queue.capacity_bytes,
         "budget_source": owner.retry_queue_budget.source,
         "stream_losses": [plain(item) for item in queue.stream_losses],
+        "discarded_by_stream": {} if queue.global_loss is not None else queue.discarded_by_stream,
+        "global_discarded_facts": queue.global_discarded_counts[0],
+        "global_discarded_boundaries": queue.global_discarded_counts[1],
+        "closure_new_epoch_count": queue.closure_new_epoch_count,
         "global_loss": {
             "open": plain(queue.global_loss),
             "pending": queue.pending_global_loss is not None,

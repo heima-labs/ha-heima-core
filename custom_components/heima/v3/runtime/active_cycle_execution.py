@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
 from time import monotonic
-from typing import Protocol
+from typing import Mapping, Protocol, cast
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -65,6 +65,7 @@ from .history_view_requirement_staging import EventBufferStream
 from .in_process_continuity import InProcessContinuity
 from .intake_evidence import CompleteIntakeEvidence
 from .light_state_translation import light_delay_permission, translate_light_state
+from .pending_facts import PreparedPendingFact
 from .previous_cycle import PreviousCycleOwner
 from .producer_staging import StaticStateClaim
 from .queue_loss import GlobalQueueLoss, LossStreamBinding
@@ -377,6 +378,15 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         read_actuators: bool,
     ) -> ActiveCycleReadBindings: ...
 
+    def _record_discarded_hold_fact(self, item: PreparedPendingFact) -> None:
+        if item.fact.fact_type != "manual_hold.lifecycle":
+            return
+        value = cast(Mapping[str, str], item.fact.value)
+        key: ChannelKey = value["actuator_id"], value["controlled_channel"]
+        operation_id = value["operation_id"]
+        if self._holds.last_operation_id(key) == operation_id:
+            self._hold_audit_discards[key] = operation_id
+
     def _initialize_cycle_state(
         self,
         config: ActiveCycleConfiguration,
@@ -390,6 +400,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._queue = FactRetryQueue(
             self._bindings,
             capacity_bytes=self._retry_queue_budget.capacity_bytes,
+            on_discard=self._record_discarded_hold_fact,
             acknowledged_global_loss=(
                 open_global_epoch[1] if open_global_epoch is not None else None
             ),
@@ -405,6 +416,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         )
         self._hold_audit_blocked_at: EvidenceInstant | None = None
         self._hold_audit_failures: dict[ChannelKey, str] = {}
+        self._hold_audit_discards: dict[ChannelKey, str] = {}
         self._hold_audit_gap_streams: set[EventBufferStream] = set()
         self._event_diagnostics = ProducerDiagnosticLedger()
         self._event_claims = EventClaimAdmission(
@@ -724,6 +736,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             )
 
         def emit_hold(change) -> None:
+            self._hold_audit_discards.pop(change.entry.key, None)
             admitted = emit_hold_transition(
                 change,
                 actuators=self._preview.registry.actuators,

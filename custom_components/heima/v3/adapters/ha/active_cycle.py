@@ -35,6 +35,7 @@ from ...runtime.actuator_observation_edge import (
     VerifiedObservationOrigin,
 )
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.clock import ClockComparison
 from ...runtime.cycle_runner import CycleLease
 from ...runtime.divergence_hold import ChannelKey, LiveHoldSnapshot
 from ...runtime.event_claim_admission import ProducerDiagnostic
@@ -64,6 +65,7 @@ from ...runtime.state_acceptance import (
 from ...runtime.timing import AtJobScheduler
 from ...runtime.timing_clock import TimingClock
 from ...storage.active_cycle_queue_owner import ActiveCycleQueueOwner
+from ...storage.clock_gap_owner import ClockGapDiagnostic
 from ...storage.clock_gaps import ClockGapDurability
 from ...storage.continuity_watermark_owner import ContinuityWatermarkOwner
 from .actuator_reader import (
@@ -114,8 +116,20 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         return MappingProxyType(dict(self._hold_audit_failures))
 
     @property
+    def hold_audit_discards(self) -> Mapping[ChannelKey, str]:
+        return MappingProxyType(dict(self._hold_audit_discards))
+
+    @property
     def clock_gaps(self) -> tuple[ClockGapDurability, ...]:
         return self._gaps.durabilities
+
+    @property
+    def clock_gap_diagnostics(self) -> tuple[ClockGapDiagnostic, ...]:
+        return self._gaps.diagnostics
+
+    @property
+    def last_clock_comparison(self) -> ClockComparison | None:
+        return self._last_clock_comparison
 
     @property
     def pending_jobs(self) -> tuple[AtJob, ...]:
@@ -210,12 +224,14 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         )
         self._write_lock = asyncio.Lock()
         self._scheduler = AtJobScheduler(AsyncioMonotonicTimer(hass.loop))
+        self._last_clock_comparison: ClockComparison | None = None
         self._clock = TimingClock(
             runtime.cycle_clock,
             SystemClockSource(),
             self._scheduler,
             self._observe_clock,
             lambda fault: _LOGGER.error("Heima V3 clock rearm failed: %s", fault),
+            self._gaps.record_rearm,
         )
         self._clock_recurrence = HAClockGapRecurrence(
             IntervalRecurrences(
@@ -250,7 +266,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             raise RuntimeError("Active Sensor inventory changed during intake")
         return self._inventory
 
-    def _observe_clock(self, comparison) -> None:
+    def _observe_clock(self, comparison: ClockComparison) -> None:
+        self._last_clock_comparison = comparison
         self._gaps.observe(comparison)
 
     def _finish_clock(self, tick) -> None:

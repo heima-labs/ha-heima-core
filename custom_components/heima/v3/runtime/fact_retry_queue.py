@@ -1,9 +1,10 @@
 """Serialized fact/overflow owner; no SQL, cycle completion or baseline authority."""
 
 from collections import OrderedDict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from heapq import merge
+from typing import cast
 
 from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
@@ -65,6 +66,7 @@ class FactRetryQueue:
         *,
         capacity_bytes: int,
         acknowledged_global_loss: GlobalQueueLoss | None = None,
+        on_discard: Callable[[PreparedPendingFact], None] | None = None,
     ) -> None:
         validate_loss_stream_bindings(bindings)
         self._validate_capacity(capacity_bytes)
@@ -85,6 +87,46 @@ class FactRetryQueue:
         self._last: tuple[AppendOrder, EvidenceInstant] | None = None
         self._closing: tuple[CompletedCycleBoundary, GlobalQueueLoss] | None = None
         self._opening_required = False
+        self._on_discard = on_discard
+        self._discarded_by_stream: dict[str, int] = {}
+        self._global_discarded_facts = 0
+        self._global_discarded_boundaries = 0
+        self._closure_new_epoch_count = 0
+
+    @property
+    def discarded_by_stream(self) -> dict[str, int]:
+        return dict(self._discarded_by_stream)
+
+    @property
+    def global_discarded_counts(self) -> tuple[int, int]:
+        return self._global_discarded_facts, self._global_discarded_boundaries
+
+    @property
+    def closure_new_epoch_count(self) -> int:
+        return self._closure_new_epoch_count
+
+    def _record_discarded(
+        self,
+        entries: tuple[PreparedPendingFact | PreparedPendingCycleMarker, ...],
+        *,
+        global_epoch: bool,
+    ) -> None:
+        for entry in entries:
+            if entry.candidate.kind == "boundary":
+                if global_epoch:
+                    self._global_discarded_boundaries += 1
+                continue
+            fact_entry = cast(PreparedPendingFact, entry)
+            if global_epoch:
+                self._global_discarded_facts += 1
+            else:
+                binding = self._bindings[
+                    (fact_entry.candidate.kind, fact_entry.fact.fact_type, fact_entry.fact.where)
+                ]
+                ref = binding.stream_ref
+                self._discarded_by_stream[ref] = self._discarded_by_stream.get(ref, 0) + 1
+            if self._on_discard is not None:
+                self._on_discard(fact_entry)
 
     def reconfigure(self, bindings: tuple[LossStreamBinding, ...]) -> None:
         """Add staged bindings while retaining refs needed by pending facts."""
@@ -267,9 +309,12 @@ class FactRetryQueue:
             all_entries=self._all_entries(),
         )
         new_epoch = self._closing is not None and self._global is None and bool(plan.discarded)
+        discarded_entries = tuple(
+            item if ref == order else self._queued_item(ref) for ref in plan.discarded
+        )
         marker = plan.global_loss
         if new_epoch:
-            lost = tuple(item if ref == order else self._queued_item(ref) for ref in plan.discarded)
+            lost = discarded_entries
             first = min(
                 entry.loss_start
                 if isinstance(entry, PreparedPendingCycleMarker)
@@ -289,6 +334,7 @@ class FactRetryQueue:
                 order,
                 replaced_losses=tuple(self._streams.values()) + plan.stream_updates,
             )
+        new_global = self._global is None and marker is not None
         removed_boundaries = tuple(
             self._boundaries[ref] for ref in plan.discarded if ref in self._boundaries
         )
@@ -323,6 +369,12 @@ class FactRetryQueue:
             self._global_dirty = True
         self._global = marker
         self._last = (order, item.loss_start)
+        if new_epoch:
+            self._closure_new_epoch_count += 1
+        if new_global:
+            self._global_discarded_facts = 0
+            self._global_discarded_boundaries = 0
+        self._record_discarded(discarded_entries, global_epoch=marker is not None)
         return FactQueueAdmission(plan.retained_incoming, plan.discarded)
 
     def admit(self, item: PreparedPendingFact) -> FactQueueAdmission:
@@ -357,11 +409,12 @@ class FactRetryQueue:
         # The old epoch is held only by _closing. The first later loss must
         # become global even when ordinary stream eviction would suffice.
         new_epoch = self._closing is not None and self._global is None and bool(plan.discarded)
+        discarded_entries = tuple(
+            item if order == item.candidate.order else self._queued_item(order)
+            for order in plan.discarded
+        )
         if new_epoch:
-            lost = tuple(
-                item if order == item.candidate.order else self._queued_item(order)
-                for order in plan.discarded
-            )
+            lost = discarded_entries
             first = min(
                 entry.loss_start
                 if isinstance(entry, PreparedPendingCycleMarker)
@@ -383,6 +436,7 @@ class FactRetryQueue:
             )
         else:
             marker = plan.global_loss
+        new_global = self._global is None and marker is not None
         removed_boundaries = tuple(
             self._boundaries[order] for order in plan.discarded if order in self._boundaries
         )
@@ -421,6 +475,12 @@ class FactRetryQueue:
             self._global_dirty = True
         self._global = marker
         self._last = (item.candidate.order, item.fact.when)
+        if new_epoch:
+            self._closure_new_epoch_count += 1
+        if new_global:
+            self._global_discarded_facts = 0
+            self._global_discarded_boundaries = 0
+        self._record_discarded(discarded_entries, global_epoch=marker is not None)
         return FactQueueAdmission(plan.retained_incoming, plan.discarded)
 
     def _entry(self, item: PreparedPendingFact) -> OverflowEntry:

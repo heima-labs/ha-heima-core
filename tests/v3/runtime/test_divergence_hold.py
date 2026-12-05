@@ -14,6 +14,7 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.payloads import PayloadErrorCode, PayloadValidationError
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime import divergence_hold_event
+from custom_components.heima.v3.runtime.active_cycle_execution import ActiveCycleExecutionOwner
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
     NormalizedActuatorObservationEdge,
 )
@@ -25,6 +26,13 @@ from custom_components.heima.v3.runtime.divergence_hold_event import (
     emit_hold_transition,
 )
 from custom_components.heima.v3.runtime.event_claim_admission import ProducerDiagnosticLedger
+from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
+from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
+from custom_components.heima.v3.runtime.queue_loss import (
+    GLOBAL_LOSS_RESERVE_BYTES,
+    LossStreamBinding,
+)
+from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 
 WHEN = format_instant(datetime(2026, 10, 31, 10, tzinfo=UTC))
 KEY = ("light-1", "on_off")
@@ -289,6 +297,48 @@ def test_hold_lifecycle_fact_has_unknown_origin_and_exact_target_maps() -> None:
 
     assert fact.value["expected_fingerprint"] == facet_fingerprint({"power": "true"})
     assert fact.value["observed_fingerprint"] == facet_fingerprint({"power": "false"})
+
+
+def test_discarded_last_hold_fact_is_recorded_from_queue_admission() -> None:
+    holds = manager()
+    assert holds.last_operation_id(KEY) is None
+    holds.confirm(target())
+    opened = holds.observe(edge())
+    assert opened is not None
+    assert holds.last_operation_id(KEY) == opened.operation_id
+
+    class Ingress:
+        fact = None
+
+        def admit(self, fact):
+            self.fact = fact
+            return True
+
+    ingress = Ingress()
+    assert emit_hold_transition(
+        opened,
+        actuators=SimpleNamespace(
+            by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+        ),
+        ingress=ingress,
+        diagnostics=ProducerDiagnosticLedger(),
+        correlation_id="cycle-1",
+        actuator_generation_fingerprint="actuator-generation",
+    )
+    owner = SimpleNamespace(_holds=holds, _hold_audit_discards={})
+    queue = FactRetryQueue(
+        (LossStreamBinding("hold", "event", "manual_hold.lifecycle", ingress.fact.where),),
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES,
+        on_discard=lambda item: ActiveCycleExecutionOwner._record_discarded_hold_fact(owner, item),
+    )
+    prepared = prepare_pending_fact(ingress.fact, AppendOrder(1, 1), "event")
+    assert queue.admit(prepared).discarded == (AppendOrder(1, 1),)
+    assert owner._hold_audit_discards == {KEY: opened.operation_id}
+    assert queue.global_discarded_counts == (1, 0)
+    owner._hold_audit_discards.clear()
+    assert holds.observe(edge(revision=4, value="unknown")) is not None
+    ActiveCycleExecutionOwner._record_discarded_hold_fact(owner, prepared)
+    assert owner._hold_audit_discards == {}
 
 
 @pytest.mark.parametrize(

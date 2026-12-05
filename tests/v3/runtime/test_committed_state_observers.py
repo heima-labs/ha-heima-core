@@ -47,6 +47,8 @@ async def test_first_delivery_then_changed_fingerprint_and_availability():
     ]
     await asyncio.sleep(0)
     assert hub.slots[0].pending is False
+    assert hub.slots[0].last_delivered_cycle_when == WHEN
+    assert hub.slots[0].failure_count == 0
     assert [(change.fact, change.cycle_when) for change in seen] == [(None, WHEN)]
     current[KEY] = SimpleNamespace(fact=fact("present"))
     hub.publish(WHEN, current.get)
@@ -100,6 +102,10 @@ async def test_subscriber_failure_does_not_stop_other_or_later_delivery(caplog):
     hub.publish(WHEN, current.get)
     await asyncio.sleep(0)
     assert len(other) == 2 and "subscriber bad failed" in caplog.text
+    assert [(slot.last_delivered_cycle_when, slot.failure_count) for slot in hub.slots] == [
+        (WHEN, 2),
+        (WHEN, 0),
+    ]
 
 
 @pytest.mark.asyncio
@@ -130,6 +136,8 @@ async def test_redeclaration_retains_unchanged_slot_and_replaces_changed_key():
     hub.publish(WHEN, current.get)
     await asyncio.sleep(0)
     assert len(second) == 1
+    assert hub.slots[0].last_delivered_cycle_when == WHEN
+    assert hub.slots[0].failure_count == 0
 
     other_key = state_identity_key("room.signal", Location("room", room_id="other"))
     hub.redeclare(((CommittedStateSubscription("same", other_key), second.append),))
