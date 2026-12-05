@@ -9,7 +9,7 @@ from ..contracts.instants import EvidenceInstant
 from ..runtime.event_buffer import EventOccurrenceBuffer
 from ..runtime.event_claim_admission import EventClaimAdmission
 from ..runtime.event_cycle_ingress import EventCycleIngress
-from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.fact_retry_queue import FactRetryQueue
 from ..runtime.history_view_requirement_staging import EventBufferStream
 from ..runtime.in_process_continuity import InProcessContinuity
 from ..runtime.pending_facts import PreparedPendingFact, prepare_pending_fact
@@ -22,22 +22,11 @@ from ..runtime.state_acceptance import (
     StateAcceptanceCoordinator,
     StateCycleContext,
 )
-from .accounting_inventory import (
-    AccountedSQLResult,
-    AccountingInventory,
-    AccountingResolution,
-)
+from .accounting_inventory import AccountingInventory
 from .cycle_append_accounting import CycleAppendAccounting
 from .overflow_cycle_owner import OverflowCycleOwner
 from .sqlite_baseline_validity import BaselineSeedWrite
-from .sqlite_cycle_batch import CycleFactBatchWrite
-from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
-from .writer_host import (
-    SQLiteWriterHost,
-    TransactionResult,
-    WriterAttempt,
-    WriterCompletion,
-)
+from .writer_host import SQLiteWriterHost
 
 
 class ActiveCycleQueueOwner(OverflowCycleOwner):
@@ -177,178 +166,3 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
         if self._appends is None:
             self._appends = CycleAppendAccounting(self._inventory, completed.input_barrier.cycle_id)
         super().seal(completed, completed_at=completed_at)
-
-    @staticmethod
-    def dispatch_backlog(
-        owners: tuple["ActiveCycleQueueOwner", ...], *, retry_failed: bool = False
-    ) -> tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt]:
-        """Write all sealed cycles from one queue lease and one accounted transaction."""
-        if not owners:
-            raise ValueError("Backlog requires a sealed cycle")
-        first = owners[0]
-        if any(
-            owner._blocked or owner._marker is None or owner._committed or owner._active is not None
-            for owner in owners
-        ):
-            raise RuntimeError("Backlog contains an unavailable cycle")
-        if any(
-            owner._queue is not first._queue or owner._inventory is not first._inventory
-            for owner in owners
-        ):
-            raise RuntimeError("Backlog owners differ in queue or inventory")
-        owned = frozenset(
-            item
-            for owner in owners
-            for item in (
-                *(record.item for record in owner._facts.values()),
-                *owner._loss_items.values(),
-                owner._marker_item,
-            )
-            if item is not None
-        )
-        if owned != first._inventory.pending_items_since(first._start_sequence):
-            raise RuntimeError("Backlog has an independent pending obligation")
-        end_marker = owners[-1]._prepared_marker
-        assert end_marker is not None
-        queue_attempt = first._queue.lease_through(end_marker.candidate.order)
-        try:
-            leased = () if queue_attempt.lease is None else queue_attempt.lease.items
-            expected = tuple(
-                record.prepared for owner in owners for record in owner._facts.values()
-            )
-            if len(leased) != len(expected) or any(
-                actual is not original for actual, original in zip(leased, expected, strict=True)
-            ):
-                raise RuntimeError("Backlog lease differs from accepted facts")
-            boundaries = tuple(owner._prepared_marker for owner in owners if owner._marker_retained)
-            if queue_attempt.boundaries != boundaries:
-                raise RuntimeError("Backlog lease differs from completed boundaries")
-            for owner in owners:
-                owner._require_loss_coverage(queue_attempt)
-                if not owner._marker_retained and owner._facts:
-                    raise RuntimeError("Discarded boundary cannot certify retained facts")
-            batches = tuple(
-                CycleFactBatchWrite(
-                    owner._run_id,
-                    owner._marker,
-                    tuple(
-                        record.prepared
-                        for record in owner._facts.values()
-                        if record.prepared is not None
-                    ),
-                )
-                for owner in owners
-                if owner._marker_retained and owner._marker is not None
-            )
-            seeds = tuple(seed for owner in owners for seed in owner._seeds.values())
-            write = QueueAttemptBatchWrite(
-                queue_attempt,
-                first._bindings,
-                batches,
-                epoch_id=first._epoch_id if queue_attempt.global_loss is not None else None,
-                seeds=seeds,
-            )
-            resolutions = (
-                tuple(
-                    AccountingResolution(record.item, "written")
-                    for owner in owners
-                    for record in owner._facts.values()
-                )
-                + tuple(
-                    AccountingResolution(item, "written")
-                    for owner in owners
-                    for item in owner._loss_items.values()
-                )
-                + tuple(
-                    AccountingResolution(
-                        owner._marker_item,
-                        "written" if owner._marker_retained else "loss_declared",
-                    )
-                    for owner in owners
-                    if owner._marker_item is not None
-                )
-            )
-            forgotten = max((owner._forgotten_through or 0 for owner in owners), default=0) or None
-
-            def operation(connection):
-                changed = write(connection)
-                return TransactionResult(
-                    AccountedSQLResult(resolutions, forgotten_through=forgotten),
-                    changed,
-                )
-
-            attempt = first._inventory.dispatch(
-                first._host,
-                "facts",
-                resolutions,
-                operation,
-                retry_failed=retry_failed,
-                forgotten_through=forgotten,
-            )
-        except Exception:
-            first._queue.retry(queue_attempt)
-            raise
-        return attempt, queue_attempt
-
-    @staticmethod
-    def settle_backlog(
-        owners: tuple["ActiveCycleQueueOwner", ...],
-        attempt: WriterAttempt[AccountedSQLResult],
-        queue_attempt: FactQueueAttempt,
-        completion: WriterCompletion[AccountedSQLResult],
-    ) -> None:
-        first = owners[0]
-        first._inventory.settle(
-            first._host, attempt, completion, retained=completion.error is not None
-        )
-        if completion.error is None:
-            first._queue.acknowledge(queue_attempt)
-            for owner in owners:
-                owner._committed = True
-        else:
-            first._queue.retry(queue_attempt)
-
-    def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
-        if self._loss_items:
-            return super().dispatch(retry_failed=retry_failed)
-        if self._blocked or self._marker is None or self._committed or self._active is not None:
-            raise RuntimeError("Active cycle cannot dispatch")
-        self._require_owned_inventory()
-        assert self._prepared_marker is not None
-        queue_attempt = self._queue.lease_through(self._prepared_marker.candidate.order)
-        try:
-            leased = () if queue_attempt.lease is None else queue_attempt.lease.items
-            expected = tuple(record.prepared for record in self._facts.values())
-            if len(leased) != len(expected) or any(
-                actual is not original for actual, original in zip(leased, expected, strict=True)
-            ):
-                raise RuntimeError("Active queue lease differs from accepted facts")
-            if queue_attempt.boundaries != (self._prepared_marker,):
-                raise RuntimeError("Active queue lease differs from completed boundary")
-            if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
-                raise RuntimeError("Active loss-free branch cannot omit a loss marker")
-            batch = CycleFactBatchWrite(self._run_id, self._marker, leased)
-            resolutions = tuple(
-                AccountingResolution(record.item, "written") for record in self._facts.values()
-            )
-            assert self._marker_item is not None
-            resolutions += (AccountingResolution(self._marker_item, "written"),)
-
-            def operation(connection):
-                write = QueueAttemptBatchWrite(
-                    queue_attempt,
-                    self._bindings,
-                    (batch,),
-                    seeds=tuple(self._seeds.values()),
-                )
-                changed = write(connection)
-                return TransactionResult(AccountedSQLResult(resolutions), changed)
-
-            attempt = self._inventory.dispatch(
-                self._host, "facts", resolutions, operation, retry_failed=retry_failed
-            )
-        except Exception:
-            self._queue.retry(queue_attempt)
-            raise
-        self._active = (attempt, queue_attempt)
-        return attempt

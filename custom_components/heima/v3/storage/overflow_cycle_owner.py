@@ -12,7 +12,6 @@ from ..runtime.pending_cycle_marker import (
     prepare_pending_cycle_marker,
 )
 from ..runtime.pending_facts import PreparedPendingFact
-from ..runtime.persistence_health import DurableWriteOutcome
 from ..runtime.queue_loss import (
     GlobalQueueLoss,
     LossStreamBinding,
@@ -47,13 +46,11 @@ class _FactObligation:
 
 
 class OverflowCycleOwner:
-    """Account a loss-bearing cycle before queue ack, without coverage authority.
+    """Account each sealed cycle and settle its shared queue backlog.
 
-    This owner accepts one completed cycle.
-    Source and buffer admission belong to the caller. It refuses independent
-    obligations and later-cycle admission; those need a wider coordinator. A
-    failed worker can retry the same retained snapshot, but an intervening
-    admission or uncertain older cycle is outside this owner's scope.
+    Admission belongs to each cycle owner. Dispatch leases the whole sealed
+    backlog and writes its facts, losses, seeds, and markers in one transaction.
+    A failed write retains the backlog for a later end-of-cycle retry.
     """
 
     def __init__(
@@ -83,7 +80,6 @@ class OverflowCycleOwner:
         self._appends: CycleAppendAccounting | None = None
         self._snapshot: FullCycleAppendSnapshot | None = None
         self._facts: dict[AppendOrder, _FactObligation] = {}
-        self._accepted_count = 0
         self._last_order: AppendOrder | None = None
         self._forgotten_through: int | None = None
         self._lost_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
@@ -95,7 +91,6 @@ class OverflowCycleOwner:
         self._marker_retained = False
         self._blocked = False
         self._committed = False
-        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
 
     def admit_prepared(
         self,
@@ -133,7 +128,6 @@ class OverflowCycleOwner:
             self._facts[order] = _FactObligation(
                 order, prepared.fact.when, binding, obligation, prepared
             )
-            self._accepted_count += 1
             self._last_order = order
             admission = self._queue.admit(prepared)
             self._apply_discarded(admission.discarded)
@@ -220,12 +214,6 @@ class OverflowCycleOwner:
             self._blocked = True
             raise
 
-    def _require_owned_inventory(self) -> None:
-        if self._inventory.through_sequence != (
-            self._start_sequence + self._accepted_count + len(self._loss_items) + 1
-        ):
-            raise RuntimeError("Overflow cycle has an independent obligation")
-
     def _require_loss_coverage(self, attempt: FactQueueAttempt) -> None:
         for stream_ref, (first, last) in self._lost_by_stream.items():
             global_loss = attempt.global_loss
@@ -253,101 +241,122 @@ class OverflowCycleOwner:
             ):
                 raise RuntimeError("Discarded cycle boundary lacks its global loss marker")
 
-    def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
-        """Bind exact fact/loss/marker membership to one original queue lease."""
-        if self._blocked or self._marker is None or self._committed or self._active is not None:
-            raise RuntimeError("Overflow cycle cannot dispatch")
-        self._require_owned_inventory()
-        if not self._loss_items:
-            raise RuntimeError("Use the loss-free owner when no overflow occurred")
-        assert self._prepared_marker is not None
-        end = self._prepared_marker.candidate.order
-        queue_attempt = self._queue.lease_through(end)
+    @staticmethod
+    def dispatch_backlog(
+        owners: tuple["OverflowCycleOwner", ...], *, retry_failed: bool = False
+    ) -> tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt]:
+        """Write all sealed cycles from one queue lease and one accounted transaction."""
+        if not owners:
+            raise ValueError("Backlog requires a sealed cycle")
+        first = owners[0]
+        owned = frozenset(
+            item
+            for owner in owners
+            for item in (
+                *(record.item for record in owner._facts.values()),
+                *owner._loss_items.values(),
+                owner._marker_item,
+            )
+            if item is not None
+        )
+        if owned != first._inventory.pending_items_since(first._start_sequence):
+            raise RuntimeError("Backlog has an independent pending obligation")
+        end_marker = owners[-1]._prepared_marker
+        assert end_marker is not None
+        queue_attempt = first._queue.lease_through(end_marker.candidate.order)
         try:
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
-            expected_retained = tuple(record.prepared for record in self._facts.values())
-            if len(leased) != len(expected_retained) or any(
-                actual is not expected
-                for actual, expected in zip(leased, expected_retained, strict=True)
-            ):
-                raise RuntimeError("Queue lease differs from accepted retained facts")
-            if not queue_attempt.stream_losses and queue_attempt.global_loss is None:
-                raise RuntimeError("Overflow queue attempt omitted its loss marker")
-            if queue_attempt.boundaries != (
-                (self._prepared_marker,) if self._marker_retained else ()
-            ):
-                raise RuntimeError("Queue lease differs from the original cycle boundary")
-            self._require_loss_coverage(queue_attempt)
-            if not self._marker_retained and leased:
-                raise RuntimeError("Discarded cycle boundary cannot certify retained facts")
-            batches = (
-                (CycleFactBatchWrite(self._run_id, self._marker, leased),)
-                if self._marker_retained
-                else ()
+            expected = tuple(
+                record.prepared for owner in owners for record in owner._facts.values()
             )
+            if len(leased) != len(expected) or any(
+                actual is not original for actual, original in zip(leased, expected, strict=True)
+            ):
+                raise RuntimeError("Backlog lease differs from accepted facts")
+            boundaries = tuple(owner._prepared_marker for owner in owners if owner._marker_retained)
+            if queue_attempt.boundaries != boundaries:
+                raise RuntimeError("Backlog lease differs from completed boundaries")
+            for owner in owners:
+                owner._require_loss_coverage(queue_attempt)
+                if not owner._marker_retained and owner._facts:
+                    raise RuntimeError("Discarded boundary cannot certify retained facts")
+            batches = tuple(
+                CycleFactBatchWrite(
+                    owner._run_id,
+                    owner._marker,
+                    tuple(
+                        record.prepared
+                        for record in owner._facts.values()
+                        if record.prepared is not None
+                    ),
+                )
+                for owner in owners
+                if owner._marker_retained and owner._marker is not None
+            )
+            seeds = tuple(seed for owner in owners for seed in owner._seeds.values())
             write = QueueAttemptBatchWrite(
                 queue_attempt,
-                self._bindings,
+                first._bindings,
                 batches,
-                epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
-                seeds=tuple(
-                    sorted(
-                        self._seeds.values(),
-                        key=lambda seed: (
-                            seed.item.candidate.order.cycle_id,
-                            seed.item.candidate.order.ordinal,
-                        ),
+                epoch_id=first._epoch_id if queue_attempt.global_loss is not None else None,
+                seeds=seeds,
+            )
+            resolutions = (
+                tuple(
+                    AccountingResolution(record.item, "written")
+                    for owner in owners
+                    for record in owner._facts.values()
+                )
+                + tuple(
+                    AccountingResolution(item, "written")
+                    for owner in owners
+                    for item in owner._loss_items.values()
+                )
+                + tuple(
+                    AccountingResolution(
+                        owner._marker_item,
+                        "written" if owner._marker_retained else "loss_declared",
                     )
-                ),
+                    for owner in owners
+                    if owner._marker_item is not None
+                )
             )
-            resolutions = tuple(
-                AccountingResolution(record.item, "written") for record in self._facts.values()
-            ) + tuple(AccountingResolution(item, "written") for item in self._loss_items.values())
-            assert self._marker_item is not None
-            resolutions += (
-                AccountingResolution(
-                    self._marker_item,
-                    "written" if self._marker_retained else "loss_declared",
-                ),
-            )
+            forgotten = max((owner._forgotten_through or 0 for owner in owners), default=0) or None
 
             def operation(connection):
                 changed = write(connection)
                 return TransactionResult(
-                    AccountedSQLResult(resolutions, forgotten_through=self._forgotten_through),
+                    AccountedSQLResult(resolutions, forgotten_through=forgotten),
                     changed,
                 )
 
-            attempt = self._inventory.dispatch(
-                self._host,
+            attempt = first._inventory.dispatch(
+                first._host,
                 "facts",
                 resolutions,
                 operation,
                 retry_failed=retry_failed,
-                forgotten_through=self._forgotten_through,
+                forgotten_through=forgotten,
             )
         except Exception:
-            self._queue.retry(queue_attempt)
+            first._queue.retry(queue_attempt)
             raise
-        self._active = (attempt, queue_attempt)
-        return attempt
+        return attempt, queue_attempt
 
-    def settle(
-        self,
+    @staticmethod
+    def settle_backlog(
+        owners: tuple["OverflowCycleOwner", ...],
         attempt: WriterAttempt[AccountedSQLResult],
+        queue_attempt: FactQueueAttempt,
         completion: WriterCompletion[AccountedSQLResult],
-    ) -> DurableWriteOutcome | None:
-        """Acknowledge only the exact successful host completion."""
-        if self._active is None or self._active[0] is not attempt:
-            raise RuntimeError("Overflow writer attempt is not current")
-        outcome = self._inventory.settle(
-            self._host, attempt, completion, retained=completion.error is not None
+    ) -> None:
+        first = owners[0]
+        first._inventory.settle(
+            first._host, attempt, completion, retained=completion.error is not None
         )
-        queue_attempt = self._active[1]
-        self._active = None
         if completion.error is None:
-            self._queue.acknowledge(queue_attempt)
-            self._committed = True
+            first._queue.acknowledge(queue_attempt)
+            for owner in owners:
+                owner._committed = True
         else:
-            self._queue.retry(queue_attempt)
-        return outcome
+            first._queue.retry(queue_attempt)

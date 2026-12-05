@@ -2560,6 +2560,76 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
 
 
 @pytest.mark.asyncio
+async def test_pending_baseline_seed_is_not_duplicated_by_later_state_change(tmp_path, monkeypatch):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="pending-seed-install",
+        change_set_fingerprint="pending-seed-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    original = QueueAttemptBatchWrite.__call__
+    written_cycles = []
+
+    def fail_cycle_two(self, connection):
+        raise RuntimeError("before COMMIT")
+
+    def record_write(self, connection):
+        written_cycles.append(tuple(batch.marker.cycle_id for batch in self.cycle_batches))
+        return original(self, connection)
+
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_cycle_two)
+        await owner.run_once()
+        assert len(owner._pending_writes) == 1
+        cycle_two = owner._pending_writes[0][0]
+        (key,) = cycle_two.pending_seed_keys
+        if key.fact_type == "occupancy.evidence.motion.motion":
+            source = states.get("binary_sensor.motion")
+            source.state = "on"
+            source.last_reported = datetime.now(UTC)
+        else:
+            assert key.fact_type.startswith("actuator.channel_state.")
+            source = states.get("light.lamp")
+            source.state = "on"
+            source.last_changed = datetime.now(UTC)
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", record_write)
+        await owner.run_once()
+        assert not owner._blocked
+        assert not cycle_two._blocked
+        assert not owner._pending_writes
+        assert written_cycles == [(2, 3)]
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT seed_cycle_id FROM state_baseline_seeds_v1 WHERE fact_type = ?",
+                (key.fact_type,),
+            ).fetchall() == [(2,)]
+            facts = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 WHERE cycle_id = 3"
+            ).fetchall()
+        assert any(json.loads(data)["fact"]["fact_type"] == key.fact_type for (data,) in facts)
+        await owner.run_once()
+        assert not owner._blocked
+        assert not owner._pending_writes
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
 async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -2977,7 +3047,7 @@ async def test_later_cycle_overflow_resolves_earlier_pending_obligation(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_path, monkeypatch):
+async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()

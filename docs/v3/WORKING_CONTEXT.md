@@ -77,34 +77,38 @@ HEAD changes.
   cycle running and the hold effective, with a producer blocker and stream gap.
 - DIAG-3b1b: the live sections now include discard, clock-gap/re-arm and
   observer delivery telemetry, plus exact last-transition hold discard status.
+- FIX-CYCLE-CONTINUE-1: pending seed keys stay reserved across backlog cycles;
+  one backlog dispatch path serves ordinary and overflow cycles.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-CYCLE-CONTINUE, complete (2026-12-05)
+## Current slice — FIX-CYCLE-CONTINUE-1, complete (2026-12-05)
 
-Regression base `660245c0`; implementation base `5a826d5a`; planning `e82fd69a`
-unchanged. Sealed cycles accumulate while gap, closure or fact writes fail.
-Each end-of-cycle flush writes the whole backlog in one transaction with one
-cycle batch per retained marker. Cross-cycle discards route to their original
-owner; accounting and loss coverage span the backlog. A failing write no longer
-stops intake, evaluation or commands. The regression failed on `660245c0`
-because the second cycle did not run. Focused active-cycle and apply tests:
-94 passed; pending-baseline fixture: one passed. The first full gate found only
-that fixture's missing backlog initialization (6,167 passed, one skipped);
-the corrected full gate passed. No CA4 ids apply. No open spec question.
-Final full gate: 6,169 passed, one skipped; Ruff format/check, mypy (347
-sources), economy and diff passed. Next: FIX-HISTORY-MAINT in a new session.
-Mutmut: 279 selected, 221 killed, 40 message-only survivors, 18 investigated
-other survivors (evidence in `testing/FIX_CYCLE_CONTINUE_MUTATION_EVIDENCE.md`).
-No deployment; unrelated audit/avatar files untouched.
-Spec digest: L0 §4.2: failed batch leaves the process running and retries all
-uncommitted transitions at a later end-of-cycle batch; no marker on failure.
-L0 §4.6: queue never blocks admission, cycle or HA command; closure follows
-acknowledgement/loss of every item at or before its cut; each cycle marker is
-atomic with its facts. L0 §4.4: pending inventory leaves the watermark unchanged.
-L0 §4.8: retry-queue values are current state.
+Base `9bcdda92`; planning `e82fd69a` unchanged. Pending baseline keys now
+exclude seeds held by every sealed backlog owner. `OverflowCycleOwner` owns the
+single backlog dispatch and settlement path; the former single-cycle dispatch,
+settlement, private inventory guard, and `_active` state were removed. The
+backlog keeps independent-obligation, lease-membership and loss-coverage checks.
+`_persistence_phase` returns no Boolean. Public HA contracts and persisted
+schemas did not change. Changed files: active-cycle execution, the two queue
+owners, active-cycle integration and persistence tests, overflow-owner tests.
+
+Regression failed on `9bcdda92` with `Queue batch allows one baseline seed per
+state key`; after the fix the focused set passed (25 tests). Overflow test
+migration used one-element backlog calls and removed only the deleted
+loss-path guard case. Full gate: 6,170 passed, one skipped; Ruff format/check,
+mypy (347 sources), economy and diff passed. No CA4 ids apply. Mutmut for
+`_begin_cycle`: 44 killed, two survivors on unchanged lines (deadline choice
+and `next` fallback). No open spec question. Unrelated audit/avatar files
+untouched. Next: FIX-HISTORY-MAINT in a new session; no deployment.
+
+Spec digest: L0 §4.6: baseline admission uses the bounded queue; failed or
+discarded seeds leave the key pending, and later assertions follow older seeds
+in append order. L0 §4.2 and §10: a failed durable batch does not stop the live
+cycle. D-FCC-1: one flush writes the whole sealed backlog in one transaction.
+C-08: remove unreachable code; P-13: no mechanism without a production consumer.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

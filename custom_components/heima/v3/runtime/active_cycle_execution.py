@@ -683,7 +683,10 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             baseline_epoch_id=self._baseline_epoch_id,
             baseline_loss=self._baseline_loss,
             pending_baseline_keys=frozenset(
-                key for key in self._baseline_keys if key not in self._seeded_keys
+                key
+                for key in self._baseline_keys
+                if key not in self._seeded_keys
+                and all(key not in owner.pending_seed_keys for owner, _, _ in self._pending_writes)
             ),
             prior_owner=lambda cycle_id: next(
                 (owner for owner, _, _ in self._pending_writes if owner.cycle_id == cycle_id),
@@ -1494,10 +1497,10 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         ctx: _CycleContext,
         completed: CompletedCycleBoundary,
         intake: CompleteIntakeEvidence | None,
-    ) -> bool:
+    ) -> None:
         ctx.batch.seal(completed, completed_at=self._clock.read_execution().cycle_instant)
         self._pending_writes.append((ctx.batch, completed, intake))
-        return await self._flush_pending_write()
+        await self._flush_pending_write()
 
     async def _apply_phase(self, ctx: _CycleContext) -> None:
 

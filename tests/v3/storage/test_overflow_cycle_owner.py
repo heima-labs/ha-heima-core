@@ -156,10 +156,10 @@ async def test_global_overflow_baseline_seed_settles_with_exact_fact_receipt(tmp
             owner.register_seed(seed)
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 connection.execute("BEGIN")
@@ -196,11 +196,11 @@ async def test_long_outage_collapses_discarded_owner_records_and_loss_obligation
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             assert len(inventory._items) <= 4
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             assert inventory.ranges()[0].outcome != "accounted"
             completion = await host.wait(attempt)
             assert completion.error is None
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
@@ -234,10 +234,10 @@ async def test_discarded_baseline_seed_does_not_recover_key(tmp_path):
             assert not owner._seeds
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 connection.execute("BEGIN")
@@ -272,10 +272,10 @@ async def test_discarded_stream_interval_persists_both_loss_bounds(tmp_path):
             assert queue.pending_orders == (retained.candidate.order,)
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 assert connection.execute(
@@ -325,7 +325,7 @@ async def test_incomplete_loss_marker_cannot_commit_discarded_interval(
 
             monkeypatch.setattr(queue, "lease_through", incomplete_lease)
             with pytest.raises(RuntimeError, match="durable loss marker"):
-                owner.dispatch()
+                owner.dispatch_backlog((owner,))
             assert host.active is None
             assert inventory.ranges()[0].outcome == "pending"
             with sqlite3.connect(path) as connection:
@@ -367,10 +367,10 @@ async def test_coverage_tracks_every_discarded_instant_before_durable_dispatch(
             assert owner._lost_by_stream["state.signal"] == (earliest, latest)
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 assert connection.execute(
@@ -462,10 +462,10 @@ async def test_baseline_seed_rejects_foreign_namespace_and_sealed_cycle(tmp_path
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             with pytest.raises(RuntimeError, match="sealed"):
                 owner.register_seed(BaselineSeedWrite("epoch-1", loss, "run", retained))
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             with sqlite3.connect(path) as connection:
                 connection.execute("BEGIN")
                 assert baseline_seed_current(connection, fact_identity_key(retained.fact))
@@ -500,8 +500,8 @@ async def test_generated_retained_baseline_seeds_are_durable_after_receipt(lengt
                 )
                 coordinator.capture_input_barrier(cycle)
                 owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-                attempt = owner.dispatch()
-                owner.settle(attempt, await host.wait(attempt))
+                attempt, queue_attempt = owner.dispatch_backlog((owner,))
+                owner.settle_backlog((owner,), attempt, queue_attempt, await host.wait(attempt))
                 with sqlite3.connect(path) as connection:
                     connection.execute("BEGIN")
                     assert baseline_seed_current(connection, fact_identity_key(seed_item.fact))
@@ -539,7 +539,7 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
             assert queue.pending_orders == (state.candidate.order,)
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
             assert completion.value is not None
@@ -549,7 +549,7 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
                 "loss",
                 "continuity",
             ]
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 assert connection.execute("SELECT ordinal FROM cycle_facts_v1").fetchall() == [(2,)]
@@ -597,7 +597,7 @@ async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commi
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             assert queue.pending_boundaries == (owner._prepared_marker,)
             assert [item.outcome for item in inventory.ranges()] == ["pending"]
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.error is None
             assert queue.pending_orders == (
@@ -605,7 +605,7 @@ async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commi
                 owner._prepared_marker.candidate.order,
             )
             assert inventory.ranges()[0].outcome == "pending"
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert queue.pending_orders == ()
             assert queue.stream_losses == ()
             assert inventory.through_sequence == 4
@@ -645,10 +645,10 @@ async def test_every_discarded_original_ordinal_is_settled_once(count):
                 assert queue.pending_orders == (items[-1].candidate.order,)
                 coordinator.capture_input_barrier(cycle)
                 owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-                attempt = owner.dispatch()
+                attempt, queue_attempt = owner.dispatch_backlog((owner,))
                 completion = await host.wait(attempt)
                 assert completion.error is None
-                owner.settle(attempt, completion)
+                owner.settle_backlog((owner,), attempt, queue_attempt, completion)
                 assert inventory.through_sequence == count + 2
                 assert inventory.ranges()[0].outcome == "accounted"
                 with sqlite3.connect(path) as connection:
@@ -674,11 +674,11 @@ async def test_global_overflow_declaration_resolves_marker_only_cycle(tmp_path):
             assert queue.pending_boundaries == ()
             assert queue.global_loss is not None
             assert queue.global_loss.last_lost_at == DONE
-            attempt = owner.dispatch()
+            attempt, queue_attempt = owner.dispatch_backlog((owner,))
             completion = await host.wait(attempt)
             assert completion.value is not None
             assert completion.value.resolutions[-1].outcome == "loss_declared"
-            owner.settle(attempt, completion)
+            owner.settle_backlog((owner,), attempt, queue_attempt, completion)
             assert completion.error is None
             assert queue.global_loss is not None
             assert inventory.ranges()[0].outcome == "accounted"
@@ -706,35 +706,10 @@ async def test_independent_audit_obligation_refuses_partial_cycle_settlement(tmp
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             inventory.register("audit")
-            with pytest.raises(RuntimeError, match="independent obligation"):
-                owner.dispatch()
+            with pytest.raises(RuntimeError, match="Backlog has an independent pending obligation"):
+                owner.dispatch_backlog((owner,))
             assert host.active is None
             assert queue.global_loss is not None
-            assert inventory.ranges()[0].outcome == "pending"
-    finally:
-        await host.aclose()
-
-
-@pytest.mark.asyncio
-async def test_no_overflow_refuses_loss_path_without_claiming_receipt(tmp_path):
-    path = tmp_path / "no-loss.sqlite3"
-    coordinator, cycle = _cycle()
-    retained = _item(coordinator, cycle, "retained")
-    owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + retained.byte_size + 1000
-    )
-    try:
-        async with host.exclusive():
-            owner.admit_prepared(retained)
-            coordinator.capture_input_barrier(cycle)
-            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-            with pytest.raises(RuntimeError, match="loss-free owner"):
-                owner.dispatch()
-            assert host.active is None
-            assert queue.pending_orders == (
-                retained.candidate.order,
-                owner._prepared_marker.candidate.order,
-            )
             assert inventory.ranges()[0].outcome == "pending"
     finally:
         await host.aclose()
@@ -766,16 +741,16 @@ async def test_precommit_failure_preserves_original_membership_for_exact_retry(
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_once)
-            first = owner.dispatch()
+            first, queue_attempt = owner.dispatch_backlog((owner,))
             failed = await host.wait(first)
             assert isinstance(failed.error, RuntimeError)
-            owner.settle(first, failed)
+            owner.settle_backlog((owner,), first, queue_attempt, failed)
             assert inventory.ranges()[0].outcome == "pending"
             assert queue.global_loss is not None
-            retry = owner.dispatch(retry_failed=True)
+            retry, queue_attempt = owner.dispatch_backlog((owner,), retry_failed=True)
             succeeded = await host.wait(retry)
             assert succeeded.error is None
-            owner.settle(retry, succeeded)
+            owner.settle_backlog((owner,), retry, queue_attempt, succeeded)
             assert calls == 2
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
@@ -812,11 +787,11 @@ async def test_committed_write_with_lost_receipt_settles_on_exact_replay(tmp_pat
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_first_receipt)
-            first = owner.dispatch()
+            first, queue_attempt = owner.dispatch_backlog((owner,))
             uncertain = await host.wait(first)
             assert isinstance(uncertain.error, RuntimeError)
             assert uncertain.outcome == "uncertain"
-            owner.settle(first, uncertain)
+            owner.settle_backlog((owner,), first, queue_attempt, uncertain)
             assert inventory.ranges()[0].outcome == "pending"
             assert queue.global_loss is not None
             with sqlite3.connect(path) as connection:
@@ -826,11 +801,11 @@ async def test_committed_write_with_lost_receipt_settles_on_exact_replay(tmp_pat
                 assert connection.execute(
                     "SELECT count(*) FROM cycle_commit_markers_v1"
                 ).fetchone() == (1,)
-            retry = owner.dispatch(retry_failed=True)
+            retry, queue_attempt = owner.dispatch_backlog((owner,), retry_failed=True)
             exact = await host.wait(retry)
             assert exact.error is None
             assert exact.outcome is None  # exact SQL replay changed no durable row
-            owner.settle(retry, exact)
+            owner.settle_backlog((owner,), retry, queue_attempt, exact)
             assert calls == 2
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
