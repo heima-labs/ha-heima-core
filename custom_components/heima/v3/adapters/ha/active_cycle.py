@@ -2,9 +2,10 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from importlib import import_module
 from time import monotonic
+from types import MappingProxyType
 from typing import Any, cast
 
 from ...contracts.fact_sources import FactSource, UserActor
@@ -107,6 +108,10 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     @property
     def producer_diagnostics(self) -> tuple[ProducerDiagnostic, ...]:
         return tuple(self._event_diagnostics.snapshot().values())
+
+    @property
+    def hold_audit_failures(self) -> Mapping[ChannelKey, str]:
+        return MappingProxyType(dict(self._hold_audit_failures))
 
     @property
     def clock_gaps(self) -> tuple[ClockGapDurability, ...]:
@@ -259,7 +264,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             and not self._blocked
             and not self._closed
             and self._pending_write is None,
-            None,
+            self._hold_audit_blocked_at,
         )
 
     def _schedule_retry(self) -> None:

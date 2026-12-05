@@ -403,6 +403,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             event_streams,
             generation_id=self._preview.producers.manifest.composed_generation_id,
         )
+        self._hold_audit_blocked_at: EvidenceInstant | None = None
+        self._hold_audit_failures: dict[ChannelKey, str] = {}
+        self._hold_audit_gap_streams: set[EventBufferStream] = set()
         self._event_diagnostics = ProducerDiagnosticLedger()
         self._event_claims = EventClaimAdmission(
             self._preview.producers.composition, self._event_diagnostics
@@ -721,13 +724,29 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             )
 
         def emit_hold(change) -> None:
-            emit_hold_transition(
+            admitted = emit_hold_transition(
                 change,
                 actuators=self._preview.registry.actuators,
                 ingress=hold_ingress,
+                diagnostics=self._event_diagnostics,
                 correlation_id=lease.state.correlation_id,
                 actuator_generation_fingerprint=self._actuator_generation_fingerprint,
             )
+            if not admitted:
+                when = change.observed_at
+                if self._hold_audit_blocked_at is None or when < self._hold_audit_blocked_at:
+                    self._hold_audit_blocked_at = when
+                self._hold_audit_failures[change.entry.key] = change.operation_id
+                actuator = self._preview.registry.actuators.by_id[change.target.actuator_id]
+                stream = EventBufferStream("manual_hold.lifecycle", actuator.where)
+                if stream not in self._hold_audit_gap_streams:
+                    self._continuity.open_gap(
+                        f"hold-audit:{change.operation_id}",
+                        when,
+                        "required_stream_unavailable",
+                        stream=stream,
+                    )
+                    self._hold_audit_gap_streams.add(stream)
 
         return emit_target, emit_hold, apply_ingress
 

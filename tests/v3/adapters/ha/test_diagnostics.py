@@ -365,6 +365,7 @@ def test_live_owner_sections_and_hold_durability(setup):
             ProducerDiagnostic("producer-1", "bad_shape", "room.signal", 2, when),
         ),
         divergence_holds=holds.live_holds,
+        hold_audit_failures={},
         retry_queue=queue,
         retry_queue_budget=retry_queue_budget(None),
         pending_jobs=(AtJob("job-1", "owner-1", when, "test", "elapsed"),),
@@ -404,8 +405,20 @@ def test_live_owner_sections_and_hold_durability(setup):
         "expected_fingerprint": facet_fingerprint({"power": "false"}),
         "observed_fingerprint": facet_fingerprint({"power": "true"}),
         "last_operation_id": transition.operation_id,
+        "audit_constructed": True,
         "durability_pending": True,
     }
+    other = replace(
+        holds.live_holds[0],
+        entry=replace(holds.live_holds[0].entry, actuator_id="other"),
+        last_operation_id="other-operation",
+    )
+    active.divergence_holds = (*holds.live_holds, other)
+    active.hold_audit_failures = {key: transition.operation_id}
+    marked = _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"]["entries"]
+    assert [item["audit_constructed"] for item in marked] == [False, True]
+    active.divergence_holds = holds.live_holds
+    active.hold_audit_failures = {}
     assert result["timing"]["active_cycle"]["pending_jobs"][0]["job_id"] == "job-1"
     assert result["timing"]["active_cycle"]["cron_entries"][0]["job_id"] == "cron-1"
     assert result["clock"]["gaps"][0]["opening_receipt_present"] is False

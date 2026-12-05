@@ -4,6 +4,7 @@ from ..contracts.fact_sources import FactSource
 from ..contracts.house_facts import build_house_fact
 from .actuator_staging import StagedActuatorInventory
 from .divergence_hold import HoldTransition, facet_fingerprint
+from .event_claim_admission import ProducerDiagnosticLedger
 from .event_cycle_ingress import EventCycleIngress
 
 
@@ -12,9 +13,10 @@ def emit_hold_transition(
     *,
     actuators: StagedActuatorInventory,
     ingress: EventCycleIngress,
+    diagnostics: ProducerDiagnosticLedger,
     correlation_id: str,
     actuator_generation_fingerprint: str,
-) -> None:
+) -> bool:
     """Copy bounded scalar projections; the ingress owns order and durability."""
     target = transition.target
     actuator = actuators.by_id[target.actuator_id]
@@ -64,13 +66,23 @@ def emit_hold_transition(
         actor_type="scheduler" if transition.event == "expired" else "heima",
         correlation_id=correlation_id,
     )
-    fact = build_house_fact(
-        fact_type="manual_hold.lifecycle",
-        value=value,
-        where=actuator.where,
-        when=transition.observed_at,
-        source=source,
-        confidence=1,
-    ).fact
+    try:
+        fact = build_house_fact(
+            fact_type="manual_hold.lifecycle",
+            value=value,
+            where=actuator.where,
+            when=transition.observed_at,
+            source=source,
+            confidence=1,
+        ).fact
+    except ValueError, TypeError:
+        diagnostics.record(
+            producer_id="layer0.divergence_hold",
+            code="hold_audit_construction_failed",
+            offending_ref=transition.entry.hold_id,
+            when=transition.observed_at,
+        )
+        return False
     if not ingress.admit(fact):
-        raise RuntimeError("Declared hold lifecycle event was not admitted")
+        return False
+    return True

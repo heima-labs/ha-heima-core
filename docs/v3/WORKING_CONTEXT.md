@@ -73,34 +73,34 @@ HEAD changes.
   retain registered-device cross-listing and batch rules, and dismiss by key.
 - DIAG-3b1a: live Layer 0 owner read ports and six diagnostics sections are
   implemented; no new recorded telemetry beyond hold operation id and queue budget.
+- FIX-HOLD-AUDIT: failed lifecycle construction or claim admission keeps the
+  cycle running and the hold effective, with a producer blocker and stream gap.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-3b1a, complete (2026-12-05)
+## Current slice — FIX-HOLD-AUDIT, complete (2026-12-05)
 
-Base `0122b2f2`; planning `9b0f2277`. Published active-cycle and system-health
-notification owners in `hass.data`, with removal before shutdown. Added typed
-diagnostics read ports, read-only owner accessors and six Layer 0 sections:
-producer diagnostics, divergence holds, timing, clock, committed-state observers
-and retry queue. Hold diagnostics use the live transition operation id and the
-shared event fingerprint helper; queue budget comes from `retry_queue_budget(None)`.
-Changed the HA entry point, runtime/HA owners and diagnostics builder with focused
-tests. Full gate: 6,153 passed, one skipped; Ruff format/check, mypy, economy,
-diff and CA4-232/233 coverage passed. Mutmut: 53 killed, 24 survived on the
-initial run; the remaining-time floor survivor was killed manually after adding
-its boundary test. Other survivors affect serialization field names or a cast;
-see `testing/DIAG3B1A_MUTATION_EVIDENCE.md`. No open spec question. Next:
-FIX-HOLD-AUDIT in a new session (order in DEVELOPMENT_PLAN, 2026-12-05). No deployment; unrelated audit/avatar files untouched.
-Spec digest: L0 §10 lists the six live sections; DIAG-3b1b adds recorded clock,
-observer and queue telemetry. L0 §6.4: each live hold transition has its own
-operation id; durability means its lifecycle fact is still queued. L0 §4.6:
-budget is max(32 MiB, 5% of enforceable memory), floor with no limit; baseline
-keys not seeded are pending, seeded keys acknowledged. L0 §4.8: one exact-key
-observer subscription has at most one pending delivery. L8 §14.1/CA4-233:
-independent section errors, non-windowed sections complete, pseudonym failure
-suppresses every private section; diagnostics run outside cycles.
+Base `f81ff977`; planning `9b0f2277`. Lifecycle fact construction catches
+ValueError/TypeError and records a bounded producer diagnostic; admission False
+adds no duplicate diagnostic. The owner keeps the earliest failed instant for
+watermark accounting, opens one process-local gap per lifecycle stream, and
+exposes failed operation ids for channel-specific `audit_constructed` diagnostics.
+The hold and later cycles remain live. Changed runtime hold/owner, HA accounting
+and diagnostics, and three test files. The regression failed before the fix at
+`PayloadValidationError`; focused tests: 29 passed. Full gate: 6,159 passed,
+one skipped; Ruff format/check, mypy, economy and diff passed. No CA4 ids apply.
+Mutmut: 181 killed in the two scoped functions; 76 survivors change existing
+fact-field projection lines, and one unchecked equality mutant is equivalent.
+See `testing/FIX_HOLD_AUDIT_MUTATION_EVIDENCE.md`. No open spec question. Next: FIX-HISTORY-MAINT in a
+new session. No deployment; unrelated audit/avatar files untouched.
+Spec digest: L0 §6.4 invalid hold audit construction reports a producer-contract
+failure, publishes no fact, keeps the hold effective, and blocks continuity from
+the attempted instant. L0 §4.4 watermark cannot cross that instant; lifecycle
+reads report `required_stream_unavailable` from it. Unknown metadata instead
+uses request start. L0 §10 producer ledger is bounded, in memory and O(1). The
+construction path has no overflow branch; process-local blockers do not persist.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

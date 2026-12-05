@@ -11,7 +11,9 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.payloads import PayloadErrorCode, PayloadValidationError
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime import divergence_hold_event
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
     NormalizedActuatorObservationEdge,
 )
@@ -22,6 +24,7 @@ from custom_components.heima.v3.runtime.divergence_hold import (
 from custom_components.heima.v3.runtime.divergence_hold_event import (
     emit_hold_transition,
 )
+from custom_components.heima.v3.runtime.event_claim_admission import ProducerDiagnosticLedger
 
 WHEN = format_instant(datetime(2026, 10, 31, 10, tzinfo=UTC))
 KEY = ("light-1", "on_off")
@@ -259,14 +262,18 @@ def test_hold_lifecycle_fact_has_unknown_origin_and_exact_target_maps() -> None:
             return True
 
     ingress = Ingress()
-    emit_hold_transition(
-        opened,
-        actuators=SimpleNamespace(
-            by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
-        ),
-        ingress=ingress,
-        correlation_id="cycle-1",
-        actuator_generation_fingerprint="actuator-generation",
+    assert (
+        emit_hold_transition(
+            opened,
+            actuators=SimpleNamespace(
+                by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+            ),
+            ingress=ingress,
+            diagnostics=ProducerDiagnosticLedger(),
+            correlation_id="cycle-1",
+            actuator_generation_fingerprint="actuator-generation",
+        )
+        is True
     )
     fact = ingress.fact
     assert fact is not None
@@ -282,6 +289,68 @@ def test_hold_lifecycle_fact_has_unknown_origin_and_exact_target_maps() -> None:
 
     assert fact.value["expected_fingerprint"] == facet_fingerprint({"power": "true"})
     assert fact.value["observed_fingerprint"] == facet_fingerprint({"power": "false"})
+
+
+@pytest.mark.parametrize(
+    "error", [PayloadValidationError(PayloadErrorCode.SIZE), TypeError("shape")]
+)
+def test_hold_audit_construction_failure_records_bounded_diagnostic(monkeypatch, error) -> None:
+    holds = manager()
+    holds.confirm(target())
+    opened = holds.observe(edge())
+    assert opened is not None
+    diagnostics = ProducerDiagnosticLedger()
+
+    class Ingress:
+        def admit(self, fact):
+            pytest.fail("Construction failure must not admit a fact")
+
+    def fail_build(**kwargs):
+        raise error
+
+    monkeypatch.setattr(divergence_hold_event, "build_house_fact", fail_build)
+    assert (
+        emit_hold_transition(
+            opened,
+            actuators=SimpleNamespace(
+                by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+            ),
+            ingress=Ingress(),
+            diagnostics=diagnostics,
+            correlation_id="cycle-1",
+            actuator_generation_fingerprint="actuator-generation",
+        )
+        is False
+    )
+    entry = diagnostics.snapshot()[("layer0.divergence_hold", "hold_audit_construction_failed")]
+    assert (entry.offending_ref, entry.last_at, entry.count) == (opened.entry.hold_id, WHEN, 1)
+
+
+def test_hold_audit_admission_false_adds_no_diagnostic() -> None:
+    holds = manager()
+    holds.confirm(target())
+    opened = holds.observe(edge())
+    assert opened is not None
+    diagnostics = ProducerDiagnosticLedger()
+
+    class Ingress:
+        def admit(self, fact):
+            return False
+
+    assert (
+        emit_hold_transition(
+            opened,
+            actuators=SimpleNamespace(
+                by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+            ),
+            ingress=Ingress(),
+            diagnostics=diagnostics,
+            correlation_id="cycle-1",
+            actuator_generation_fingerprint="actuator-generation",
+        )
+        is False
+    )
+    assert not diagnostics.snapshot()
 
 
 @pytest.mark.parametrize(
@@ -307,14 +376,18 @@ def test_hold_lifecycle_keeps_verified_edge_origin(origin, proof, manual_actor) 
             return True
 
     ingress = Ingress()
-    emit_hold_transition(
-        opened,
-        actuators=SimpleNamespace(
-            by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
-        ),
-        ingress=ingress,
-        correlation_id="cycle-1",
-        actuator_generation_fingerprint="actuator-generation",
+    assert (
+        emit_hold_transition(
+            opened,
+            actuators=SimpleNamespace(
+                by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+            ),
+            ingress=ingress,
+            diagnostics=ProducerDiagnosticLedger(),
+            correlation_id="cycle-1",
+            actuator_generation_fingerprint="actuator-generation",
+        )
+        is True
     )
     assert ingress.fact is not None
     assert (ingress.fact.value["origin"], ingress.fact.value["origin_evidence"]) == (

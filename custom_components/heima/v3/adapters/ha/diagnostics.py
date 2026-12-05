@@ -11,7 +11,7 @@ from ...contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ...contracts.timing import AtJob, CronEntry
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.committed_state_observers import CommittedStateObservers
-from ...runtime.divergence_hold import LiveHoldSnapshot, facet_fingerprint
+from ...runtime.divergence_hold import ChannelKey, LiveHoldSnapshot, facet_fingerprint
 from ...runtime.event_claim_admission import ProducerDiagnostic
 from ...runtime.fact_retry_queue import FactRetryQueue
 from ...runtime.form_schema import plain
@@ -37,6 +37,9 @@ class _ActiveCycleReadPort(Protocol):
 
     @property
     def divergence_holds(self) -> tuple[LiveHoldSnapshot, ...]: ...
+
+    @property
+    def hold_audit_failures(self) -> Mapping[ChannelKey, str]: ...
 
     @property
     def retry_queue(self) -> FactRetryQueue: ...
@@ -345,6 +348,9 @@ def _divergence_holds(hass: _Hass) -> dict[str, object]:
                 "expected_fingerprint": facet_fingerprint(expected),
                 "observed_fingerprint": facet_fingerprint(observed),
                 "last_operation_id": hold.last_operation_id,
+                "audit_constructed": (
+                    hold.last_operation_id != owner.hold_audit_failures.get(hold.entry.key)
+                ),
                 "durability_pending": hold.last_operation_id in queued_operations,
             }
         )

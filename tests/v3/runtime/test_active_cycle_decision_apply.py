@@ -4,11 +4,13 @@ import asyncio
 import json
 from copy import deepcopy
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from sqlite3 import connect
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 pytestmark = pytest.mark.usefixtures("fast_room_exit")
 
@@ -22,8 +24,11 @@ from custom_components.heima.v3.adapters.ha.control_context_ingress import (
 from custom_components.heima.v3.adapters.ha.diagnostics import _divergence_holds
 from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.payloads import PayloadErrorCode, PayloadValidationError
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
-from custom_components.heima.v3.runtime import active_cycle_execution
+from custom_components.heima.v3.runtime import active_cycle_execution, divergence_hold_event
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -34,6 +39,9 @@ from custom_components.heima.v3.runtime.divergence_hold import (
     ConfirmedChannelTarget,
     facet_fingerprint,
 )
+from custom_components.heima.v3.runtime.event_claim_admission import EventClaimAdmission
+from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
+from custom_components.heima.v3.runtime.in_process_continuity import InProcessContinuity
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityRequest,
     ReactionAuthorityState,
@@ -1005,6 +1013,180 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
     finally:
         await owner.aclose()
         await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["construction", "admission"])
+async def test_failed_hold_audit_keeps_cycle_and_blocks_continuity(tmp_path, monkeypatch, failure):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="hold-audit-install",
+        change_set_fingerprint="hold-audit-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True, data={})
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    hass.data["heima_active_cycle"] = owner
+    try:
+        await owner.run_once()
+        channel = owner._normalizer._channels[("lamp", "on_off")]
+        owner.confirm_reaction_target(
+            ConfirmedChannelTarget(
+                "lamp",
+                "on_off",
+                "reaction-1",
+                "reaction-generation-1",
+                "activation-1",
+                "target-1",
+                (("power", "false"),),
+                channel.epoch_id,
+                channel.revision,
+                Window(60),
+            )
+        )
+        original = divergence_hold_event.build_house_fact
+        original_check = EventClaimAdmission.check
+        attempted_at = None
+
+        def fail_hold(*args, **kwargs):
+            nonlocal attempted_at
+            if kwargs["fact_type"] == "manual_hold.lifecycle":
+                attempted_at = kwargs["when"]
+                if failure == "construction":
+                    raise PayloadValidationError(PayloadErrorCode.SIZE)
+            return original(*args, **kwargs)
+
+        def refuse_hold(self, **kwargs):
+            nonlocal attempted_at
+            if kwargs["producer_id"] == "layer0.divergence_hold" and failure == "admission":
+                attempted_at = kwargs["when"]
+                self._diagnostics.record(
+                    producer_id=kwargs["producer_id"],
+                    code="event_claim_violation",
+                    offending_ref="hold-claim",
+                    when=kwargs["when"],
+                )
+                return False
+            return original_check(self, **kwargs)
+
+        monkeypatch.setattr(divergence_hold_event, "build_house_fact", fail_hold)
+        monkeypatch.setattr(EventClaimAdmission, "check", refuse_hold)
+        states.get("light.lamp").state = "on"
+        await owner.run_once()
+        assert not owner._blocked
+        hold = owner.divergence_holds[0]
+        assert hold.entry in owner._holds.view().entries
+        assert _divergence_holds(hass)["entries"][0]["audit_constructed"] is False
+        assert not any(
+            item.fact.fact_type == "manual_hold.lifecycle"
+            for item in owner.retry_queue.queued_facts
+        )
+        with connect(path) as connection:
+            assert not any(
+                json.loads(data)["fact"]["fact_type"] == "manual_hold.lifecycle"
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+            )
+        diagnostic = owner.producer_diagnostics
+        assert len(diagnostic) == 1
+        assert (diagnostic[0].code, diagnostic[0].offending_ref) == (
+            ("hold_audit_construction_failed", hold.entry.hold_id)
+            if failure == "construction"
+            else ("event_claim_violation", "hold-claim")
+        )
+        assert attempted_at is not None
+        assert owner._read_producer_accounting(None).producer_blocked_at == attempted_at
+        stream = EventBufferStream(
+            "manual_hold.lifecycle", owner._preview.registry.actuators.by_id["lamp"].where
+        )
+        continuity = owner._continuity.snapshot(owner._last_complete_intake.barrier, (stream,))
+        assert len(continuity.stream_gaps[stream]) == 1
+        assert continuity.stream_gaps[stream][0].reason == "required_stream_unavailable"
+        assert continuity.stream_gaps[stream][0].interval.start == attempted_at
+        assert continuity.stream_metadata_trustworthy[stream] is False
+        await owner.run_once()
+        assert not owner._blocked
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@given(st.integers(min_value=-60, max_value=60))
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_repeated_hold_audit_failure_opens_one_gap_per_stream(monkeypatch, other_offset):
+    room_a = EventBufferStream("manual_hold.lifecycle", Location("room", room_id="a"))
+    room_b = EventBufferStream("manual_hold.lifecycle", Location("room", room_id="b"))
+    continuity = InProcessContinuity((room_a, room_b), generation_id="generation")
+    owner = SimpleNamespace(
+        _preview=SimpleNamespace(
+            registry=SimpleNamespace(
+                actuators=SimpleNamespace(
+                    by_id={
+                        "a": SimpleNamespace(where=room_a.where),
+                        "b": SimpleNamespace(where=room_b.where),
+                    }
+                )
+            )
+        ),
+        _coordinator=None,
+        _event_claims=None,
+        _event_buffer=None,
+        _continuity=continuity,
+        _event_diagnostics=None,
+        _actuator_generation_fingerprint="fingerprint",
+        _hold_audit_blocked_at=None,
+        _hold_audit_failures={},
+        _hold_audit_gap_streams=set(),
+    )
+    batch = SimpleNamespace(bind_event_ingress=lambda **kwargs: SimpleNamespace())
+    lease = SimpleNamespace(
+        state=SimpleNamespace(correlation_id="cycle"),
+        tick=SimpleNamespace(when="2026-01-01T00:00:00.000000+00:00"),
+    )
+    monkeypatch.setattr(
+        active_cycle_execution, "emit_hold_transition", lambda *args, **kwargs: False
+    )
+    _, emit_hold, _ = active_cycle_execution.ActiveCycleExecutionOwner._bind_cycle_events(
+        owner, lease, batch
+    )
+    first = SimpleNamespace(
+        observed_at="2026-01-01T00:00:01.000000+00:00",
+        operation_id="one",
+        entry=SimpleNamespace(key=("a", "on_off")),
+        target=SimpleNamespace(actuator_id="a"),
+    )
+    second = SimpleNamespace(
+        observed_at="2026-01-01T00:00:02.000000+00:00",
+        operation_id="two",
+        entry=SimpleNamespace(key=("a", "on_off")),
+        target=SimpleNamespace(actuator_id="a"),
+    )
+    other = SimpleNamespace(
+        observed_at=format_instant(
+            datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=other_offset)
+        ),
+        operation_id="three",
+        entry=SimpleNamespace(key=("b", "on_off")),
+        target=SimpleNamespace(actuator_id="b"),
+    )
+    emit_hold(first)
+    emit_hold(second)
+    assert owner._hold_audit_blocked_at == first.observed_at
+    assert owner._hold_audit_failures == {first.entry.key: second.operation_id}
+    assert len(continuity._boundaries) == 1
+    emit_hold(other)
+    assert len(continuity._boundaries) == 2
+    assert owner._hold_audit_blocked_at == min(first.observed_at, other.observed_at)
+    assert owner._hold_audit_failures[first.entry.key] == second.operation_id
+    assert owner._hold_audit_failures[other.entry.key] == other.operation_id
 
 
 @pytest.mark.asyncio
