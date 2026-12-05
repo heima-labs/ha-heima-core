@@ -801,9 +801,10 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      Revised 2026-12-05 after FIX-HOLD-AUDIT (`dfddb59e`): the FIX-HISTORY-MAINT preflight
      found no maintenance interval and no bound on writer occupancy (planning CA4-234,
      `819a9131`). DIAG-3b1b runs next; FIX-HISTORY-MAINT follows the CA4-234 decision.
-     Proposed after CA4-234 (planning `e82fd69a`): DIAG-3b1b, FIX-APPLY-COMMIT,
-     FIX-HISTORY-MAINT, DIAG-3b2, DIAG-4. FIX-APPLY-COMMIT comes first because, until it is
-     fixed, every maintenance step would delay HA commands.
+     After CA4-234 (planning `e82fd69a`), developer-confirmed 2026-12-05: DIAG-3b1b,
+     FIX-APPLY-COMMIT, FIX-HISTORY-MAINT, DIAG-3b2, DIAG-4, then FIX-L0-DIAG-EMIT.
+     FIX-APPLY-COMMIT comes first because, until it is fixed, every maintenance step would delay
+     HA commands.
    - **FIX-APPLY-COMMIT — HA commands wait for the durable batch.** At `b4980c03`
      `ActiveCycleExecutionOwner._drain` runs `_apply_phase` only after `_persistence_phase`
      returns True (`active_cycle_execution.py:662-663`), and `_flush_pending_write` returns False
@@ -824,6 +825,14 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      (`time_pruning.py`, `count_pruning.py`, `global_retention_watermark.py`), against §4.2/§4.3
      and the 2026-09-08 decision: the fix replaces them with indexed steps.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
+   - **FIX-L0-DIAG-EMIT — Layer 0 diagnostics not emitted live.** At `e49394bd` no code emits
+     `clock_regression` (Layer 0 §3.5) or `durable_queue_overflow` (§4.6), and
+     `HealthProjection.set_degradation` has no caller, so no §9 degradation diagnostic (process
+     interruption, storage or queue-overflow state, follow-up durability, recovery state, probe
+     staleness) reaches the Layer 8 health projection (Layer 8 §10.3). Developer decision
+     2026-12-05: a plan item. The preflight lists every §9/§10 degradation diagnostic and its
+     owner, and checks whether the spec gives `clock_regression` a channel and a duration; if
+     not, a CA4 issue comes first.
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
    Map check (CA4-114, Layer 8 §11) is out of B0 (developer decision 2026-12-03): it needs the
