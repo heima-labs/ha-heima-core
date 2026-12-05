@@ -749,17 +749,36 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      commands wait for live owners (after B0). Authority transitions are not a §14.1 windowed
      list; they feed the automation-state projection. Developer decision 2026-12-04 (planning
      `9b0f2277`, implementation `8df12805`): split in two slices.
-     - **DIAG-3b1 — read port and live sections.** `HAActiveCycle` (today a local in
-       `__init__.py`) is published in `hass.data` like `heima_health` and read through a typed
-       Protocol; no owner gives `section_error`. Owners are read without `_write_lock`, each one
-       atomically. Sections: producer diagnostics (ledger snapshot), divergence holds (every
-       Layer 0 §10 field, beyond `HoldAdmissionView`, and `durability_pending` of §6.4: the last
-       transition's `manual_hold.lifecycle` fact is still queued after a failed batch write),
-       timing (pending `AtJob`s of both schedulers and `CronEntry`s), clock (last cycle instant,
-       last comparison, gaps, re-armed `wall_clock` jobs), committed-state observers (last
-       delivered `cycle_when`, pending, subscriber failures), live retry queue (bytes, budget and
-       its `RetryQueueBudget.source`, stream and global losses, epoch). New owner accessors: queued
-       items on `FactRetryQueue`, the last transition `operation_id` in the live hold.
+     - DIAG-3b1 preflight (2026-12-05, implementation `b3357df0`) found that several Layer 0 §10
+       fields have no recorded owner state yet. Developer decision 2026-12-05: split DIAG-3b1 into
+       3b1a (read port, sections from existing state) and 3b1b (new owner telemetry).
+     - **DIAG-3b1a — read port and live sections from existing state.** `HAActiveCycle` (today a
+       local in `__init__.py`) is published in `hass.data` like `heima_health` and read through a
+       typed Protocol; no owner gives `section_error`. `HASystemHealthNotifications` is published
+       the same way as its own owner, because its `AtJobScheduler` lives without an active
+       manifest; inside `timing` each owner reports its own `section_error`. Owners are read
+       without `_write_lock`, each one atomically. Only read-only accessors are added, plus one
+       construction fix. Sections: producer diagnostics (ledger snapshot); divergence holds (every
+       Layer 0 §10 field, beyond `HoldAdmissionView`: fingerprints as the hold event computes
+       them, next Reaction-step identity, origin category or `unknown`, and `durability_pending`
+       of §6.4: the last transition's `manual_hold.lifecycle` fact is still in the retry queue);
+       timing (pending `AtJob`s of both schedulers and the registered `CronEntry`s); clock (last
+       cycle instant, gaps as `ClockGapOwner` holds them); committed-state observers (each
+       subscription and whether a delivery is pending); live retry queue (bytes, budget and its
+       `RetryQueueBudget.source`, stream lost intervals, global loss, epoch, pending/acknowledged
+       recovery-key counts). Construction fix: the queue capacity comes from
+       `retry_queue_budget(None)` and the owner keeps the `RetryQueueBudget`, because no live
+       `RuntimeHealthSnapshot` exists (§4.6: absent limit gives the floor). New owner accessors:
+       queued items on `FactRetryQueue`, the last transition `operation_id` in the live hold,
+       pending jobs of the notification scheduler, registered `CronEntry`s, observer slots,
+       epoch and recovery-key counts.
+     - **DIAG-3b1b — owner telemetry for the remaining §10 fields.** New O(1) recorded state,
+       like the producer diagnostic ledger: per-stream and global aggregate discarded counts and
+       the count of closures followed by a new epoch before the closure was durable (§4.6,
+       CA4-117); the last clock comparison and, per discontinuity, direction, size, detection
+       point, `wall_behind_floor` and end rule, plus the re-armed `wall_clock` jobs and their
+       failures (§3.5); per observer subscription the last delivered `cycle_when` and subscriber
+       failure count (§4.8). Each value is added to the DIAG-3b1a section of its owner.
      - **DIAG-3b2 — durable sections.** Notification outbox counts per kind and phase with the
        oldest `ready` age; observation continuity (watermark, open process interruption, per-stream
        state, hold-audit continuity blockers after FIX-HOLD-AUDIT); durable stream and global
