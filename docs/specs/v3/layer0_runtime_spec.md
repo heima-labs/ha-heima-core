@@ -1158,6 +1158,41 @@ purposes and are applied by background/batch maintenance, never by an evaluation
   cardinality or raise the operational watermark in a later release rather than Heima silently losing
   current house state.
 
+**Maintenance scheduling and writer share (CA4-234).** Maintenance runs when retained data
+requires it, never on a fixed cadence, and never by scanning or decoding every retained record
+(§4.2 latest-value index; resolved 2026-09-08).
+
+- **Time retention.** A record is *evictable* if it is an event record, or a state record
+  superseded by a newer record of its `FactIdentityKey`, and no `ready` notification record still
+  needs it (§4.5). For each `fact_type`, the earliest instant at which time retention can evict a
+  record is its oldest evictable record's `when` plus the effective retention window, derived
+  with the §3.1 deadline rule. Persistence keeps one maintenance `AtJob` (`basis="elapsed"`) at the
+  earliest such instant over all fact types, read from the history index. After the due work, and
+  whenever an input of that instant changes (a configuration generation that changes an effective
+  window, a retired `ready` record, process start), it re-arms the job from the index. A record
+  that is not evictable never sets the instant.
+- **Count ceiling and global watermark.** The end-of-cycle batch (§4.2) updates, in the same
+  transaction, an O(1) durable count of retained records per `fact_type` and of retained record
+  bytes; evictions update the same values. A batch that takes a `fact_type` over its ceiling makes
+  that type's count work due at once. Only maintenance measures the footprint of record data and
+  indexes. It is due again when the record bytes added since the last measurement, scaled by the
+  last measured ratio of footprint to record bytes, reach the remaining headroom below the
+  watermark. No cycle or batch scans or measures the store.
+- **Steps.** Maintenance works in steps, in the §4.3 order: time, then count, then watermark. A
+  step is one writer transaction that evicts, oldest first, the due records of one stream (a
+  state stream is its `FactIdentityKey`, an event stream its `(fact_type, Location)`): its
+  expired records; or, for a `fact_type` over its ceiling or a store above the watermark, that
+  stream's records while it holds the oldest evictable record of that type or of the store and
+  the limit is still exceeded, so eviction stays oldest first across streams. It locates records
+  through the history index and the latest-value index, never decodes a fact value, and writes its
+  early-pruning markers in the same transaction.
+- **Writer share.** While both the durable queue (§4.6) and maintenance have pending work, the
+  serialized writer alternates one queue batch and one maintenance step; neither waits for the
+  other to become empty. Admission, evaluation and HA commands never wait for either (§4.2, §4.6):
+  a step only lengthens the queue, which §4.6 bounds. An initial backlog therefore drains in a
+  finite number of steps at any write rate. A failed step changes nothing, is reported as a
+  failed durable write (§10.1) and stays due, so its work is retained.
+
 **Retention coverage is explicit and stream-scoped.** Retention targets and the 50,000-record
 ceiling remain per `fact_type`, but an early count-ceiling or global-watermark eviction is attributed
 only to the history stream whose record was actually discarded: a state stream is its
@@ -3325,7 +3360,8 @@ needs is part of that write. The persistence host reports each durable write's o
 failed, or uncertain (treated as failed). Each failure names its write kind (the owning durable path:
 accepted facts with their commit marker, which include each notification `ready` with its audit
 fact (§4.5), a later notification outbox transition or `prepared` intent, a composed
-generation, continuity metadata, the recovery checkpoint) and whether its owner retains the failed
+generation, continuity metadata, the recovery checkpoint, a retention maintenance step (§4.3))
+and whether its owner retains the failed
 work for a later attempt. Reads, connection setup with no durable write pending, a transaction that
 commits without mutating anything, and a refusal by a writer already closed after a failure are not
 outcomes: they neither raise nor clear the cause.
@@ -3832,6 +3868,12 @@ concrete checklist rather than re-deriving one:
   complete read of the same type, while a joint read is truncated when either required stream was
   affected. If protected latest states alone exceed the watermark, diagnostics expose
   `storage_pressure` while current state remains intact (§4.3).
+- Retention maintenance has no fixed cadence (§4.3, CA4-234): a quiet house arms one `AtJob` at the
+  earliest instant a record becomes evictable, and a protected latest state or undelivered `ready`
+  record never sets that instant; a batch that crosses a count ceiling makes that type's work due at
+  once; no cycle or batch scans, decodes or measures the store. With continuous queue writes, an
+  initial backlog drains because the writer alternates one queue batch and one maintenance step,
+  and no cycle, admission or HA command waits for a step.
 - With no declared retention requirement, a fact type keeps its superseded state records and event
   records for the 14-day system-wide baseline; a declared 30-day requirement raises only that fact
   type's target to 30 days, subject to the separate hard count ceiling (§4.3).

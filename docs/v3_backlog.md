@@ -6325,11 +6325,13 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 #### CA4-234 — Live history maintenance cadence and writer occupancy
 
-**Status:** TODO. **Severity:** P1 (Beta 0: the fact table grows without bound). **Origin:** Claude, 2026-12-05, preflight of FIX-HISTORY-MAINT (implementation `dfddb59e`). **References:** [Layer 0 §3.1, §4.2, §4.3, §4.4](specs/v3/layer0_runtime_spec.md).
+**Status:** DONE (2026-12-05; specification readiness). **Severity:** P1 (Beta 0: the fact table grows without bound). **Origin:** Claude, 2026-12-05, preflight of FIX-HISTORY-MAINT (implementation `dfddb59e`). **References:** [Layer 0 §3.1, §4.2, §4.3, §4.6, §10.1, §13](specs/v3/layer0_runtime_spec.md). **Review:** [CA4-234](specs/v3/reviews/CA4-234.md).
 
 **Problem.** Layer 0 §4.3 applies retention "by background/batch maintenance, never by an evaluation-cycle scan", and §3.1 makes every Heima-owned recurrence a `CronEntry` with an `IntervalRecurrence`. No rule gives the maintenance interval. No rule bounds how long one maintenance transaction may occupy the single serialized writer; the end-of-cycle batch (§4.2) uses the same writer, so a long maintenance transaction delays cycle commits and the reaction work that follows them. The global watermark rule says only that it "never blocks a cycle". At `dfddb59e` `HAStartupRuntime.maintain_history` has no caller and runs all pruning steps in one exclusive writer transaction.
 
 **Scope to decide.** The maintenance trigger (interval, or reuse of the §4.4 60-second system recurrence); the bound on one maintenance transaction and how the writer is released to cycles between bounded steps; first-run behavior on a store that already exceeds its targets.
+
+**Approved resolution (2026-12-05).** Layer 0 §4.3 "Maintenance scheduling and writer share": no fixed cadence. Time retention arms one `AtJob` at the earliest instant a record becomes evictable (oldest evictable `when` plus the effective window, §3.1 deadline rule), re-armed after the work and when a window, a `ready` protection or the process changes. The end-of-cycle batch keeps O(1) durable per-type counts and record bytes; crossing a ceiling makes the work due at once, and the footprint is measured only by maintenance when scaled added bytes reach the headroom. Work goes in one-stream steps through the indexes, never decoding values (2026-09-08 decision), in §4.3 order and oldest first. While the queue and maintenance both have work, the writer alternates one queue batch and one step, so a backlog drains at any write rate; no admission, cycle or HA command waits. A failed step is a §10.1 durable-write failure and stays due. Acceptance in §13. See the [CA4-234 review](specs/v3/reviews/CA4-234.md); no V3 runtime test ran.
 
 #### CA4-233 — Diagnostics size share and pseudonym failure
 
