@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-234 — Live history maintenance cadence and writer occupancy
+
+**Status:** TODO. **Severity:** P1 (Beta 0: the fact table grows without bound). **Origin:** Claude, 2026-12-05, preflight of FIX-HISTORY-MAINT (implementation `dfddb59e`). **References:** [Layer 0 §3.1, §4.2, §4.3, §4.4](specs/v3/layer0_runtime_spec.md).
+
+**Problem.** Layer 0 §4.3 applies retention "by background/batch maintenance, never by an evaluation-cycle scan", and §3.1 makes every Heima-owned recurrence a `CronEntry` with an `IntervalRecurrence`. No rule gives the maintenance interval. No rule bounds how long one maintenance transaction may occupy the single serialized writer; the end-of-cycle batch (§4.2) uses the same writer, so a long maintenance transaction delays cycle commits and the reaction work that follows them. The global watermark rule says only that it "never blocks a cycle". At `dfddb59e` `HAStartupRuntime.maintain_history` has no caller and runs all pruning steps in one exclusive writer transaction.
+
+**Scope to decide.** The maintenance trigger (interval, or reuse of the §4.4 60-second system recurrence); the bound on one maintenance transaction and how the writer is released to cycles between bounded steps; first-run behavior on a store that already exceeds its targets.
+
 #### CA4-233 — Diagnostics size share and pseudonym failure
 
 **Status:** DONE (2026-12-04; specification readiness). **Severity:** P2. **Origin:** Claude, 2026-12-04, while planning DIAG-3 (implementation `88b46cd9`). **References:** [Layer 8 §14.1, §16](specs/v3/layer8_administration_spec.md). **Review:** [CA4-233](specs/v3/reviews/CA4-233.md).
