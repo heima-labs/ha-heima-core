@@ -136,14 +136,16 @@ def owner(locale="en", *, fail=False, active=False):
     services = Services(fail=fail)
     hass = SimpleNamespace(config=SimpleNamespace(language=locale), services=services)
     # A missing manifest never reaches the writer or clock.
-    return HASystemHealthNotifications(
+    notifications = HASystemHealthNotifications(
         hass,
         None,
         None,
         load_notification_fallback_texts(),
         manifest_active=active if callable(active) else lambda: active,
         schedule=track_task,
-    ), services
+    )
+    assert notifications.pending_jobs == ()
+    return notifications, services
 
 
 def occurrence(operation_id="a" * 64, phase="error_opened", sequence=1):

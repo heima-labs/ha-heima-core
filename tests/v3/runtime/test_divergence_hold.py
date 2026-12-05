@@ -74,6 +74,7 @@ def test_reconfigure_keeps_live_hold_deadline_and_updates_view_fingerprint():
     holds.confirm(target())
     opened = holds.observe(edge())
     assert opened is not None
+    assert holds.live_holds[0].last_operation_id == opened.operation_id
     old_view = holds.view()
     holds.reconfigure(frozenset({KEY, added}), "new-generation")
     view = holds.view()
@@ -187,6 +188,8 @@ def test_later_distinct_edge_updates_without_extending_boundary() -> None:
     updated = holds.observe(changed)
     assert updated is not None and updated.event == "updated"
     assert fullmatch(r"[0-9a-f]{32}", updated.operation_id)
+    assert holds.live_holds[0].last_operation_id == updated.operation_id
+    assert updated.operation_id != first.operation_id
     assert updated.entry == holds.view().entries[0]
     assert updated.target == first.target
     assert updated.observed_facets == changed.observed_facets
@@ -274,6 +277,11 @@ def test_hold_lifecycle_fact_has_unknown_origin_and_exact_target_maps() -> None:
     assert fact.value["expected_values"]["power"] == "true"
     assert fact.value["observed_values"]["power"] == "false"
     assert fact.value["expectation_reaction_ids"]["power"] == "reaction-1"
+    assert fact.value["operation_id"] == holds.live_holds[0].last_operation_id
+    from custom_components.heima.v3.runtime.divergence_hold import facet_fingerprint
+
+    assert fact.value["expected_fingerprint"] == facet_fingerprint({"power": "true"})
+    assert fact.value["observed_fingerprint"] == facet_fingerprint({"power": "false"})
 
 
 @pytest.mark.parametrize(

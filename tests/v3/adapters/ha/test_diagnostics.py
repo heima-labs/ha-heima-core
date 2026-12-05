@@ -25,10 +25,31 @@ from custom_components.heima.v3.adapters.ha.info_websocket import (
     build_versions,
     register_info_websocket,
 )
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import AtJob, CronEntry, IntervalRecurrence, Window
+from custom_components.heima.v3.runtime.actuator_observation_edge import (
+    NormalizedActuatorObservationEdge,
+)
+from custom_components.heima.v3.runtime.clock import ClockGap
+from custom_components.heima.v3.runtime.committed_state_observers import (
+    CommittedStateObservers,
+    CommittedStateSubscription,
+)
+from custom_components.heima.v3.runtime.divergence_hold import (
+    ConfirmedChannelTarget,
+    DivergenceHoldManager,
+    facet_fingerprint,
+)
+from custom_components.heima.v3.runtime.event_claim_admission import ProducerDiagnostic
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
 from custom_components.heima.v3.runtime.layer6_recipient_staging import NotificationRecipient
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
+from custom_components.heima.v3.runtime.queue_loss import GlobalQueueLoss
+from custom_components.heima.v3.runtime.retry_queue_policy import retry_queue_budget
+from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.storage.clock_gaps import ClockGapDurability
 from tests.v3.support.recipient_builders import recipient_candidate
 
 
@@ -122,7 +143,12 @@ def setup(monkeypatch, tmp_path: Path):
         active_composition=None, read_info_records=records, read_diagnostics_records=windowed
     )
     hass = SimpleNamespace(
-        data={"heima": runtime, "heima_build_identity": identity, "heima_health": health},
+        data={
+            "heima": runtime,
+            "heima_build_identity": identity,
+            "heima_health": health,
+            "heima_system_health_notifications": SimpleNamespace(pending_jobs=()),
+        },
         async_add_executor_job=executor,
     )
     api.hass = hass
@@ -159,6 +185,12 @@ def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup)
             "versions",
             "generation",
             "health",
+            "producer_diagnostics",
+            "divergence_holds",
+            "timing",
+            "clock",
+            "committed_state_observers",
+            "retry_queue",
             "decisions",
             "apply_outcomes",
             "holds",
@@ -177,6 +209,18 @@ def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup)
         }
     )
     assert queried["health"] == downloaded["health"]
+    for name in (
+        "producer_diagnostics",
+        "divergence_holds",
+        "clock",
+        "committed_state_observers",
+        "retry_queue",
+    ):
+        assert queried[name] == {"section_error": "LookupError"}
+    assert queried["timing"] == {
+        "active_cycle": {"section_error": "LookupError"},
+        "system_health_notifications": {"pending_jobs": []},
+    }
     assert queried["versions"] == downloaded["versions"]
     assert queried["health"]["state"] == "error"
     assert queried["health"]["runtime_error_causes"] == ["no_active_manifest"]
@@ -256,6 +300,195 @@ def test_windowed_read_failure_isolated(setup):
     assert "private database path" not in str(result)
 
 
+def test_live_owner_sections_and_hold_durability(setup):
+    api, hass, _runtime = setup
+    when = "2026-12-03T11:00:00.000000+00:00"
+    key = ("lamp", "on_off")
+    holds = DivergenceHoldManager(frozenset({key}), "actuator-generation")
+    holds.confirm(
+        ConfirmedChannelTarget(
+            *key,
+            "reaction-1",
+            "generation-1",
+            "activation-1",
+            "target-1",
+            (("power", "false"),),
+            "epoch-1",
+            1,
+            Window(30),
+        )
+    )
+    transition = holds.observe(
+        NormalizedActuatorObservationEdge(
+            *key,
+            "edge-2",
+            "epoch-1",
+            2,
+            (("power", "true"),),
+            ("power",),
+            when,
+            "unknown",
+            "none",
+        )
+    )
+    assert transition is not None
+    queue = SimpleNamespace(
+        queued_facts=(
+            SimpleNamespace(
+                fact=SimpleNamespace(
+                    fact_type="manual_hold.lifecycle",
+                    value={"operation_id": transition.operation_id},
+                )
+            ),
+        ),
+        queued_bytes=123,
+        capacity_bytes=33554432,
+        stream_losses=(),
+        global_loss=None,
+        pending_global_loss=None,
+        closing_global_loss=None,
+    )
+    observers = CommittedStateObservers()
+    observers.redeclare(
+        (
+            (
+                CommittedStateSubscription(
+                    "subscriber-1",
+                    state_identity_key("room.signal", Location("room", room_id="lab")),
+                ),
+                lambda _change: None,
+            ),
+        )
+    )
+    active = SimpleNamespace(
+        producer_diagnostics=(
+            ProducerDiagnostic("producer-1", "bad_shape", "room.signal", 2, when),
+        ),
+        divergence_holds=holds.live_holds,
+        retry_queue=queue,
+        retry_queue_budget=retry_queue_budget(None),
+        pending_jobs=(AtJob("job-1", "owner-1", when, "test", "elapsed"),),
+        cron_entries=(CronEntry("cron-1", "owner-1", IntervalRecurrence(Window(60)), "tick"),),
+        clock_gaps=(
+            ClockGapDurability("gap-1", ClockGap(when, None, True), True, False, None, None),
+        ),
+        last_cycle_instant=when,
+        execution_instant=when,
+        committed_states=observers,
+        epoch_id="epoch-1",
+        baseline_epoch_id="baseline-1",
+        baseline_loss=GlobalQueueLoss(when, when, when, AppendOrder(1, 1)),
+        recovery_key_counts=(2, 1),
+    )
+    hass.data["heima_active_cycle"] = active
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    hold = result["divergence_holds"]["entries"][0]
+    assert hold == {
+        "actuator_id": "lamp",
+        "controlled_channel": "on_off",
+        "hold_id": transition.entry.hold_id,
+        "divergent_facets": ["power"],
+        "scope": "channel",
+        "release_mode": "fixed_duration",
+        "expires_at": "2026-12-03T11:00:30.000000+00:00",
+        "remaining_seconds": 30,
+        "next_step_identity": None,
+        "reaction_id": "reaction-1",
+        "reaction_generation_id": "generation-1",
+        "reaction_activation_id": "activation-1",
+        "origin": "unknown",
+        "origin_proof": "none",
+        "manual_actor": None,
+        "expected_values": {"power": "false"},
+        "observed_values": {"power": "true"},
+        "expected_fingerprint": facet_fingerprint({"power": "false"}),
+        "observed_fingerprint": facet_fingerprint({"power": "true"}),
+        "last_operation_id": transition.operation_id,
+        "durability_pending": True,
+    }
+    assert result["timing"]["active_cycle"]["pending_jobs"][0]["job_id"] == "job-1"
+    assert result["timing"]["active_cycle"]["cron_entries"][0]["job_id"] == "cron-1"
+    assert result["clock"]["gaps"][0]["opening_receipt_present"] is False
+    assert result["retry_queue"]["capacity_bytes"] == 33554432
+    assert result["retry_queue"]["budget_source"] == "floor"
+    assert result["retry_queue"]["pending_recovery_keys"] == 2
+    assert result["retry_queue"]["acknowledged_recovery_keys"] == 1
+    assert result["retry_queue"]["baseline_loss"]["first_lost_at"] == when
+    assert result["committed_state_observers"]["subscriptions"][0]["pending"] is False
+    queue.queued_facts = ()
+    assert (
+        _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"]["entries"][0][
+            "durability_pending"
+        ]
+        is False
+    )
+    active.execution_instant = "2026-12-03T11:00:31.000000+00:00"
+    assert (
+        _query(api, hass, "heima/v3/diagnostics").results[0][1]["divergence_holds"]["entries"][0][
+            "remaining_seconds"
+        ]
+        == 0
+    )
+
+
+def test_new_section_failure_is_isolated(setup):
+    api, hass, _runtime = setup
+
+    class BrokenProducer:
+        @property
+        def producer_diagnostics(self):
+            raise RuntimeError("private producer detail")
+
+        pending_jobs = ()
+        cron_entries = ()
+
+    hass.data["heima_active_cycle"] = BrokenProducer()
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert result["producer_diagnostics"] == {"section_error": "RuntimeError"}
+    assert result["timing"] == {
+        "active_cycle": {"pending_jobs": [], "cron_entries": []},
+        "system_health_notifications": {"pending_jobs": []},
+    }
+    assert result["health"]["state"] == "error"
+    assert "private producer detail" not in str(result)
+
+
+def test_new_sections_redact_person_references(setup):
+    api, hass, runtime = setup
+    preview = _preview(person=True)
+    runtime.active_composition = SimpleNamespace(
+        registry=preview.registry,
+        layer6=preview.layer6,
+        producers=SimpleNamespace(manifest=SimpleNamespace(actor_ref="system")),
+    )
+    observers = CommittedStateObservers()
+    observers.redeclare(
+        (
+            (
+                CommittedStateSubscription(
+                    "person-observer",
+                    state_identity_key("person.signal", Location("room", room_id="p")),
+                ),
+                lambda _change: None,
+            ),
+        )
+    )
+    hass.data["heima_active_cycle"] = SimpleNamespace(
+        producer_diagnostics=(
+            ProducerDiagnostic(
+                "producer-p", "bad_shape", "person.p", 1, "2026-12-03T11:00:00.000000+00:00"
+            ),
+        ),
+        committed_states=observers,
+    )
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert result["producer_diagnostics"]["entries"][0]["offending_ref"] == "person.person_1"
+    assert (
+        result["committed_state_observers"]["subscriptions"][0]["fact_key"]["where"]["room_id"]
+        == "person_1"
+    )
+
+
 def test_builder_caps_redacted_records(setup, monkeypatch):
     api, hass, runtime = setup
     from custom_components.heima.v3.adapters.ha import diagnostics
@@ -269,9 +502,9 @@ def test_builder_caps_redacted_records(setup, monkeypatch):
         }
 
     runtime.read_diagnostics_records = windowed
-    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", 1700)
+    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", 2500)
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
-    assert _encoded_size(result) <= 1700
+    assert _encoded_size(result) <= 2500
     kept = result["decisions"]["records"]
     assert 0 < len(kept) < 10
     assert [record["n"] for record in kept] == list(range(10 - len(kept), 10))
@@ -761,7 +994,18 @@ def test_pseudonym_map_failure_suppresses_all_private_sections(setup, monkeypatc
     monkeypatch.setattr(diagnostics, "_pseudonyms", broken)
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
     assert result["generation"] == {"section_error": "ValueError"}
-    for name in ("decisions", "apply_outcomes", "holds", "runtime_errors"):
+    for name in (
+        "producer_diagnostics",
+        "divergence_holds",
+        "timing",
+        "clock",
+        "committed_state_observers",
+        "retry_queue",
+        "decisions",
+        "apply_outcomes",
+        "holds",
+        "runtime_errors",
+    ):
         assert result[name] == {"section_error": "ValueError"}
     assert result["versions"]["core_version"] == "3.0.0-dev"
     assert result["health"]["state"] == "error"

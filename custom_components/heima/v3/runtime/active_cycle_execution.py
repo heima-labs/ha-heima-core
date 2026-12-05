@@ -70,6 +70,7 @@ from .producer_staging import StaticStateClaim
 from .queue_loss import GlobalQueueLoss, LossStreamBinding
 from .reaction_authority import FrozenReactionAuthorityView
 from .read_binding_inventory import StagedReadBindingInventory, StagedSensorRead
+from .retry_queue_policy import RetryQueueBudget, retry_queue_budget
 from .routine_apply import (
     LIGHT_CONFIRMATION_WINDOW,
     HeimaCallCheck,
@@ -385,9 +386,10 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     ) -> None:
         event_streams = config.event_streams
         self._configure_cycle_fields(config)
+        self._retry_queue_budget: RetryQueueBudget = retry_queue_budget(None)
         self._queue = FactRetryQueue(
             self._bindings,
-            capacity_bytes=32 * 1024 * 1024,
+            capacity_bytes=self._retry_queue_budget.capacity_bytes,
             acknowledged_global_loss=(
                 open_global_epoch[1] if open_global_epoch is not None else None
             ),

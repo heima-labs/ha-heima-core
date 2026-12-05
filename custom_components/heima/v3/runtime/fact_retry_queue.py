@@ -141,6 +141,10 @@ class FactRetryQueue:
         return self._pending.capacity_bytes
 
     @property
+    def queued_facts(self) -> tuple[PreparedPendingFact, ...]:
+        return self._pending.snapshot().items
+
+    @property
     def stream_losses(self) -> tuple[StreamQueueLoss, ...]:
         return tuple(self._streams[ref] for ref in sorted(self._streams))
 

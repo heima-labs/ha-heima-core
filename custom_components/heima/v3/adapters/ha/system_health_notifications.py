@@ -77,6 +77,10 @@ def render_system_health(
 class HASystemHealthNotifications:
     """Bind Layer-6 notification decisions to HA and the SQLite writer."""
 
+    @property
+    def pending_jobs(self) -> tuple[AtJob, ...]:
+        return () if self._scheduler is None else self._scheduler.pending_jobs
+
     def __init__(
         self,
         hass: Any,

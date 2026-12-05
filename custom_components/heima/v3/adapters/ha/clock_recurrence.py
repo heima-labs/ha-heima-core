@@ -81,6 +81,10 @@ class HAClockGapRecurrence:
         self._tick_pending = False
         self._started = False
 
+    @property
+    def entries(self) -> tuple[CronEntry, ...]:
+        return self._recurrences.entries
+
     def start(self) -> Unrepresentable | None:
         if self._started:
             raise RuntimeError("Clock recurrence is already installed")

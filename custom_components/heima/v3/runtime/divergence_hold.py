@@ -17,6 +17,12 @@ from .actuator_observation_edge import (
 )
 
 type ChannelKey = tuple[str, str]
+
+
+def facet_fingerprint(values: dict[str, str]) -> str:
+    return sha256(canonical_json_bytes(values)).hexdigest()
+
+
 type HoldEvent = Literal["activated", "updated", "converged", "expired", "invalidated"]
 type InvalidationReason = Literal[
     "observation_lost",
@@ -114,6 +120,19 @@ class _LiveHold:
     origin: ObservationOrigin
     origin_proof: ObservationOriginProof
     manual_actor: ControlActor | None
+    last_operation_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class LiveHoldSnapshot:
+    entry: HoldAdmissionEntry
+    target: ConfirmedChannelTarget
+    observed_facets: tuple[tuple[str, str], ...]
+    observed_revision: int
+    origin: ObservationOrigin
+    origin_proof: ObservationOriginProof
+    manual_actor: ControlActor | None
+    last_operation_id: str
 
 
 class DivergenceHoldManager:
@@ -193,8 +212,10 @@ class DivergenceHoldManager:
                 live.origin = edge.origin
                 live.origin_proof = edge.origin_proof
                 live.manual_actor = manual_actor
+                operation_id = token_hex(16)
+                live.last_operation_id = operation_id
                 return HoldTransition(
-                    token_hex(16),
+                    operation_id,
                     "updated",
                     live.entry,
                     target,
@@ -232,6 +253,7 @@ class DivergenceHoldManager:
             "channel",
             expires_at,
         )
+        operation_id = token_hex(16)
         self._holds[key] = _LiveHold(
             entry,
             target,
@@ -240,9 +262,10 @@ class DivergenceHoldManager:
             edge.origin,
             edge.origin_proof,
             manual_actor,
+            operation_id,
         )
         return HoldTransition(
-            token_hex(16),
+            operation_id,
             "activated",
             entry,
             target,
@@ -321,3 +344,20 @@ class DivergenceHoldManager:
             canonical_json_bytes((entries, self._generation_fingerprint))
         ).hexdigest()
         return HoldAdmissionView(entries, self._generation_fingerprint, fingerprint)
+
+    @property
+    def live_holds(self) -> tuple[LiveHoldSnapshot, ...]:
+        return tuple(
+            LiveHoldSnapshot(
+                hold.entry,
+                hold.target,
+                hold.observed_facets,
+                hold.observed_revision,
+                hold.origin,
+                hold.origin_proof,
+                hold.manual_actor,
+                hold.last_operation_id,
+            )
+            for key in sorted(self._holds)
+            for hold in (self._holds[key],)
+        )

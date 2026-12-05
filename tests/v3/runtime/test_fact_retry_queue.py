@@ -136,9 +136,11 @@ def test_state_collapse_applies_loss_and_marker_reserve_atomically():
     q = queue(RESERVE + a.byte_size + b.byte_size + marker_size())
     q.admit(a)
     q.admit(b)
+    assert q.queued_facts == (a, b)
     outcome = q.admit(newer)
     assert outcome.retained and outcome.discarded == orders(1)
     assert q.pending_orders == orders(2, 3)
+    assert q.queued_facts == (b, newer)
     assert q.stream_losses == (StreamQueueLoss("state.a", instant(1), instant(1)),)
     assert q.global_loss is None
     assert q.queued_bytes == b.byte_size + newer.byte_size + marker_size()

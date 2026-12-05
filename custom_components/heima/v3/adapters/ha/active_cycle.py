@@ -11,6 +11,7 @@ from ...contracts.fact_sources import FactSource, UserActor
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
 from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
+from ...contracts.timing import AtJob, CronEntry
 from ...runtime.active_cycle_configuration import (
     build_active_cycle_configuration,
     terminal_loss_binding,
@@ -34,9 +35,9 @@ from ...runtime.actuator_observation_edge import (
 )
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.cycle_runner import CycleLease
-from ...runtime.divergence_hold import (
-    ChannelKey,
-)
+from ...runtime.divergence_hold import ChannelKey, LiveHoldSnapshot
+from ...runtime.event_claim_admission import ProducerDiagnostic
+from ...runtime.fact_retry_queue import FactRetryQueue
 from ...runtime.fusion_cutover import apply_fusion_stability_cutover
 from ...runtime.fusion_stability import FusionDeadline
 from ...runtime.health_projection import HealthProjection
@@ -44,11 +45,13 @@ from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.layer5_invalidations import layer5_invalidations
 from ...runtime.manual_origin_classifier import Power, classify_manual_origin
 from ...runtime.producer_staging import StaticStateClaim
+from ...runtime.queue_loss import GlobalQueueLoss
 from ...runtime.read_binding_inventory import (
     StagedReadBindingInventory,
     StagedSensorRead,
 )
 from ...runtime.registry_impact import Layer2CutoverPlan, plan_layer2_cutover
+from ...runtime.retry_queue_policy import RetryQueueBudget
 from ...runtime.routine_apply import (
     RoutineApplyStep,
 )
@@ -60,6 +63,7 @@ from ...runtime.state_acceptance import (
 from ...runtime.timing import AtJobScheduler
 from ...runtime.timing_clock import TimingClock
 from ...storage.active_cycle_queue_owner import ActiveCycleQueueOwner
+from ...storage.clock_gaps import ClockGapDurability
 from ...storage.continuity_watermark_owner import ContinuityWatermarkOwner
 from .actuator_reader import (
     CoreObservedFacet,
@@ -87,6 +91,61 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     introduced by I2d can acknowledge it. A failed batch blocks later cycles,
     preserving its queued facts and preventing a false loss-free claim.
     """
+
+    @property
+    def retry_queue(self) -> FactRetryQueue:
+        return self._queue
+
+    @property
+    def retry_queue_budget(self) -> RetryQueueBudget:
+        return self._retry_queue_budget
+
+    @property
+    def divergence_holds(self) -> tuple[LiveHoldSnapshot, ...]:
+        return self._holds.live_holds
+
+    @property
+    def producer_diagnostics(self) -> tuple[ProducerDiagnostic, ...]:
+        return tuple(self._event_diagnostics.snapshot().values())
+
+    @property
+    def clock_gaps(self) -> tuple[ClockGapDurability, ...]:
+        return self._gaps.durabilities
+
+    @property
+    def pending_jobs(self) -> tuple[AtJob, ...]:
+        return self._scheduler.pending_jobs
+
+    @property
+    def cron_entries(self) -> tuple[CronEntry, ...]:
+        return self._clock_recurrence.entries
+
+    @property
+    def last_cycle_instant(self) -> EvidenceInstant | None:
+        return self._runtime.cycle_clock.previous_instant
+
+    @property
+    def execution_instant(self) -> EvidenceInstant:
+        return self._clock.read_execution().cycle_instant
+
+    @property
+    def epoch_id(self) -> str:
+        return self._epoch_id
+
+    @property
+    def baseline_epoch_id(self) -> str | None:
+        return self._baseline_epoch_id
+
+    @property
+    def baseline_loss(self) -> GlobalQueueLoss | None:
+        return self._baseline_loss
+
+    @property
+    def recovery_key_counts(self) -> tuple[int, int]:
+        return (
+            sum(key not in self._seeded_keys for key in self._baseline_keys),
+            sum(key in self._seeded_keys for key in self._baseline_keys),
+        )
 
     def __init__(
         self,

@@ -42,7 +42,11 @@ async def test_first_delivery_then_changed_fingerprint_and_availability():
     current = {}
     hub.publish(WHEN, current.get)
     assert seen == []  # delivery is asynchronous, even for the first cycle
+    assert [(slot.subscription.subscriber_id, slot.pending) for slot in hub.slots] == [
+        ("layer8.room.lab", True)
+    ]
     await asyncio.sleep(0)
+    assert hub.slots[0].pending is False
     assert [(change.fact, change.cycle_when) for change in seen] == [(None, WHEN)]
     current[KEY] = SimpleNamespace(fact=fact("present"))
     hub.publish(WHEN, current.get)

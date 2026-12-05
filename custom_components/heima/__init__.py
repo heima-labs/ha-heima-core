@@ -130,6 +130,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     )
     health = HealthProjection(notifications)
     hass.data["heima_health"] = health
+    hass.data["heima_system_health_notifications"] = notifications
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
     if runtime.stored_composition is None:
         await notifications.rebuild_ready()
@@ -171,6 +172,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                         hass, runtime, preview, control=control, notifications=notifications
                     )
                     active_cycle = owner
+                    hass.data["heima_active_cycle"] = owner
                     notifications.attach_cycle(owner.request_cycle)
                     occupancy.activate(preview, owner.committed_states, avatar.declarations())
                     owner.start()
@@ -225,6 +227,8 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     async def stop(_event: object) -> None:
         nonlocal stopping
         stopping = True
+        hass.data.pop("heima_active_cycle", None)
+        hass.data.pop("heima_system_health_notifications", None)
         notifications.close()
         if active_cycle is not None:
             await active_cycle.aclose()

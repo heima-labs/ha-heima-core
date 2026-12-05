@@ -110,6 +110,7 @@ def setup(worker, proof=no_active_producer_inventory):
     )
     clock.next_cycle()
     assert recurrence.start() is None
+    assert tuple(entry.job_id for entry in recurrence.entries) == ("continuity_clock",)
     return recurrence, clock, gaps, source, timer, faults, recurrence_errors, inventory
 
 

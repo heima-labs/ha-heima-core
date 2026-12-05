@@ -1,16 +1,24 @@
 """Administrator diagnostics export shared by the HA platform and websocket."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Literal, Protocol, TypedDict, cast
 
-from ...contracts.instants import format_instant
+from ...contracts.instants import EvidenceInstant, format_instant, parse_instant
+from ...contracts.timing import AtJob, CronEntry
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.committed_state_observers import CommittedStateObservers
+from ...runtime.divergence_hold import LiveHoldSnapshot, facet_fingerprint
+from ...runtime.event_claim_admission import ProducerDiagnostic
+from ...runtime.fact_retry_queue import FactRetryQueue
 from ...runtime.form_schema import plain
 from ...runtime.health_projection import HealthProjection
+from ...runtime.queue_loss import GlobalQueueLoss
+from ...runtime.retry_queue_policy import RetryQueueBudget
+from ...storage.clock_gaps import ClockGapDurability
 from ...storage.read_diagnostics_records import WINDOWED_SECTIONS
 from .build_info import BuildIdentity
 from .info_websocket import build_versions, process_start
@@ -21,6 +29,55 @@ class _Hass(Protocol):
     data: dict[str, object]
 
     async def async_add_executor_job(self, target: Callable[[], object]) -> object: ...
+
+
+class _ActiveCycleReadPort(Protocol):
+    @property
+    def producer_diagnostics(self) -> tuple[ProducerDiagnostic, ...]: ...
+
+    @property
+    def divergence_holds(self) -> tuple[LiveHoldSnapshot, ...]: ...
+
+    @property
+    def retry_queue(self) -> FactRetryQueue: ...
+
+    @property
+    def retry_queue_budget(self) -> RetryQueueBudget: ...
+
+    @property
+    def pending_jobs(self) -> tuple[AtJob, ...]: ...
+
+    @property
+    def cron_entries(self) -> tuple[CronEntry, ...]: ...
+
+    @property
+    def clock_gaps(self) -> tuple[ClockGapDurability, ...]: ...
+
+    @property
+    def last_cycle_instant(self) -> EvidenceInstant | None: ...
+
+    @property
+    def execution_instant(self) -> EvidenceInstant: ...
+
+    @property
+    def committed_states(self) -> CommittedStateObservers: ...
+
+    @property
+    def epoch_id(self) -> str: ...
+
+    @property
+    def baseline_epoch_id(self) -> str | None: ...
+
+    @property
+    def baseline_loss(self) -> GlobalQueueLoss | None: ...
+
+    @property
+    def recovery_key_counts(self) -> tuple[int, int]: ...
+
+
+class _SystemHealthNotificationsReadPort(Protocol):
+    @property
+    def pending_jobs(self) -> tuple[AtJob, ...]: ...
 
 
 class _User(Protocol):
@@ -204,6 +261,149 @@ def _health(hass: _Hass) -> dict[str, object]:
     }
 
 
+def _active_cycle(hass: _Hass) -> _ActiveCycleReadPort:
+    owner = hass.data.get("heima_active_cycle")
+    if owner is None:
+        raise LookupError("Active cycle is unavailable")
+    return cast(_ActiveCycleReadPort, owner)
+
+
+def _system_health_notifications(hass: _Hass) -> _SystemHealthNotificationsReadPort:
+    owner = hass.data.get("heima_system_health_notifications")
+    if owner is None:
+        raise LookupError("System health notifications are unavailable")
+    return cast(_SystemHealthNotificationsReadPort, owner)
+
+
+def _job(job: AtJob) -> dict[str, object]:
+    return {
+        "job_id": job.job_id,
+        "owner": job.owner,
+        "due": job.due,
+        "label": job.label,
+        "basis": job.basis,
+    }
+
+
+def _timing(hass: _Hass) -> dict[str, object]:
+    result: dict[str, object] = {}
+    try:
+        owner = _active_cycle(hass)
+        result["active_cycle"] = {
+            "pending_jobs": [_job(job) for job in owner.pending_jobs],
+            "cron_entries": [plain(entry) for entry in owner.cron_entries],
+        }
+    except Exception as error:
+        result["active_cycle"] = {"section_error": type(error).__name__}
+    try:
+        notifications = _system_health_notifications(hass)
+        result["system_health_notifications"] = {
+            "pending_jobs": [_job(job) for job in notifications.pending_jobs]
+        }
+    except Exception as error:
+        result["system_health_notifications"] = {"section_error": type(error).__name__}
+    return result
+
+
+def _producer_diagnostics(hass: _Hass) -> dict[str, object]:
+    return {"entries": [plain(item) for item in _active_cycle(hass).producer_diagnostics]}
+
+
+def _divergence_holds(hass: _Hass) -> dict[str, object]:
+    owner = _active_cycle(hass)
+    queued_operations = {
+        cast(Mapping[str, object], item.fact.value)["operation_id"]
+        for item in owner.retry_queue.queued_facts
+        if item.fact.fact_type == "manual_hold.lifecycle"
+    }
+    now = parse_instant(owner.execution_instant)
+    entries = []
+    for hold in owner.divergence_holds:
+        expected = dict(hold.target.expected_facets)
+        observed = dict(hold.observed_facets)
+        entries.append(
+            {
+                "actuator_id": hold.entry.actuator_id,
+                "controlled_channel": hold.entry.controlled_channel,
+                "hold_id": hold.entry.hold_id,
+                "divergent_facets": list(hold.entry.divergent_facets),
+                "scope": hold.entry.scope,
+                "release_mode": "fixed_duration",
+                "expires_at": hold.entry.expires_at,
+                "remaining_seconds": max(
+                    0.0, (parse_instant(hold.entry.expires_at) - now).total_seconds()
+                ),
+                "next_step_identity": None,
+                "reaction_id": hold.target.reaction_id,
+                "reaction_generation_id": hold.target.reaction_generation_id,
+                "reaction_activation_id": hold.target.reaction_activation_id,
+                "origin": hold.origin,
+                "origin_proof": hold.origin_proof,
+                "manual_actor": hold.manual_actor,
+                "expected_values": expected,
+                "observed_values": observed,
+                "expected_fingerprint": facet_fingerprint(expected),
+                "observed_fingerprint": facet_fingerprint(observed),
+                "last_operation_id": hold.last_operation_id,
+                "durability_pending": hold.last_operation_id in queued_operations,
+            }
+        )
+    return {"entries": entries}
+
+
+def _clock(hass: _Hass) -> dict[str, object]:
+    owner = _active_cycle(hass)
+    return {
+        "last_cycle_instant": owner.last_cycle_instant,
+        "gaps": [
+            {
+                "gap_id": item.gap_id,
+                "start": item.gap.start,
+                "end": item.gap.end,
+                "await_floor_recovery": item.gap.await_floor_recovery,
+                "opening_receipt_present": item.opening_receipt is not None,
+                "closing_receipt_present": item.closing_receipt is not None,
+            }
+            for item in owner.clock_gaps
+        ],
+    }
+
+
+def _committed_state_observers(hass: _Hass) -> dict[str, object]:
+    return {
+        "subscriptions": [
+            {
+                "subscriber_id": slot.subscription.subscriber_id,
+                "fact_key": plain(slot.subscription.fact_key),
+                "pending": slot.pending,
+            }
+            for slot in _active_cycle(hass).committed_states.slots
+        ]
+    }
+
+
+def _retry_queue(hass: _Hass) -> dict[str, object]:
+    owner = _active_cycle(hass)
+    queue = owner.retry_queue
+    pending_count, acknowledged_count = owner.recovery_key_counts
+    return {
+        "queued_bytes": queue.queued_bytes,
+        "capacity_bytes": queue.capacity_bytes,
+        "budget_source": owner.retry_queue_budget.source,
+        "stream_losses": [plain(item) for item in queue.stream_losses],
+        "global_loss": {
+            "open": plain(queue.global_loss),
+            "pending": queue.pending_global_loss is not None,
+            "closing": queue.closing_global_loss is not None,
+        },
+        "epoch_id": owner.epoch_id,
+        "baseline_epoch_id": owner.baseline_epoch_id,
+        "baseline_loss": plain(owner.baseline_loss),
+        "pending_recovery_keys": pending_count,
+        "acknowledged_recovery_keys": acknowledged_count,
+    }
+
+
 async def build_diagnostics(
     hass: _Hass,
     runtime: HAStartupRuntime,
@@ -230,6 +430,12 @@ async def build_diagnostics(
     for name, sync_builder in (
         ("generation", lambda: _generation(active)),
         ("health", lambda: _health(hass)),
+        ("producer_diagnostics", lambda: _producer_diagnostics(hass)),
+        ("divergence_holds", lambda: _divergence_holds(hass)),
+        ("timing", lambda: _timing(hass)),
+        ("clock", lambda: _clock(hass)),
+        ("committed_state_observers", lambda: _committed_state_observers(hass)),
+        ("retry_queue", lambda: _retry_queue(hass)),
     ):
         try:
             result[name] = sync_builder()
@@ -245,7 +451,16 @@ async def build_diagnostics(
     try:
         mapping, person_ids = _pseudonyms(active)
     except Exception as error:
-        for name in ("generation", *WINDOWED_SECTIONS):
+        for name in (
+            "generation",
+            "producer_diagnostics",
+            "divergence_holds",
+            "timing",
+            "clock",
+            "committed_state_observers",
+            "retry_queue",
+            *WINDOWED_SECTIONS,
+        ):
             result[name] = {"section_error": type(error).__name__}
         return result
     redacted = cast(dict[str, object], _redact(result, mapping, person_ids))

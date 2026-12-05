@@ -1,12 +1,9 @@
 """Publish complete fixed-duration hold transitions into the ordered event batch."""
 
-from hashlib import sha256
-
-from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSource
 from ..contracts.house_facts import build_house_fact
 from .actuator_staging import StagedActuatorInventory
-from .divergence_hold import HoldTransition
+from .divergence_hold import HoldTransition, facet_fingerprint
 from .event_cycle_ingress import EventCycleIngress
 
 
@@ -57,8 +54,8 @@ def emit_hold_transition(
         "expectation_activation_ids": {name: target.reaction_activation_id for name in facets},
         "expectation_target_fingerprints": {name: target.target_fingerprint for name in facets},
         "expectation_step_ids": {},
-        "expected_fingerprint": sha256(canonical_json_bytes(expected)).hexdigest(),
-        "observed_fingerprint": sha256(canonical_json_bytes(observed)).hexdigest(),
+        "expected_fingerprint": facet_fingerprint(expected),
+        "observed_fingerprint": facet_fingerprint(observed),
     }
     source = FactSource(
         "system" if transition.event == "expired" else "analyzer",

@@ -19,6 +19,7 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
 from custom_components.heima.v3.adapters.ha.control_context_ingress import (
     HAControlContextIngress,
 )
+from custom_components.heima.v3.adapters.ha.diagnostics import _divergence_holds
 from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
@@ -29,7 +30,10 @@ from custom_components.heima.v3.runtime.change_set_preview import (
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
 )
-from custom_components.heima.v3.runtime.divergence_hold import ConfirmedChannelTarget
+from custom_components.heima.v3.runtime.divergence_hold import (
+    ConfirmedChannelTarget,
+    facet_fingerprint,
+)
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityRequest,
     ReactionAuthorityState,
@@ -43,6 +47,7 @@ from custom_components.heima.v3.runtime.routine_decision import (
     StateTransitionInput,
     load_routine_plans,
 )
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueAttemptBatchWrite
 from tests.v3.support.first_start_builders import (
     make_change_set,
     routine_change_set,
@@ -997,6 +1002,82 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
                 if json.loads(data)["fact"]["fact_type"] == "actuator.apply_outcome"
             ]
         assert len(outcomes) == 1
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_hold_diagnostics_follow_queued_lifecycle_acknowledgement(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "heima.sqlite3")
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="hold-diagnostics-install",
+        change_set_fingerprint="hold-diagnostics-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True, data={})
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    hass.data["heima_active_cycle"] = owner
+    try:
+        await owner.run_once()
+        channel = owner._normalizer._channels[("lamp", "on_off")]
+        owner.confirm_reaction_target(
+            ConfirmedChannelTarget(
+                "lamp",
+                "on_off",
+                "reaction-1",
+                "reaction-generation-1",
+                "activation-1",
+                "target-1",
+                (("power", "false"),),
+                channel.epoch_id,
+                channel.revision,
+                Window(60),
+            )
+        )
+        original = QueueAttemptBatchWrite.__call__
+        failed = False
+
+        def fail_hold_once(self, connection):
+            nonlocal failed
+            if (
+                not failed
+                and self.attempt.lease is not None
+                and any(
+                    item.fact.fact_type == "manual_hold.lifecycle"
+                    for item in self.attempt.lease.items
+                )
+            ):
+                failed = True
+                raise RuntimeError("before COMMIT")
+            return original(self, connection)
+
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_hold_once)
+        states.get("light.lamp").state = "on"
+        await owner.run_once()
+        assert failed
+        queued = [
+            item.fact
+            for item in owner.retry_queue.queued_facts
+            if item.fact.fact_type == "manual_hold.lifecycle"
+        ]
+        assert len(queued) == 1
+        hold = _divergence_holds(hass)["entries"][0]
+        assert hold["durability_pending"] is True
+        assert hold["last_operation_id"] == queued[0].value["operation_id"]
+        assert hold["expected_fingerprint"] == queued[0].value["expected_fingerprint"]
+        assert hold["observed_fingerprint"] == queued[0].value["observed_fingerprint"]
+        assert hold["expected_fingerprint"] == facet_fingerprint(hold["expected_values"])
+        await owner.run_once()
+        assert _divergence_holds(hass)["entries"][0]["durability_pending"] is False
     finally:
         await owner.aclose()
         await runtime.aclose()

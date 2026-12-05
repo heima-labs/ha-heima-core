@@ -31,6 +31,12 @@ class CommittedStateChange:
     cycle_when: EvidenceInstant
 
 
+@dataclass(frozen=True, slots=True)
+class CommittedStateObserverSlot:
+    subscription: CommittedStateSubscription
+    pending: bool
+
+
 type CommittedStateDeclaration = tuple[
     CommittedStateSubscription, Callable[[CommittedStateChange], None]
 ]
@@ -50,6 +56,13 @@ class CommittedStateObservers:
 
     def __init__(self) -> None:
         self._slots: dict[str, _Slot] = {}
+
+    @property
+    def slots(self) -> tuple[CommittedStateObserverSlot, ...]:
+        return tuple(
+            CommittedStateObserverSlot(slot.subscription, slot.pending is not None)
+            for slot in self._slots.values()
+        )
 
     def redeclare(
         self,

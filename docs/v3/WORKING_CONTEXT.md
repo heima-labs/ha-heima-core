@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-03
+## Verified state — 2026-12-05
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -71,30 +71,36 @@ HEAD changes.
 - ONB-3: goals are the second setup step, with per-visit Skip; Room goals open
   Reaction drafts and their device needs. Device suggestions group by Room,
   retain registered-device cross-listing and batch rules, and dismiss by key.
+- DIAG-3b1a: live Layer 0 owner read ports and six diagnostics sections are
+  implemented; no new recorded telemetry beyond hold operation id and queue budget.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-3a-fix, complete (2026-12-04)
+## Current slice — DIAG-3b1a, complete (2026-12-05)
 
-Base `9281fd3a`; planning `9b0f2277`. The diagnostics reader now uses the
-fact-type range of the history index and excludes the empty decision suffix.
-The list cap redistributes bytes left by whole-record shares in section-order
-rounds. Removed only the unreachable diagnostics result guard. Changed the
-storage reader, diagnostics builder, startup runtime and their focused tests.
-Regression tests failed before the behavior changes; focused tests: 33 passed.
-Full gate: 6,148 passed, one skipped; Ruff format/check, mypy, economy, diff
-and CA4 coverage passed. Mutmut on `_bound_lists`: 133 killed, 24 survived,
-7 timed out; an exact-boundary test killed the changed-line `<=` survivor.
-Other changed-line survivors are equivalents. SQL selection and runtime wiring
-are exempt. No open spec question. Next: DIAG-3b in a new session; no
-deployment. Unrelated audit/avatar files untouched. Spec digest: L8 §14.1 /
-CA4-233: only windowed lists truncate; complete sections precede equal shares
-of 5 MB, with unused bytes redistributed to truncated lists round-robin.
-Retain newest records and report exact counts. Diagnostics are slow-path,
-never in a cycle. Four lists read committed facts in an inclusive window.
-CA4-232 exact Person entity mapping remains in force.
+Base `0122b2f2`; planning `9b0f2277`. Published active-cycle and system-health
+notification owners in `hass.data`, with removal before shutdown. Added typed
+diagnostics read ports, read-only owner accessors and six Layer 0 sections:
+producer diagnostics, divergence holds, timing, clock, committed-state observers
+and retry queue. Hold diagnostics use the live transition operation id and the
+shared event fingerprint helper; queue budget comes from `retry_queue_budget(None)`.
+Changed the HA entry point, runtime/HA owners and diagnostics builder with focused
+tests. Full gate: 6,153 passed, one skipped; Ruff format/check, mypy, economy,
+diff and CA4-232/233 coverage passed. Mutmut: 53 killed, 24 survived on the
+initial run; the remaining-time floor survivor was killed manually after adding
+its boundary test. Other survivors affect serialization field names or a cast;
+see `testing/DIAG3B1A_MUTATION_EVIDENCE.md`. No open spec question. Next:
+DIAG-3b1b in a new session. No deployment; unrelated audit/avatar files untouched.
+Spec digest: L0 §10 lists the six live sections; DIAG-3b1b adds recorded clock,
+observer and queue telemetry. L0 §6.4: each live hold transition has its own
+operation id; durability means its lifecycle fact is still queued. L0 §4.6:
+budget is max(32 MiB, 5% of enforceable memory), floor with no limit; baseline
+keys not seeded are pending, seeded keys acknowledged. L0 §4.8: one exact-key
+observer subscription has at most one pending delivery. L8 §14.1/CA4-233:
+independent section errors, non-windowed sections complete, pseudonym failure
+suppresses every private section; diagnostics run outside cycles.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

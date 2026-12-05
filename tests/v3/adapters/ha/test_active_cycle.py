@@ -282,6 +282,17 @@ def test_every_active_loss_stream_ref_uses_its_exact_stream_identity():
     assert build_active_cycle_configuration(preview).bindings == bindings
 
 
+def test_recovery_key_counts_follow_seeded_baseline_keys():
+    owner = object.__new__(HAActiveCycle)
+    first = state_identity_key("room.signal", Location("room", room_id="lab"))
+    second = state_identity_key("room.signal", Location("room", room_id="hall"))
+    owner._baseline_keys = (first, second)
+    owner._seeded_keys = {first}
+    assert owner.recovery_key_counts == (1, 1)
+    owner._seeded_keys.add(second)
+    assert owner.recovery_key_counts == (0, 2)
+
+
 @pytest.mark.parametrize(
     "fact_type",
     [
@@ -2790,6 +2801,8 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    assert owner.retry_queue_budget.capacity_bytes == owner.retry_queue.capacity_bytes == 33554432
+    assert owner.retry_queue_budget.source == "floor"
     original = QueueAttemptBatchWrite.__call__
     calls = 0
 
