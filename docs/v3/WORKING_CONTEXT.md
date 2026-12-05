@@ -93,8 +93,8 @@ and diagnostics, and three test files. The regression failed before the fix at
 one skipped; Ruff format/check, mypy, economy and diff passed. No CA4 ids apply.
 Mutmut: 181 killed in the two scoped functions; 76 survivors change existing
 fact-field projection lines, and one unchecked equality mutant is equivalent.
-See `testing/FIX_HOLD_AUDIT_MUTATION_EVIDENCE.md`. No open spec question. Next: FIX-HISTORY-MAINT in a
-new session. No deployment; unrelated audit/avatar files untouched.
+See `testing/FIX_HOLD_AUDIT_MUTATION_EVIDENCE.md`. No open spec question. Next: DIAG-3b1b in a
+new session (FIX-HISTORY-MAINT waits for planning CA4-234). No deployment; unrelated audit/avatar files untouched.
 Spec digest: L0 §6.4 invalid hold audit construction reports a producer-contract
 failure, publishes no fact, keeps the hold effective, and blocks continuity from
 the attempted instant. L0 §4.4 watermark cannot cross that instant; lifecycle

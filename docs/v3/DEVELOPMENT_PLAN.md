@@ -798,6 +798,9 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      whether the last transition's audit was constructed.
    - Order (developer decision 2026-12-05, after the DIAG-3b1a review): FIX-HOLD-AUDIT,
      FIX-HISTORY-MAINT, DIAG-3b1b, DIAG-3b2, DIAG-4. Live defects come before telemetry.
+     Revised 2026-12-05 after FIX-HOLD-AUDIT (`dfddb59e`): the FIX-HISTORY-MAINT preflight
+     found no maintenance interval and no bound on writer occupancy (planning CA4-234,
+     `819a9131`). DIAG-3b1b runs next; FIX-HISTORY-MAINT follows the CA4-234 decision.
    - **FIX-HISTORY-MAINT — live history maintenance.** At `8df12805`
      `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention and count
      ceilings never run and the fact table grows without bound. The trigger comes from the spec
