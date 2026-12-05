@@ -48,21 +48,23 @@ class ActiveCyclePersistenceOwner:
     _closing_intake: CompleteIntakeEvidence | None
     _last_complete_intake: CompleteIntakeEvidence | None
     _interruption_closed: bool
-    _pending_write: (
-        tuple[ActiveCycleQueueOwner, CompletedCycleBoundary, CompleteIntakeEvidence | None, bool]
-        | None
-    )
+    _pending_writes: list[
+        tuple[ActiveCycleQueueOwner, CompletedCycleBoundary, CompleteIntakeEvidence | None]
+    ]
 
     def _schedule_retry(self) -> None: ...
 
     def _next_baseline_target(self) -> FactIdentityKey | None:
         if self._baseline_loss is None or self._queue.pending_global_loss is not None:
             return None
+        pending_keys = {
+            key for batch, _, _ in self._pending_writes for key in batch.pending_seed_keys
+        }
         count = len(self._baseline_keys)
         for offset in range(count):
             index = (self._seed_cursor + offset) % count
             key = self._baseline_keys[index]
-            if key not in self._seeded_keys:
+            if key not in self._seeded_keys and key not in pending_keys:
                 self._seed_cursor = (index + 1) % count
                 return key
         return None
@@ -93,7 +95,8 @@ class ActiveCyclePersistenceOwner:
             if completion.error is not None:
                 self._global_closure_failed = True
                 _LOGGER.error(
-                    "Heima V3 global overflow closure remains pending: %s", completion.error
+                    "Heima V3 global overflow closure remains pending: %s",
+                    completion.error,
                 )
                 self._schedule_retry()
                 return False
@@ -104,10 +107,6 @@ class ActiveCyclePersistenceOwner:
             return True
 
     async def _flush_pending_write(self) -> bool:
-        pending = self._pending_write
-        if pending is None:
-            return True
-        batch, completed, intake, sealed = pending
         host = self._writer_host
         try:
             while True:
@@ -128,26 +127,34 @@ class ActiveCyclePersistenceOwner:
                         self._schedule_retry()
                         return False
                     self._gap_retry_failed = False
-            if not sealed:
-                batch.seal(completed, completed_at=self._clock.read_execution().cycle_instant)
-                self._pending_write = (batch, completed, intake, True)
+            if not await self._try_global_close():
+                return False
+            if not self._pending_writes:
+                return True
+            pending = tuple(self._pending_writes)
+            batches = tuple(batch for batch, _, _ in pending)
             async with host.exclusive():
-                attempt = batch.dispatch(retry_failed=self._batch_retry_failed)
+                attempt, queue_attempt = ActiveCycleQueueOwner.dispatch_backlog(
+                    batches, retry_failed=self._batch_retry_failed
+                )
                 try:
                     completion = await host.wait(attempt)
                 except BaseException:
                     completion = await host.wait(attempt)
-                    batch.settle(attempt, completion)
+                    ActiveCycleQueueOwner.settle_backlog(
+                        batches, attempt, queue_attempt, completion
+                    )
                     raise
-                batch.settle(attempt, completion)
+                ActiveCycleQueueOwner.settle_backlog(batches, attempt, queue_attempt, completion)
                 if completion.error is not None:
                     self._batch_retry_failed = True
                     _LOGGER.error("Heima V3 active batch remains pending")
                     self._schedule_retry()
                     return False
                 self._batch_retry_failed = False
-            self._pending_write = None
-            await self._after_committed_batch(batch, intake)
+            del self._pending_writes[: len(pending)]
+            for batch, _, intake in pending:
+                await self._after_committed_batch(batch, intake)
             return True
         except BaseException:
             self._blocked = True
@@ -181,6 +188,7 @@ class ActiveCyclePersistenceOwner:
             snapshot = batch.append_snapshot
             if (
                 loss is not None
+                and self._global_closure is None
                 and self._queue.pending_global_loss is None
                 and snapshot is not None
                 and intake.barrier.cycle_id > loss.invalidation_order.cycle_id

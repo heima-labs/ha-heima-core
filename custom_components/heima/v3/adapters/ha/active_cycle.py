@@ -280,7 +280,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             and self._hass.is_running
             and not self._blocked
             and not self._closed
-            and self._pending_write is None,
+            and not self._pending_writes,
             self._hold_audit_blocked_at,
         )
 

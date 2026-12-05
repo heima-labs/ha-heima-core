@@ -206,6 +206,31 @@ async def test_generated_forgotten_loss_proof_preserves_interleaved_retained_ite
             await writer.aclose()
 
 
+@seed(3145)
+@settings(max_examples=40)
+@given(
+    retained=st.lists(st.booleans(), min_size=1, max_size=30),
+    first=st.integers(min_value=0, max_value=30),
+    second=st.integers(min_value=0, max_value=30),
+)
+def test_pending_owner_suffix_excludes_forgotten_items(retained, first, second):
+    inventory = AccountingInventory()
+    items = []
+    for keep in retained:
+        item = inventory.register("fact")
+        if keep:
+            items.append(item)
+        else:
+            inventory.forget_discarded(item)
+    earlier, later = sorted((first, second))
+    earlier_pending = inventory.pending_items_since(earlier)
+    later_pending = inventory.pending_items_since(later)
+    assert later_pending <= earlier_pending
+    assert earlier_pending - later_pending == {
+        item for item in items if earlier < item.sequence <= later
+    }
+
+
 async def test_forgotten_boundary_requires_exact_sql_membership_and_matched_commit(tmp_path):
     path = tmp_path / "forgotten-membership.db"
     writer = host(path)

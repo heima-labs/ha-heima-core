@@ -82,25 +82,29 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-APPLY-COMMIT, complete (2026-12-05)
+## Current slice — FIX-CYCLE-CONTINUE, complete (2026-12-05)
 
-Base `2764153c`; planning `e82fd69a` (changed since prior context; CA4-234).
-Changed `active_cycle_execution.py` to dispatch immediately after cycle completion,
-then attempt the durable batch, independent of its result. Added failed-before-COMMIT
-dispatch and order regression; moved the stale-authority test's revocation to the
-dispatch fence. The regression failed on the base as expected. Focused tests:
-2 passed, then 4 passed after fence-test update. Full gate: 6,167 passed, one
-skipped; Ruff format/check, mypy, economy and diff passed. No CA4 ids apply.
-Mutmut on seven changed-line mutants: seven killed, zero survivors. No open
-spec question. Next: FIX-CYCLE-CONTINUE, then
-FIX-HISTORY-MAINT (CA4-234), DIAG-3b2, DIAG-4. No deployment; unrelated
-audit/avatar files untouched.
-Spec digest: L0 §4.2 end-of-cycle batch keeps the hot path free of I/O;
-reaction.follow_up preparation is the sole synchronous write. L0 §4.6 queue
-never blocks admission, a cycle or an HA command. L0 §4.8 retry-queue value
-is already current state. L5 §6.0.1 target-lifecycle facts are historical
-evidence only; live authority is process-local. L5 §6.0 dispatch fence runs
-in memory immediately before each HA call.
+Regression base `660245c0`; implementation base `5a826d5a`; planning `e82fd69a`
+unchanged. Sealed cycles accumulate while gap, closure or fact writes fail.
+Each end-of-cycle flush writes the whole backlog in one transaction with one
+cycle batch per retained marker. Cross-cycle discards route to their original
+owner; accounting and loss coverage span the backlog. A failing write no longer
+stops intake, evaluation or commands. The regression failed on `660245c0`
+because the second cycle did not run. Focused active-cycle and apply tests:
+94 passed; pending-baseline fixture: one passed. The first full gate found only
+that fixture's missing backlog initialization (6,167 passed, one skipped);
+the corrected full gate passed. No CA4 ids apply. No open spec question.
+Final full gate: 6,169 passed, one skipped; Ruff format/check, mypy (347
+sources), economy and diff passed. Next: FIX-HISTORY-MAINT in a new session.
+Mutmut: 279 selected, 221 killed, 40 message-only survivors, 18 investigated
+other survivors (evidence in `testing/FIX_CYCLE_CONTINUE_MUTATION_EVIDENCE.md`).
+No deployment; unrelated audit/avatar files untouched.
+Spec digest: L0 §4.2: failed batch leaves the process running and retries all
+uncommitted transitions at a later end-of-cycle batch; no marker on failure.
+L0 §4.6: queue never blocks admission, cycle or HA command; closure follows
+acknowledgement/loss of every item at or before its cut; each cycle marker is
+atomic with its facts. L0 §4.4: pending inventory leaves the watermark unchanged.
+L0 §4.8: retry-queue values are current state.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

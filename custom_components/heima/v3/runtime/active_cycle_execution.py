@@ -460,15 +460,13 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._closing_intake: CompleteIntakeEvidence | None = None
         self._interruption_closed = False
         self._last_complete_intake: CompleteIntakeEvidence | None = None
-        self._pending_write: (
+        self._pending_writes: list[
             tuple[
                 ActiveCycleQueueOwner,
                 CompletedCycleBoundary,
                 CompleteIntakeEvidence | None,
-                bool,
             ]
-            | None
-        ) = None
+        ] = []
         self._gap_retry_failed = False
         self._batch_retry_failed = False
 
@@ -571,10 +569,6 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     async def _run_once_locked(self, *, deadline: tuple[str, FusionDeadline] | None = None) -> None:
         if self._closed or self._blocked:
             raise RuntimeError("Active Sensor cycle is closed or blocked")
-        if self._pending_write is not None and not await self._flush_pending_write():
-            return
-        if not await self._try_global_close():
-            return
         lease, batch, authority_view, baseline_target = await self._begin_cycle(deadline)
         try:
             emit_target, emit_hold, apply_ingress = self._bind_cycle_events(lease, batch)
@@ -690,6 +684,10 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             baseline_loss=self._baseline_loss,
             pending_baseline_keys=frozenset(
                 key for key in self._baseline_keys if key not in self._seeded_keys
+            ),
+            prior_owner=lambda cycle_id: next(
+                (owner for owner, _, _ in self._pending_writes if owner.cycle_id == cycle_id),
+                None,
             ),
         )
         self._cycle_batch = batch
@@ -1497,7 +1495,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         completed: CompletedCycleBoundary,
         intake: CompleteIntakeEvidence | None,
     ) -> bool:
-        self._pending_write = (ctx.batch, completed, intake, False)
+        ctx.batch.seal(completed, completed_at=self._clock.read_execution().cycle_instant)
+        self._pending_writes.append((ctx.batch, completed, intake))
         return await self._flush_pending_write()
 
     async def _apply_phase(self, ctx: _CycleContext) -> None:

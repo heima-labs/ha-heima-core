@@ -49,7 +49,7 @@ class _FactObligation:
 class OverflowCycleOwner:
     """Account a loss-bearing cycle before queue ack, without coverage authority.
 
-    This owner starts with an empty fact queue and accepts one completed cycle.
+    This owner accepts one completed cycle.
     Source and buffer admission belong to the caller. It refuses independent
     obligations and later-cycle admission; those need a wider coordinator. A
     failed worker can retry the same retained snapshot, but an intervening
@@ -71,8 +71,6 @@ class OverflowCycleOwner:
         validate_loss_stream_bindings(bindings)
         if not run_id:
             raise ValueError("Overflow owner requires a nonempty run id")
-        if queue.pending_orders or queue.stream_losses:
-            raise RuntimeError("Overflow owner requires an empty fact queue")
         self._queue = queue
         self._inventory = inventory
         self._host = host
@@ -143,7 +141,9 @@ class OverflowCycleOwner:
             self._blocked = True
             raise
 
-    def _apply_discarded(self, discarded: tuple[AppendOrder, ...]) -> None:
+    def _apply_discarded(
+        self, discarded: tuple[AppendOrder, ...], *, register_global_loss: bool = True
+    ) -> None:
         for order in discarded:
             record = self._facts.pop(order, None)
             if record is None:
@@ -163,7 +163,11 @@ class OverflowCycleOwner:
             if loss_key not in self._loss_items:
                 self._loss_items[loss_key] = self._inventory.register("loss")
         global_key = ("global", "")
-        if self._queue.pending_global_loss is not None and global_key not in self._loss_items:
+        if (
+            register_global_loss
+            and self._queue.pending_global_loss is not None
+            and global_key not in self._loss_items
+        ):
             self._loss_items[global_key] = self._inventory.register("loss")
         for key, seed in tuple(self._seeds.items()):
             if seed.item.candidate.order in discarded or (

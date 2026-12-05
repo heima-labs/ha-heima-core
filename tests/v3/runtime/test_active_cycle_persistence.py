@@ -1,5 +1,7 @@
 """Progressive baseline admission without Home Assistant or SQLite."""
 
+from types import SimpleNamespace
+
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.location import Location
@@ -27,12 +29,19 @@ def test_progressive_baseline_skips_seeded_claims_and_stops_after_exact_membersh
     )
     owner._seeded_keys = {owner._baseline_keys[0]}
     owner._seed_cursor = 0
+    owner._pending_writes = []
 
     assert owner._next_baseline_target() == owner._baseline_keys[1]
     owner._seeded_keys.add(owner._baseline_keys[1])
     assert owner._next_baseline_target() == owner._baseline_keys[2]
     owner._seeded_keys.add(owner._baseline_keys[2])
     assert owner._next_baseline_target() is None
+
+    owner._seeded_keys = {owner._baseline_keys[0]}
+    owner._pending_writes = [
+        (SimpleNamespace(pending_seed_keys=frozenset((owner._baseline_keys[1],))), None, None)
+    ]
+    assert owner._next_baseline_target() == owner._baseline_keys[2]
 
     owner._baseline_loss = None
     owner._seeded_keys.clear()

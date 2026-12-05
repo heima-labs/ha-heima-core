@@ -753,7 +753,7 @@ async def test_consented_entry_dispatches_before_failed_batch(tmp_path, monkeypa
             states.get(entity_id).last_reported = datetime.now(UTC)
         await owner.run_once()
         assert order == ["light", "batch"]
-        assert owner._pending_write is not None
+        assert owner._pending_writes
         assert owner.retry_queue.queued_facts
         monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", original)
     finally:

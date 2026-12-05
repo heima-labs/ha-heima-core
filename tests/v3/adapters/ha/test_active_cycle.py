@@ -18,7 +18,9 @@ from custom_components.heima.v3.adapters.ha import active_cycle
 from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
-from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+from custom_components.heima.v3.adapters.ha.reaction_resources import (
+    reaction_descriptor_labels,
+)
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
@@ -26,8 +28,14 @@ from custom_components.heima.v3.contracts.deadlines import Unrepresentable
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
-from custom_components.heima.v3.contracts.instants import EvidenceInstant, format_instant
-from custom_components.heima.v3.contracts.location import Location, location_from_key_json
+from custom_components.heima.v3.contracts.instants import (
+    EvidenceInstant,
+    format_instant,
+)
+from custom_components.heima.v3.contracts.location import (
+    Location,
+    location_from_key_json,
+)
 from custom_components.heima.v3.contracts.recovery_view import (
     RecoveryFacetBaseline,
     RecoveryTargetSnapshot,
@@ -68,12 +76,16 @@ from custom_components.heima.v3.runtime.state_acceptance import (
     AppendOrder,
     StateAcceptanceCoordinator,
 )
-from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from custom_components.heima.v3.runtime.successor_change_set import (
+    decode_successor_change_set,
+)
 from custom_components.heima.v3.runtime.timing_clock import ClockSample
 from custom_components.heima.v3.storage.active_cycle_queue_owner import (
     ActiveCycleQueueOwner,
 )
-from custom_components.heima.v3.storage.read_latest_state_headers import read_latest_state_headers
+from custom_components.heima.v3.storage.read_latest_state_headers import (
+    read_latest_state_headers,
+)
 from custom_components.heima.v3.storage.sqlite_clock_gaps import ClockGapBoundaryWrite
 from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
     GlobalEpochClosureWrite,
@@ -105,7 +117,7 @@ async def test_pending_write_and_memory_delivery_do_not_lose_fusion_deadline():
     owner._control = SimpleNamespace(resolve_actors=AsyncMock())
     owner._preview = SimpleNamespace(registry=SimpleNamespace(persons=()))
     owner._health_notifications = SimpleNamespace(memory_delivery_active=True)
-    owner._pending_write = object()
+    owner._pending_writes = [object()]
     owner._batch_retry_failed = False
     observed = []
 
@@ -210,7 +222,11 @@ async def test_successor_commit_discards_incompatible_durable_recovery_target(tm
             ).close()
             connection.execute(
                 "INSERT INTO recovery_checkpoint_targets_v1 VALUES (?, ?, ?)",
-                ("lamp", "main", prepare_recovery_target_checkpoint(target).envelope_bytes),
+                (
+                    "lamp",
+                    "main",
+                    prepare_recovery_target_checkpoint(target).envelope_bytes,
+                ),
             ).close()
             return TransactionResult(None, True)
 
@@ -321,7 +337,9 @@ def test_terminal_binding_accepts_an_unregistered_fact_type():
 
 
 @pytest.mark.asyncio
-async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_restart(tmp_path):
+async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_restart(
+    tmp_path,
+):
     path = tmp_path / "presence-producer-swap.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -463,7 +481,9 @@ async def _commit_terminal_successor(runtime, edits, operation_id):
 @pytest.mark.spec("CA4-186/S1")
 @pytest.mark.spec("CA4-186/S3")
 @pytest.mark.spec("CA4-186/S5")
-async def test_removed_sensor_and_actuator_channels_write_one_predecessor_terminal(tmp_path):
+async def test_removed_sensor_and_actuator_channels_write_one_predecessor_terminal(
+    tmp_path,
+):
     path = tmp_path / "terminals.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -662,7 +682,8 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
     assert terminal.fact.how.source.correlation_id == "resolver-terminal"
     coordinator.end_cycle(cycle)
     repeat = coordinator.begin_cycle(
-        format_instant(datetime.now(UTC) + timedelta(seconds=1)), "resolver-terminal-again"
+        format_instant(datetime.now(UTC) + timedelta(seconds=1)),
+        "resolver-terminal-again",
     )
     again = coordinator.accept_terminal(repeat, key, terminal.fact.how.source)
     assert again.order.cycle_id == terminal.order.cycle_id + 1
@@ -676,7 +697,9 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
 
 
 @pytest.mark.asyncio
-async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerprint(tmp_path):
+async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerprint(
+    tmp_path,
+):
     path = tmp_path / "fusion-terminal.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -855,7 +878,9 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-187/S3")
-async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decoder(tmp_path):
+async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decoder(
+    tmp_path,
+):
     path = tmp_path / "invalidated-resolver.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -1179,7 +1204,8 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
     decoded = replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,)))
     preview = stage_change_set_preview(
         stage_change_set(
-            decoded, RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
+            decoded,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
         ),
         labels=reaction_descriptor_labels(),
     )
@@ -1393,7 +1419,8 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
         assert not owner._blocked
         monkeypatch.setattr(owner, "run_once", original_run_once)
         owner._request_deadline(
-            "old", FusionDeadline("dwell", 1.0, 1, first.producers.manifest.composed_generation_id)
+            "old",
+            FusionDeadline("dwell", 1.0, 1, first.producers.manifest.composed_generation_id),
         )
         await owner._task
         assert not owner._blocked
@@ -1686,7 +1713,10 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
             scope: [fact["value"] for fact in semantic if fact["where"]["scope"] == scope]
             for scope in ("room", "casa")
         }
-        assert by_scope == {"room": ["present", "absent"], "casa": ["present", "present"]}
+        assert by_scope == {
+            "room": ["present", "absent"],
+            "casa": ["present", "present"],
+        }
         casa_motion.state = "off"
         casa_motion.last_reported = datetime.now(UTC)
         await owner.run_once()
@@ -1878,7 +1908,9 @@ def _room_facts(path, fact_type):
 @pytest.mark.spec("CA4-204/S3")
 @pytest.mark.spec("CA4-204/S5")
 @pytest.mark.asyncio
-async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cycles(tmp_path):
+async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cycles(
+    tmp_path,
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -1939,7 +1971,12 @@ async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cyc
         observe(mmwave, "on")
         await owner.run_once()
         semantic = _room_facts(path, "occupancy")
-        assert [fact["value"] for fact in semantic] == ["present", "present", "absent", "present"]
+        assert [fact["value"] for fact in semantic] == [
+            "present",
+            "present",
+            "absent",
+            "present",
+        ]
         assert all(fact["how"]["available"] for fact in semantic)
         assert semantic[-1]["how"]["evidence"] == {"route": "physical"}
     finally:
@@ -2783,7 +2820,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
 
 
 @pytest.mark.asyncio
-async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path, monkeypatch):
+async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -2803,6 +2840,11 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     assert owner.retry_queue_budget.capacity_bytes == owner.retry_queue.capacity_bytes == 33554432
     assert owner.retry_queue_budget.source == "floor"
+    committed_cycles = []
+    owner._notification_pairs = SimpleNamespace(
+        admit_pending=lambda *_args, **_kwargs: None,
+        on_batch_committed=committed_cycles.append,
+    )
     original = QueueAttemptBatchWrite.__call__
     calls = 0
 
@@ -2816,7 +2858,6 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
     monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_twice)
     try:
         await owner.run_once()
-        assert owner._pending_write is not None
         assert owner._queue.pending_orders
         assert not owner._read_producer_accounting(
             format_instant(datetime.now(UTC))
@@ -2826,19 +2867,22 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (0,)
         await owner.run_once()
-        assert owner._pending_write is not None
+        assert max(order.cycle_id for order in owner._queue.pending_orders) == 2
+        assert len(owner._pending_writes) == 2
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (0,)
         await owner.run_once()
-        assert owner._pending_write is None
+        assert not owner._pending_writes
         assert not owner._queue.pending_orders
-        assert calls == 4
+        assert calls == 3
+        assert committed_cycles == [1, 2, 3]
+        assert owner._accounting._first_loss_declared_sequence is None
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (2,)
+            ).fetchone() == (3,)
             assert connection.execute(
                 "SELECT open_slot FROM process_interruptions_v1"
             ).fetchone() == (None,)
@@ -2852,12 +2896,81 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
             assert isinstance(failed.error, RuntimeError)
             runtime.writer_host.settle(unrelated, failed, retained=False)
         await owner.run_once()
-        assert owner._pending_write is not None
-        assert calls == 4
+        assert len(owner._pending_writes) == 1
+        assert calls == 3
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (2,)
+            ).fetchone() == (3,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_later_cycle_overflow_resolves_earlier_pending_obligation(tmp_path, monkeypatch):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="cross-cycle-overflow-install",
+        change_set_fingerprint="cross-cycle-overflow-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    original = QueueAttemptBatchWrite.__call__
+    failed = False
+
+    def fail_once(self, connection):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("before COMMIT")
+        return original(self, connection)
+
+    monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_once)
+    try:
+        await owner.run_once()
+        first_batch = owner._pending_writes[0][0]
+        assert first_batch.cycle_id == 1
+        resolutions = []
+        original_dispatch = owner._accounting.dispatch
+
+        def capture_dispatch(*args, **kwargs):
+            resolutions.extend(args[2])
+            return original_dispatch(*args, **kwargs)
+
+        monkeypatch.setattr(owner._accounting, "dispatch", capture_dispatch)
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        assert not owner._pending_writes
+        assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
+        assert owner._accounting._first_loss_declared_sequence is not None
+        assert ("global", "") not in first_batch._loss_items
+        assert (
+            next(
+                resolution.outcome
+                for resolution in resolutions
+                if resolution.item is first_batch._marker_item
+            )
+            == "loss_declared"
+        )
+        with connect(path) as connection:
+            assert (
+                connection.execute("SELECT count(*) FROM global_queue_loss_epochs_v1").fetchone()[0]
+                >= 1
+            )
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1 WHERE cycle_id = 1"
+            ).fetchone() == (0,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -2905,12 +3018,15 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_p
             ).fetchone()
         await owner.run_once()
         assert owner._global_closure is not None
+        assert len(owner._pending_writes) == 1
+        assert owner._pending_writes[0][0].cycle_id == 3
         with connect(path) as connection:
             assert (
                 connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()
                 == marker_count
             )
         await owner.run_once()
+        assert not owner._pending_writes
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT open_slot FROM global_queue_loss_epochs_v1"
@@ -3213,7 +3329,11 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
             ClockSample(format_instant(shifted), 1_000_000_000),
         )
     )
-    monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
+    monkeypatch.setattr(
+        owner._clock._source,
+        "sample",
+        lambda: next(samples, ClockSample(format_instant(shifted), 1_000_000_000)),
+    )
     original = ClockGapBoundaryWrite.__call__
     calls = 0
     failed_calls = {1, 2}
@@ -3229,22 +3349,23 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
         await owner.run_once()
         monkeypatch.setattr(ClockGapBoundaryWrite, "__call__", fail_selected_boundaries)
         await owner.run_once()
-        assert owner._pending_write is not None
+        assert len(owner._pending_writes) == 1
         assert owner._gap_retry_failed
         await owner.run_once()
-        assert owner._pending_write is not None
+        assert len(owner._pending_writes) == 2
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (1,)
         assert await owner._flush_pending_write()
+        assert owner._gap_retry_failed is False
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT boundary FROM clock_gap_boundaries_v1 ORDER BY boundary DESC"
             ).fetchall() == [("opening",), ("closing",)]
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (2,)
+            ).fetchone() == (3,)
 
         def unrelated_failure(_connection):
             raise RuntimeError("unrelated writer failure")
@@ -3262,7 +3383,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
         )
         failed_calls.add(calls + 1)
         await owner.run_once()
-        assert owner._pending_write is not None
+        assert len(owner._pending_writes) == 1
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM clock_gap_boundaries_v1"

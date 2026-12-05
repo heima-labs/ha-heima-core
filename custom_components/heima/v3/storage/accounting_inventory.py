@@ -97,6 +97,10 @@ class AccountingInventory:
     def retired_through(self) -> int:
         return self._retired_through
 
+    def pending_items_since(self, sequence: int) -> frozenset[AccountingItem]:
+        """Pending registered obligations after an owner's start boundary."""
+        return frozenset(item for number, item in self._items.items() if number > sequence)
+
     def register(self, kind: AccountingKind) -> AccountingItem:
         if self._drain_barrier is not None:
             raise RuntimeError("Accounting admission is frozen for orderly drain")
