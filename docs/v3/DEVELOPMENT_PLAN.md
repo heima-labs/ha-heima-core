@@ -830,7 +830,12 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      transition at a later end-of-cycle batch; §4.6 (1566-1567) never blocks a cycle; §4.8
      (1875-1876) a value in the retry queue is already the current state. Runs right after
      FIX-APPLY-COMMIT; its preflight checks multi-cycle markers in the queue, global closure
-     retry and the watermark rule.
+     retry and the watermark rule. Preflight 2026-12-05 (`660245c0`): the queue already holds
+     several boundaries and `QueueAttemptBatchWrite` takes ordered per-cycle batches; the cycle
+     owners require an empty queue. D-FCC-1 (developer-approved 2026-12-05): one flush writes the
+     whole sealed backlog in one transaction, one `CycleFactBatchWrite` per cycle; a failed
+     global closure no longer skips the cycle (§4.6 "Admission never waits for the closing
+     COMMIT"); the watermark gate becomes "backlog empty".
    - **FIX-HISTORY-MAINT — live history maintenance (CA4-234, planning `e82fd69a`).** At
      `8df12805` `HAStartupRuntime.maintain_history` has no caller, so Layer 0 §4.3 time retention
      and count ceilings never run and the fact table grows without bound. Layer 0 §4.3
