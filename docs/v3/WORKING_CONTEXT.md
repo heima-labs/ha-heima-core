@@ -84,31 +84,28 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-CYCLE-CONTINUE-1, complete (2026-12-05)
+## Current slice — FIX-HISTORY-MAINT HM-1, blocked by spec gap (2026-12-06)
 
-Base `9bcdda92`; planning `e82fd69a` unchanged. Pending baseline keys now
-exclude seeds held by every sealed backlog owner. `OverflowCycleOwner` owns the
-single backlog dispatch and settlement path; the former single-cycle dispatch,
-settlement, private inventory guard, and `_active` state were removed. The
-backlog keeps independent-obligation, lease-membership and loss-coverage checks.
-`_persistence_phase` returns no Boolean. Public HA contracts and persisted
-schemas did not change. Changed files: active-cycle execution, the two queue
-owners, active-cycle integration and persistence tests, overflow-owner tests.
+Base `f0093d3e`; planning `e82fd69a` unchanged. No implementation or tests ran.
+Only this handoff changed; unrelated untracked audit/avatar files remain untouched.
 
-Regression failed on `9bcdda92` with `Queue batch allows one baseline seed per
-state key`; after the fix the focused set passed (25 tests). Overflow test
-migration used one-element backlog calls and removed only the deleted
-loss-path guard case. Full gate: 6,170 passed, one skipped; Ruff format/check,
-mypy (347 sources), economy and diff passed. No CA4 ids apply. Mutmut for
-`_begin_cycle`: 44 killed, two survivors on unchanged lines (deadline choice
-and `next` fallback). No open spec question. Unrelated audit/avatar files
-untouched. Next: FIX-HISTORY-MAINT in a new session; no deployment.
+Open spec question: D-HM-1 requires a durable footprint measurement and retained
+record bytes, and §4.3 scales later added bytes by their ratio. On an empty
+store, `fact_store_bytes` measures nonzero B-tree pages but retained record
+bytes are zero. If maintenance writes that first measurement, the ratio for
+the next batch is undefined. Should maintenance defer the measurement until
+record bytes become positive, or store a defined zero-denominator rule? If the
+latter, what ratio or due rule applies? The same case arises when all retained
+event records are evicted. Do not implement until the developer decides.
 
-Spec digest: L0 §4.6: baseline admission uses the bounded queue; failed or
-discarded seeds leave the key pending, and later assertions follow older seeds
-in append order. L0 §4.2 and §10: a failed durable batch does not stop the live
-cycle. D-FCC-1: one flush writes the whole sealed backlog in one transaction.
-C-08: remove unreachable code; P-13: no mechanism without a production consumer.
+Next: resolve the zero-byte measurement rule, then resume HM-1 with
+`v3-slice-start`. No code gates, mutmut or deployment for this blocked slice.
+
+Spec digest: L0 §4.3 / CA4-234: no fixed cadence or full retained-row scan;
+one-stream indexed steps, time then count then watermark; latest state and
+`ready` rows are protected. Batch and eviction update O(1) type counts and
+record bytes. D-HM-1 stores the last measurement durably; D-HM-2 backfills
+existing stores once; D-HM-3 estimates the watermark during deletion.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
