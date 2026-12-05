@@ -803,7 +803,8 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      `819a9131`). DIAG-3b1b runs next; FIX-HISTORY-MAINT follows the CA4-234 decision.
      After CA4-234 (planning `e82fd69a`), developer-confirmed 2026-12-05: DIAG-3b1b,
      FIX-APPLY-COMMIT, FIX-HISTORY-MAINT, DIAG-3b2, DIAG-4, then FIX-L0-DIAG-EMIT.
-     FIX-CYCLE-CONTINUE, found in the FIX-APPLY-COMMIT preflight, follows FIX-APPLY-COMMIT.
+     FIX-CYCLE-CONTINUE, found in the FIX-APPLY-COMMIT preflight, follows FIX-APPLY-COMMIT
+     as a separate slice (developer-confirmed 2026-12-05).
      FIX-APPLY-COMMIT comes first because, until it is fixed, every maintenance step would delay
      HA commands.
    - **FIX-APPLY-COMMIT — HA commands wait for the durable batch.** At `b4980c03`
