@@ -6323,6 +6323,16 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-235 — Retention of history coverage metadata
+
+**Status:** DONE (2026-12-06; specification readiness). **Severity:** P2 (coverage metadata grows without bound; one process interruption per restart). **Origin:** Claude, 2026-12-06, preflight of FIX-HISTORY-MAINT HM-1 (implementation `f0093d3e`). **References:** [Layer 0 §3.5, §4.3, §4.4, §4.6, §13](specs/v3/layer0_runtime_spec.md). **Review:** [CA4-235](specs/v3/reviews/CA4-235.md).
+
+**Problem.** CA4-234 schedules record eviction only. §4.3 and §4.4 say when an early-pruning marker or a stream gap boundary may be discarded, but no rule said when that pruning runs. Baseline seed history, queue-loss intervals, global overflow epochs and closures, clock-discontinuity gaps and process interruptions had no retention rule at all.
+
+**Options.** (A) One generic rule for every coverage metadata kind, in the same maintenance `AtJob` and steps. (B) Only the three kinds with prune code; the others grow per incident.
+
+**Approved resolution (2026-12-06).** Option A. Layer 0 §4.3 "Metadata retention": a metadata record is discardable when its end precedes the time-retention start of every type it can affect (the longest window for process-wide metadata); an open interval never; a state-stream early-pruning marker and a global overflow epoch with its seeds also wait until no read starting inside retention can depend on them. The earliest discard instant (end plus window, §3.1) joins the one maintenance `AtJob`; closure, a later record or seed re-arms it; metadata steps of one stream (or the process-wide metadata) follow the record steps, with the CA4-234 failure and writer-share rules. §4.4 refers to the rule; acceptance in §13. See the [CA4-235 review](specs/v3/reviews/CA4-235.md); no V3 runtime test ran.
+
 #### CA4-234 — Live history maintenance cadence and writer occupancy
 
 **Status:** DONE (2026-12-05; specification readiness). **Severity:** P1 (Beta 0: the fact table grows without bound). **Origin:** Claude, 2026-12-05, preflight of FIX-HISTORY-MAINT (implementation `dfddb59e`). **References:** [Layer 0 §3.1, §4.2, §4.3, §4.6, §10.1, §13](specs/v3/layer0_runtime_spec.md). **Review:** [CA4-234](specs/v3/reviews/CA4-234.md).

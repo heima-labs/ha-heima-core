@@ -1192,6 +1192,24 @@ requires it, never on a fixed cadence, and never by scanning or decoding every r
   a step only lengthens the queue, which §4.6 bounds. An initial backlog therefore drains in a
   finite number of steps at any write rate. A failed step changes nothing, is reported as a
   failed durable write (§10.1) and stays due, so its work is retained.
+- **Metadata retention (CA4-235).** The same maintenance discards the durable metadata that
+  qualifies history reads: early-pruning markers (§4.3), stream gap boundaries (§4.4),
+  per-stream and global queue-loss intervals and their closures, and the baseline seed history
+  (§4.6), clock-discontinuity gaps (§3.5) and process interruptions with their closures (§4.4).
+  A metadata record is discardable when no supported read can require it: its end (for a record
+  with one instant, that instant) precedes the start of effective time retention of every fact
+  type whose reads it can affect. Stream metadata affects its stream's type; process-wide
+  metadata affects every type, so the longest effective window applies. An open interval is never
+  discardable. A record whose effect is not limited to the intervals it intersects — an
+  early-pruning marker of a state stream (predecessor rule above), a global overflow epoch and
+  the seeds that certify keys after it (§4.4 unseeded post-overflow baseline, §4.6) — also stays
+  while a read that starts inside time retention could still depend on it. Each discardable
+  record contributes its earliest discard instant (its end plus the applicable window, §3.1
+  deadline rule) to the one maintenance `AtJob`; a record still waiting on an open end or on a
+  dependency contributes none, and the input that ends it (a closure, a later record or seed of
+  the key) re-arms the job. Metadata steps follow the record steps of the same run: one writer
+  transaction discards the discardable metadata of one stream, or the process-wide metadata, and
+  never decodes a fact value. They follow the step rules above for failure and the writer share.
 
 **Retention coverage is explicit and stream-scoped.** Retention targets and the 50,000-record
 ceiling remain per `fact_type`, but an early count-ceiling or global-watermark eviction is attributed
@@ -1320,7 +1338,7 @@ report instant in bounded process memory to detect that case; a process
 interruption covers lost memory across restart. Stream-gap boundaries are
 keyed by the required `FactIdentityKey`, retained for every declared
 historical window that could intersect them, and pruned only when no
-supported read can require them; missing necessary boundary metadata makes
+supported read can require them (§4.3 metadata retention); missing necessary boundary metadata makes
 that read incomplete. The gap boundary is durable metadata on the ordinary
 end-of-cycle path; until its acknowledgement, a historical read spanning
 the uncertain boundary returns incomplete. Failed writes and unknown
@@ -3874,6 +3892,13 @@ concrete checklist rather than re-deriving one:
   once; no cycle or batch scans, decodes or measures the store. With continuous queue writes, an
   initial backlog drains because the writer alternates one queue batch and one maintenance step,
   and no cycle, admission or HA command waits for a step.
+- Retention metadata is bounded (§4.3, CA4-235): a closed process interruption, clock gap,
+  stream gap or queue-loss interval is discarded once its end precedes the time-retention start
+  of every type it can affect (the longest window for process-wide metadata), through the same
+  `AtJob` and one-stream steps; an open interval is never discarded; an early-pruning marker of a
+  stable state stream whose only record predates it, and a global overflow epoch with an unseeded
+  key, stay until a later record or seed ends the dependency, and no read that starts inside
+  time retention changes its coverage result because of a discard.
 - With no declared retention requirement, a fact type keeps its superseded state records and event
   records for the 14-day system-wide baseline; a declared 30-day requirement raises only that fact
   type's target to 30 days, subject to the separate hard count ceiling (§4.3).
