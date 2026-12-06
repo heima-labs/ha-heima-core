@@ -84,23 +84,27 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2a, stopped at SIZE (2026-12-06)
+## Current slice — FIX-HISTORY-MAINT HM-2a, stopped at SPEC-GAP (2026-12-06)
 
-Base `ad737a1c`, planning `81ff874a`. D-HM-5 and D-HM-6 are recorded in
-`IMPLEMENTATION_DECISIONS.md`. Measured test migration: 158 direct
-`run_once` awaits across four test files, plus scheduled-cycle call sites.
-An initial focused run after the coordinator refactor had 48 failures among
-146 tests, mainly existing tests that read durability immediately after a
-cycle. A shared wait helper reduced that to seven failures, including four
-routine decision tests whose durable cycle ordering changed. This exceeds
-the described test-site update; the incomplete code and test edits were
-removed. No code change remains. Final CA4-234 gate on restored code:
-6,180 passed, one skipped; Ruff format/check, mypy (347 sources), economy
-and diff passed; coverage informational (S1/S2/S3/S8/S11 remain for HM-2).
-Mutmut did not run; no deployment occurred. Unrelated untracked audit/avatar
-files remain untouched. Next:
-resize or sequence HM-2a around the 158 test sites and routine timing, then
-restart the slice with `v3-slice-start`.
+Base `35692530`, planning `81ff874a`. Approved migration: one support
+helper (`settle_writes`, `run_cycle`, `drain`), mechanical replacement in
+existing tests, hand review of three concurrent calls and named wrappers.
+Coordinator focused run: 169 passed, one skipped, seven failed. Four routine
+failures exposed a persistence conflict. One cycle sealed an
+`actuator.target_lifecycle` decision with event id `bae3ffbe…` and
+`decision_kind=dispatched`; before settlement, the next sealed the same id
+with `decision_kind=already_satisfied`. The one-transaction backlog failed:
+`ValueError('Append-once operation id has conflicting content')`.
+
+Open spec question: when a second cycle sees a changed live outcome for a
+routine decision whose append-once event id is already in a pending sealed
+batch, what must it admit and persist? The current specs and D-HM-5 do not
+decide how to preserve both nonblocking cycles and append-once integrity.
+Incomplete code/test edits and probes were removed; no code change remains.
+No full gate or mutmut ran in this resumed attempt. The prior restored-code
+CA4-234 gate passed (6,180 passed, one skipped). No deployment occurred;
+unrelated untracked audit/avatar files remain. Next: developer ruling on
+the pending append-once conflict, then restart with `v3-slice-start`.
 
 Spec digest: L0 §4.3 / CA4-234: admission, evaluation and HA commands never
 wait for queue batches or maintenance. L0 §4.6: freeing queue space never
