@@ -84,30 +84,30 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-1-fix, complete (2026-12-06)
+## Current slice — FIX-HISTORY-MAINT HM-2a, stopped at SIZE (2026-12-06)
 
-Base `c307bce9`, planning `81ff874a`. Bounded count and watermark selection
-to one head query per binding, retaining the closest competing head; each
-deleted row needs one selected-stream head query. Time steps scan bindings in
-`stream_ref` order after an optional in-memory cursor and never wrap. Added
-query-count, competitor and cursor regressions; the base failed four focused
-tests for the expected reasons. Focused suite: 34 passed. C-08: 405 killed,
-75 survived (60 message-only, three killed by direct mutant tests, 11
-equivalent, one unchanged); evidence `testing/HM1_FIX_MUTATION_EVIDENCE.md`.
-Final selector rerun: 52 killed, 12 message-only survivors.
-Final full CA4-234 gate: 6,180 passed, one skipped; Ruff format/check, mypy
-(347 sources), economy and diff passed. Coverage
-informational: S1/S2/S3/S8/S11 belong to HM-2. No open spec question or
-deployment. Unrelated untracked audit/avatar files remain untouched. Next:
-HM-2 in a new session, starting with `v3-slice-start` and this handoff.
+Base `ad737a1c`, planning `81ff874a`. D-HM-5 and D-HM-6 are recorded in
+`IMPLEMENTATION_DECISIONS.md`. Measured test migration: 158 direct
+`run_once` awaits across four test files, plus scheduled-cycle call sites.
+An initial focused run after the coordinator refactor had 48 failures among
+146 tests, mainly existing tests that read durability immediately after a
+cycle. A shared wait helper reduced that to seven failures, including four
+routine decision tests whose durable cycle ordering changed. This exceeds
+the described test-site update; the incomplete code and test edits were
+removed. No code change remains. Final CA4-234 gate on restored code:
+6,180 passed, one skipped; Ruff format/check, mypy (347 sources), economy
+and diff passed; coverage informational (S1/S2/S3/S8/S11 remain for HM-2).
+Mutmut did not run; no deployment occurred. Unrelated untracked audit/avatar
+files remain untouched. Next:
+resize or sequence HM-2a around the 158 test sites and routine timing, then
+restart the slice with `v3-slice-start`.
 
-Spec digest: L0 §4.3 / CA4-234: a step deletes from one stream; count and
-watermark preserve oldest first across streams while the limit is exceeded.
-Time does not require cross-stream oldest first. Steps lengthen the writer
-queue, bounded by CA4-234. Latest state and `ready` rows are protected.
-Batch and eviction update O(1) type counts and record bytes. D-HM-1 stores a
-measurement only with positive record bytes; D-HM-2 backfills once; D-HM-3
-estimates during deletion. CA4-235 is HM-3.
+Spec digest: L0 §4.3 / CA4-234: admission, evaluation and HA commands never
+wait for queue batches or maintenance. L0 §4.6: freeing queue space never
+blocks those paths. L0 §4.2: failed batches retain uncommitted transitions
+for a later end-of-cycle retry. L0 §4.4: continuity watermark recurrence is
+off the evaluation and HA-command paths. D-FCC-1 flushes the whole sealed
+backlog in one transaction and gates watermark on an empty backlog.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
