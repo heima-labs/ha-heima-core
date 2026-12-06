@@ -18,6 +18,7 @@ from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.storage import indexed_retention
 from custom_components.heima.v3.storage.global_retention_watermark import fact_store_bytes
 from custom_components.heima.v3.storage.history_record_selection import prepare_history_query_index
 from custom_components.heima.v3.storage.retention_due import (
@@ -197,6 +198,68 @@ def test_count_step_deletes_multiple_records_of_one_stream(tmp_path):
         owner.close()
 
 
+@pytest.mark.spec("CA4-234/S4")
+def test_count_step_bounds_stream_head_queries(tmp_path, monkeypatch):
+    owner = writer(tmp_path / "history.db")
+    try:
+        for cycle, stream in enumerate((STREAMS[2], STREAMS[2], STREAMS[2], STREAMS[3]), 1):
+            record(owner, cycle, stream)
+        calls = 0
+        original = indexed_retention._first_stream_row
+
+        def counted(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(indexed_retention, "_first_stream_row", counted)
+        result = owner.run(CountRetentionStep(1))
+        assert result.deleted == 3
+        assert calls <= 2 + result.deleted
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S4")
+def test_count_step_stops_at_same_type_competing_head(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        for cycle, stream in enumerate(
+            (STREAMS[2], STREAMS[2], STREAMS[3], STREAMS[2], STREAMS[3]), 1
+        ):
+            record(owner, cycle, stream)
+        result = owner.run(CountRetentionStep(1))
+        assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
+            "event.a",
+            2,
+            at(2),
+        )
+        assert owner.run(
+            lambda db: db.execute(
+                "SELECT record_count FROM fact_type_retention_counters_v1 WHERE fact_type = 'alarm'"
+            ).fetchone()
+        ) == (3,)
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S4")
+def test_count_step_keeps_earlier_binding_as_competitor(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        record(owner, 1, STREAMS[3])
+        record(owner, 3, STREAMS[2])
+        record(owner, 4, STREAMS[3])
+        result = owner.run(CountRetentionStep(1))
+        assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
+            "event.b",
+            1,
+            at(1),
+        )
+    finally:
+        owner.close()
+
+
 @pytest.mark.spec("CA4-234/S6")
 def test_time_step_deletes_all_expired_records_of_one_stream(tmp_path):
     owner = writer(tmp_path / "history.db")
@@ -220,7 +283,7 @@ def test_time_step_deletes_all_expired_records_of_one_stream(tmp_path):
         owner.close()
 
 
-def test_time_step_keeps_record_at_cutoff_and_uses_oldest_type(tmp_path):
+def test_time_step_keeps_record_at_cutoff_and_uses_stream_order(tmp_path):
     owner = writer(tmp_path / "history.db")
     try:
         record(owner, 1, STREAMS[4])
@@ -234,25 +297,20 @@ def test_time_step_keeps_record_at_cutoff_and_uses_oldest_type(tmp_path):
             first.deleted,
             first.latest_evicted_when,
             first.limit_exceeded,
-        ) == (
-            "event.warning",
-            1,
-            at(1),
-            False,
-        )
-        second = owner.run(TimeRetentionStep(now, windows))
+        ) == ("event.a", 1, at(2), False)
+        second = owner.run(TimeRetentionStep(now, windows, first.stream_ref))
         assert (
             second.stream_ref,
             second.deleted,
             second.latest_evicted_when,
             second.limit_exceeded,
         ) == (
-            "event.a",
+            "event.warning",
             1,
-            at(2),
+            at(1),
             False,
         )
-        empty = owner.run(TimeRetentionStep(now, windows))
+        empty = owner.run(TimeRetentionStep(now, windows, second.stream_ref))
         assert (
             empty.stream_ref,
             empty.deleted,
@@ -262,6 +320,69 @@ def test_time_step_keeps_record_at_cutoff_and_uses_oldest_type(tmp_path):
         assert owner.run(
             lambda db: db.execute("SELECT count(*) FROM cycle_facts_v1").fetchone()
         ) == (1,)
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S6")
+def test_time_step_cursor_visits_each_stream_once(tmp_path, monkeypatch):
+    owner = writer(tmp_path / "history.db")
+    try:
+        for cycle, stream in enumerate((STREAMS[2], STREAMS[3], STREAMS[4]), 1):
+            record(owner, cycle, stream)
+        calls = 0
+        original = indexed_retention._first_stream_row
+
+        def counted(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(indexed_retention, "_first_stream_row", counted)
+        now = format_instant(START + timedelta(days=14, seconds=4))
+        windows = (RetentionTypeWindow("alarm", ()), RetentionTypeWindow("warning", ()))
+        cursor = None
+        visited = []
+        deleted = 0
+        for _ in range(4):
+            result = owner.run(TimeRetentionStep(now, windows, cursor))
+            visited.append(result.stream_ref)
+            deleted += result.deleted
+            cursor = result.stream_ref
+        assert visited == ["event.a", "event.b", "event.warning", None]
+        assert calls <= 5 + deleted  # Five bindings of the requested types.
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S6")
+def test_time_step_skips_earlier_stream_at_cutoff(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        record(owner, 2, STREAMS[3])
+        record(owner, 3, STREAMS[2])
+        now = format_instant(START + timedelta(days=14, seconds=3))
+        result = owner.run(TimeRetentionStep(now, (RetentionTypeWindow("alarm", ()),)))
+        assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
+            "event.b",
+            1,
+            at(2),
+        )
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S6")
+def test_time_step_does_not_wrap_before_cursor(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        record(owner, 1, STREAMS[2])
+        now = format_instant(START + timedelta(days=14, seconds=2))
+        windows = (RetentionTypeWindow("alarm", ()),)
+        end = owner.run(TimeRetentionStep(now, windows, "event.b"))
+        assert (end.stream_ref, end.deleted) == (None, 0)
+        new_pass = owner.run(TimeRetentionStep(now, windows))
+        assert (new_pass.stream_ref, new_pass.deleted) == ("event.a", 1)
     finally:
         owner.close()
 
@@ -496,6 +617,62 @@ def test_watermark_step_deletes_multiple_records_in_one_stream(tmp_path):
                 "SELECT last_early_pruning_at FROM stream_early_pruning_v1"
             ).fetchone()
         ) == (at(3),)
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_step_bounds_stream_head_queries(tmp_path, monkeypatch):
+    owner = writer(tmp_path / "history.db")
+    try:
+        for cycle, stream in enumerate((STREAMS[2], STREAMS[2], STREAMS[2], STREAMS[4]), 1):
+            record(owner, cycle, stream)
+        calls = 0
+        original = indexed_retention._first_stream_row
+
+        def counted(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(indexed_retention, "_first_stream_row", counted)
+        result = owner.run(WatermarkRetentionStep(1))
+        assert result.deleted == 3
+        assert calls <= len(STREAMS) + result.deleted
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_step_stops_at_other_type_competing_head(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        for cycle, stream in enumerate((STREAMS[2], STREAMS[2], STREAMS[4], STREAMS[2]), 1):
+            record(owner, cycle, stream)
+        result = owner.run(WatermarkRetentionStep(1))
+        assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
+            "event.a",
+            2,
+            at(2),
+        )
+        assert result.limit_exceeded
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_step_keeps_earlier_binding_as_competitor(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        record(owner, 1, STREAMS[4])
+        record(owner, 3, STREAMS[2])
+        record(owner, 4, STREAMS[4])
+        result = owner.run(WatermarkRetentionStep(1))
+        assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
+            "event.warning",
+            1,
+            at(1),
+        )
     finally:
         owner.close()
 

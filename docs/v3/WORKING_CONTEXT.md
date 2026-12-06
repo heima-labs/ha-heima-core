@@ -84,30 +84,30 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-1, complete (2026-12-06)
+## Current slice — FIX-HISTORY-MAINT HM-1-fix, complete (2026-12-06)
 
-Base `f0093d3e` plus gap handoff `5bd45256`; planning `81ff874a` adds
-CA4-235 for HM-3 only. Approved amended D-HM-1 and D-HM-2/3 are in
-IMPLEMENTATION_DECISIONS. Changed: cycle counter schema/backfill and batch
-due values; indexed selection, earliest deadline, due read and one-stream
-time/count/watermark steps; startup schema; old A3 pruning and unused HA entry
-point removed; affected storage tests migrated and new real-SQLite tests added.
-Economy baseline 24→28 records the temporary HM-2/HM-3 importer gap.
+Base `c307bce9`, planning `81ff874a`. Bounded count and watermark selection
+to one head query per binding, retaining the closest competing head; each
+deleted row needs one selected-stream head query. Time steps scan bindings in
+`stream_ref` order after an optional in-memory cursor and never wrap. Added
+query-count, competitor and cursor regressions; the base failed four focused
+tests for the expected reasons. Focused suite: 34 passed. C-08: 405 killed,
+75 survived (60 message-only, three killed by direct mutant tests, 11
+equivalent, one unchanged); evidence `testing/HM1_FIX_MUTATION_EVIDENCE.md`.
+Final selector rerun: 52 killed, 12 message-only survivors.
+Final full CA4-234 gate: 6,180 passed, one skipped; Ruff format/check, mypy
+(347 sources), economy and diff passed. Coverage
+informational: S1/S2/S3/S8/S11 belong to HM-2. No open spec question or
+deployment. Unrelated untracked audit/avatar files remain untouched. Next:
+HM-2 in a new session, starting with `v3-slice-start` and this handoff.
 
-Full CA4-234 gate: 6,171 passed, one skipped; Ruff format/check, mypy (347
-sources), economy and diff passed. Coverage informational: S1/S2/S3/S8/S11
-belong to HM-2. C-08 focused mutmut: 570 killed, 94 survived (78 message-only,
-15 equivalent/unchanged, one killed by a direct mutant test after the final
-assertion); 225 unchanged batch mutants not checked. Evidence:
-`testing/HM1_MUTATION_EVIDENCE.md`. No open spec question or deployment.
-Unrelated untracked audit/avatar files remain untouched. Next: HM-2 in a new
-session, starting with `v3-slice-start` and this handoff.
-
-Spec digest: L0 §4.3 / CA4-234: no fixed cadence or full retained-row scan;
-one-stream indexed steps, time then count then watermark; latest state and
-`ready` rows are protected. Batch and eviction update O(1) type counts and
-record bytes. D-HM-1 stores a measurement only with positive record bytes;
-D-HM-2 backfills once; D-HM-3 estimates during deletion. CA4-235 is HM-3.
+Spec digest: L0 §4.3 / CA4-234: a step deletes from one stream; count and
+watermark preserve oldest first across streams while the limit is exceeded.
+Time does not require cross-stream oldest first. Steps lengthen the writer
+queue, bounded by CA4-234. Latest state and `ready` rows are protected.
+Batch and eviction update O(1) type counts and record bytes. D-HM-1 stores a
+measurement only with positive record bytes; D-HM-2 backfills once; D-HM-3
+estimates during deletion. CA4-235 is HM-3.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

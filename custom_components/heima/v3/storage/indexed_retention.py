@@ -23,13 +23,30 @@ class EvictableRow:
         return (self.when, self.cycle_id, self.ordinal, self.run_id)
 
 
-def _bindings(connection: Connection, fact_type: str | None = None):
+def _bindings(
+    connection: Connection,
+    fact_type: str | None = None,
+    after_stream_ref: str | None = None,
+    fact_types: tuple[str, ...] | None = None,
+):
     query = "SELECT stream_ref, kind, fact_type, where_key FROM loss_stream_bindings_v1"
+    conditions = []
+    args = []
     if fact_type is not None:
-        query += " WHERE fact_type = ?"
-    for stream_ref, kind, type_name, where_key in connection.execute(
-        query, () if fact_type is None else (fact_type,)
-    ):
+        conditions.append("fact_type = ?")
+        args.append(fact_type)
+    if fact_types is not None:
+        if not fact_types:
+            return
+        conditions.append(f"fact_type IN ({','.join('?' for _ in fact_types)})")
+        args.extend(fact_types)
+    if after_stream_ref is not None:
+        conditions.append("stream_ref > ?")
+        args.append(after_stream_ref)
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY stream_ref"
+    for stream_ref, kind, type_name, where_key in connection.execute(query, args):
         yield stream_ref, kind, type_name, _where_projection(location_from_key_json(where_key))
 
 
@@ -96,6 +113,44 @@ def oldest_evictable(
         if candidate is not None and (oldest is None or candidate.chronology < oldest.chronology):
             oldest = candidate
     return oldest
+
+
+def oldest_two_evictable(
+    connection: Connection, fact_type: str | None = None
+) -> tuple[EvictableRow | None, EvictableRow | None]:
+    """Return the oldest head and its closest competing stream head in one pass."""
+    if not connection.in_transaction:
+        raise RuntimeError("Retention selection requires an explicit transaction")
+    oldest = None
+    competing = None
+    for binding in _bindings(connection, fact_type):
+        candidate = _first_stream_row(connection, binding)
+        if candidate is None:
+            continue
+        if oldest is None or candidate.chronology < oldest.chronology:
+            competing = oldest
+            oldest = candidate
+        elif competing is None or candidate.chronology < competing.chronology:
+            competing = candidate
+    return oldest, competing
+
+
+def first_expired_stream(
+    connection: Connection,
+    cutoffs: dict[str, EvidenceInstant],
+    after_stream_ref: str | None,
+) -> EvictableRow | None:
+    """Find the next expired stream in binding order without wrapping."""
+    if not connection.in_transaction:
+        raise RuntimeError("Retention selection requires an explicit transaction")
+    for binding in _bindings(
+        connection, after_stream_ref=after_stream_ref, fact_types=tuple(cutoffs)
+    ):
+        cutoff = cutoffs[binding[2]]
+        row = _first_stream_row(connection, binding, cutoff)
+        if row is not None:
+            return row
+    return None
 
 
 def oldest_in_stream(

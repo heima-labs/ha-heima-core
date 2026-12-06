@@ -5,7 +5,13 @@ from sqlite3 import Connection
 
 from ..contracts.instants import EvidenceInstant, parse_instant
 from .global_retention_watermark import fact_store_bytes
-from .indexed_retention import EvictableRow, delete_evictable, oldest_evictable, oldest_in_stream
+from .indexed_retention import (
+    EvictableRow,
+    delete_evictable,
+    first_expired_stream,
+    oldest_in_stream,
+    oldest_two_evictable,
+)
 from .retention_time_floors import effective_retention_floor
 from .sqlite_cycle_batch import DEFAULT_COUNT_CEILING, DEFAULT_WATERMARK_BYTES, count_due_types
 from .sqlite_retention_markers import EarlyPruningMarker, EarlyPruningWrite
@@ -34,20 +40,19 @@ def _delete_and_mark(connection: Connection, row: EvictableRow) -> None:
 class TimeRetentionStep:
     now: EvidenceInstant
     types: tuple[RetentionTypeWindow, ...]
+    after_stream_ref: str | None = None
 
     def __call__(self, connection: Connection) -> RetentionStepResult:
         _transaction(connection)
         parse_instant(self.now)
-        selected: tuple[EvictableRow, EvidenceInstant] | None = None
+        cutoffs = {}
         for item in self.types:
             RetentionTypeWindow.__post_init__(item)
-            cutoff = effective_retention_floor(self.now, item.requirements, None)
-            row = oldest_evictable(connection, item.fact_type, cutoff)
-            if row is not None and (selected is None or row.chronology < selected[0].chronology):
-                selected = (row, cutoff)
-        if selected is None:
+            cutoffs[item.fact_type] = effective_retention_floor(self.now, item.requirements, None)
+        first = first_expired_stream(connection, cutoffs, self.after_stream_ref)
+        if first is None:
             return RetentionStepResult(None, 0, None, False)
-        first, selected_cutoff = selected
+        selected_cutoff = cutoffs[first.fact_type]
         deleted = 0
         latest = first.when
         candidate: EvictableRow | None = first
@@ -69,12 +74,14 @@ class CountRetentionStep:
         if not 1 <= self.limit <= DEFAULT_COUNT_CEILING:
             raise ValueError("Count ceiling must be between 1 and 50,000")
         selected = None
+        competing = None
         for fact_type in count_due_types(connection, self.limit):
-            candidate = oldest_evictable(connection, fact_type)
+            candidate, other = oldest_two_evictable(connection, fact_type)
             if candidate is not None and (
                 selected is None or candidate.chronology < selected.chronology
             ):
                 selected = candidate
+                competing = other
         if selected is None:
             return RetentionStepResult(None, 0, None, bool(count_due_types(connection, self.limit)))
         deleted = 0
@@ -90,12 +97,9 @@ class CountRetentionStep:
             _delete_and_mark(connection, row)
             deleted += 1
             latest = row.when
-            next_oldest = oldest_evictable(connection, selected.fact_type)
-            row = (
-                next_oldest
-                if next_oldest is not None and next_oldest.stream_ref == selected.stream_ref
-                else None
-            )
+            row = oldest_in_stream(connection, selected.stream_ref)
+            if competing is not None and row is not None and row.chronology >= competing.chronology:
+                break
         return RetentionStepResult(
             selected.stream_ref,
             deleted,
@@ -137,7 +141,7 @@ class WatermarkRetentionStep:
 
         if not exceeded():
             return RetentionStepResult(None, 0, None, False)
-        selected = oldest_evictable(connection)
+        selected, competing = oldest_two_evictable(connection)
         if selected is None:
             return RetentionStepResult(None, 0, None, True)
         deleted = 0
@@ -147,10 +151,7 @@ class WatermarkRetentionStep:
             _delete_and_mark(connection, row)
             deleted += 1
             latest = row.when
-            next_oldest = oldest_evictable(connection)
-            row = (
-                next_oldest
-                if next_oldest is not None and next_oldest.stream_ref == selected.stream_ref
-                else None
-            )
+            row = oldest_in_stream(connection, selected.stream_ref)
+            if competing is not None and row is not None and row.chronology >= competing.chronology:
+                break
         return RetentionStepResult(selected.stream_ref, deleted, latest, exceeded())
