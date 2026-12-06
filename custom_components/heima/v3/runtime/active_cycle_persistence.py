@@ -1,5 +1,6 @@
 """Queue, baseline and durable-write state for the active cycle."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
@@ -51,8 +52,10 @@ class ActiveCyclePersistenceOwner:
     _pending_writes: list[
         tuple[ActiveCycleQueueOwner, CompletedCycleBoundary, CompleteIntakeEvidence | None]
     ]
+    _write_lock: asyncio.Lock
 
     def _schedule_retry(self) -> None: ...
+    def _request_writer(self) -> None: ...
 
     def _next_baseline_target(self) -> FactIdentityKey | None:
         if self._baseline_loss is None or self._queue.pending_global_loss is not None:
@@ -78,130 +81,153 @@ class ActiveCyclePersistenceOwner:
 
     async def _try_global_close(self) -> bool:
         async with self._writer_host.exclusive():
-            sequence = self._global_closure
-            if sequence is None:
-                return True
             host = self._writer_host
-            attempt = sequence.dispatch_close(host, retry_failed=self._global_closure_failed)
+            async with self._write_lock:
+                sequence = self._global_closure
+                if sequence is None:
+                    return True
+                attempt = sequence.dispatch_close(host, retry_failed=self._global_closure_failed)
             try:
                 completion = await host.wait(attempt)
             except BaseException:
                 completion = await host.wait(attempt)
+                async with self._write_lock:
+                    sequence.settle_close(
+                        host, attempt, completion, retained=completion.error is not None
+                    )
+                raise
+            async with self._write_lock:
                 sequence.settle_close(
                     host, attempt, completion, retained=completion.error is not None
                 )
-                raise
-            sequence.settle_close(host, attempt, completion, retained=completion.error is not None)
-            if completion.error is not None:
-                self._global_closure_failed = True
-                _LOGGER.error(
-                    "Heima V3 global overflow closure remains pending: %s",
-                    completion.error,
-                )
-                self._schedule_retry()
-                return False
-            self._global_closure_failed = False
-            self._global_closure = None
-            self._epoch_number += 1
-            self._epoch_id = self._run_id + "-overflow-" + str(self._epoch_number)
-            return True
+                if completion.error is not None:
+                    self._global_closure_failed = True
+                    _LOGGER.error(
+                        "Heima V3 global overflow closure remains pending: %s",
+                        completion.error,
+                    )
+                    self._schedule_retry()
+                    return False
+                self._global_closure_failed = False
+                self._global_closure = None
+                self._epoch_number += 1
+                self._epoch_id = self._run_id + "-overflow-" + str(self._epoch_number)
+                return True
 
     async def _flush_pending_write(self) -> bool:
         host = self._writer_host
         try:
             while True:
                 async with host.exclusive():
-                    gap_attempt = self._gaps.dispatch(retry_failed=self._gap_retry_failed)
+                    async with self._write_lock:
+                        gap_attempt = self._gaps.dispatch(retry_failed=self._gap_retry_failed)
                     if gap_attempt is None:
                         break
                     try:
                         gap_completion = await host.wait(gap_attempt)
                     except BaseException:
                         gap_completion = await host.wait(gap_attempt)
-                        self._gaps.settle(gap_attempt, gap_completion)
+                        async with self._write_lock:
+                            self._gaps.settle(gap_attempt, gap_completion)
                         raise
-                    self._gaps.settle(gap_attempt, gap_completion)
-                    if gap_completion.error is not None:
-                        self._gap_retry_failed = True
-                        _LOGGER.error("Heima V3 clock gap boundary remains pending")
-                        self._schedule_retry()
-                        return False
-                    self._gap_retry_failed = False
+                    async with self._write_lock:
+                        self._gaps.settle(gap_attempt, gap_completion)
+                        if gap_completion.error is not None:
+                            self._gap_retry_failed = True
+                            _LOGGER.error("Heima V3 clock gap boundary remains pending")
+                            self._schedule_retry()
+                            return False
+                        self._gap_retry_failed = False
             if not await self._try_global_close():
                 return False
-            if not self._pending_writes:
-                return True
-            pending = tuple(self._pending_writes)
-            batches = tuple(batch for batch, _, _ in pending)
             async with host.exclusive():
-                attempt, queue_attempt = ActiveCycleQueueOwner.dispatch_backlog(
-                    batches, retry_failed=self._batch_retry_failed
-                )
+                async with self._write_lock:
+                    if not self._pending_writes:
+                        return True
+                    pending = tuple(self._pending_writes)
+                    batches = tuple(batch for batch, _, _ in pending)
+                    attempt, queue_attempt = ActiveCycleQueueOwner.dispatch_backlog(
+                        batches, retry_failed=self._batch_retry_failed
+                    )
                 try:
                     completion = await host.wait(attempt)
                 except BaseException:
                     completion = await host.wait(attempt)
+                    async with self._write_lock:
+                        ActiveCycleQueueOwner.settle_backlog(
+                            batches, attempt, queue_attempt, completion
+                        )
+                    raise
+                async with self._write_lock:
                     ActiveCycleQueueOwner.settle_backlog(
                         batches, attempt, queue_attempt, completion
                     )
-                    raise
-                ActiveCycleQueueOwner.settle_backlog(batches, attempt, queue_attempt, completion)
-                if completion.error is not None:
-                    self._batch_retry_failed = True
-                    _LOGGER.error("Heima V3 active batch remains pending")
-                    self._schedule_retry()
-                    return False
-                self._batch_retry_failed = False
-            del self._pending_writes[: len(pending)]
+                    if completion.error is not None:
+                        self._batch_retry_failed = True
+                        _LOGGER.error("Heima V3 active batch remains pending")
+                        self._schedule_retry()
+                        return False
+                    self._batch_retry_failed = False
+                    del self._pending_writes[: len(pending)]
             for batch, _, intake in pending:
                 await self._after_committed_batch(batch, intake)
             return True
         except BaseException:
-            self._blocked = True
+            async with self._write_lock:
+                self._blocked = True
             raise
 
     async def _after_committed_batch(
         self, batch: ActiveCycleQueueOwner, intake: CompleteIntakeEvidence | None
     ) -> None:
-        if self._notification_pairs is not None:
-            self._notification_pairs.on_batch_committed(batch.cycle_id)
-        current_loss = self._queue.global_loss
-        if current_loss is not None and current_loss is not self._baseline_loss:
-            self._baseline_loss = current_loss
-            self._baseline_epoch_id = self._epoch_id
-            self._seeded_keys.clear()
-        else:
-            self._seeded_keys.update(batch.seeded_keys)
-        if intake is not None and batch.marker_retained:
-            self._last_complete_intake = intake
-        if intake is not None and batch.marker_retained and not self._interruption_closed:
-            if self._closing_intake is None:
+        async with self._write_lock:
+            if self._notification_pairs is not None:
+                self._notification_pairs.on_batch_committed(batch.cycle_id)
+            current_loss = self._queue.global_loss
+            if current_loss is not None and current_loss is not self._baseline_loss:
+                self._baseline_loss = current_loss
+                self._baseline_epoch_id = self._epoch_id
+                self._seeded_keys.clear()
+            else:
+                self._seeded_keys.update(batch.seeded_keys)
+            if intake is not None and batch.marker_retained:
+                self._last_complete_intake = intake
+            should_close = (
+                intake is not None and batch.marker_retained and not self._interruption_closed
+            )
+            if should_close and self._closing_intake is None:
                 self._closing_intake = intake
+            close_intake = self._closing_intake if should_close else None
+            close_global = False
+            if intake is not None and batch.marker_retained:
+                loss = self._queue.global_loss
+                snapshot = batch.append_snapshot
+                if (
+                    loss is not None
+                    and self._global_closure is None
+                    and self._queue.pending_global_loss is None
+                    and snapshot is not None
+                    and intake.barrier.cycle_id > loss.invalidation_order.cycle_id
+                ):
+                    self._global_closure = GlobalClosureSequence(
+                        self._queue,
+                        epoch_id=self._epoch_id,
+                        expected_loss=loss,
+                        intake=intake,
+                        snapshot=snapshot,
+                        accounting_run_id=self._run_id,
+                        previously_accounted_through=self._accounting.retired_through,
+                        inventory_complete=True,
+                        producer_blocked_at=None,
+                    )
+                    close_global = True
+        if close_intake is not None:
             try:
-                await self._close_interruption(self._closing_intake)
+                await self._close_interruption(close_intake)
             except Exception:
                 _LOGGER.exception("Heima V3 process interruption closure pending")
             else:
-                self._interruption_closed = True
-        if intake is not None and batch.marker_retained:
-            loss = self._queue.global_loss
-            snapshot = batch.append_snapshot
-            if (
-                loss is not None
-                and self._global_closure is None
-                and self._queue.pending_global_loss is None
-                and snapshot is not None
-                and intake.barrier.cycle_id > loss.invalidation_order.cycle_id
-            ):
-                self._global_closure = GlobalClosureSequence(
-                    self._queue,
-                    epoch_id=self._epoch_id,
-                    expected_loss=loss,
-                    intake=intake,
-                    snapshot=snapshot,
-                    accounting_run_id=self._run_id,
-                    previously_accounted_through=self._accounting.retired_through,
-                    inventory_complete=True,
-                    producer_blocked_at=None,
-                )
-                await self._try_global_close()
+                async with self._write_lock:
+                    self._interruption_closed = True
+        if close_global:
+            await self._try_global_close()

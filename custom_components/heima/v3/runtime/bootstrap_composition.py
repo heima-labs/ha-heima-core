@@ -181,7 +181,8 @@ async def restage_bootstrap_composition(
             and recipient.ha_person_id not in registry.persons.by_person_id
         ):
             _LOGGER.warning(
-                "Bootstrap kept layer6 recipient %s: unknown_reference", recipient.recipient_id
+                "Bootstrap kept layer6 recipient %s: unknown_reference",
+                recipient.recipient_id,
             )
     if unchanged:
         installed = stage_change_set_preview(
@@ -194,6 +195,7 @@ async def restage_bootstrap_composition(
             labels=labels,
             current_invalidated=runtime.current_invalidated,
         )
+        await runtime.reload_reaction_authorities()
         runtime.install_restaged_composition(installed)
         return
     invalidated = tuple(
@@ -257,6 +259,7 @@ async def restage_bootstrap_composition(
             generation_id,
         )
     if reaction_restage.mismatched:
+        await runtime.reload_reaction_authorities()
         runtime.publish_bootstrap_in_memory(committed, reaction_restage.mismatched)
         return
     await runtime.commit_bootstrap_upgrade(committed)

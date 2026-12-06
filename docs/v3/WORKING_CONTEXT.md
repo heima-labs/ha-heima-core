@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-05
+## Verified state — 2026-12-06
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -79,39 +79,46 @@ HEAD changes.
   observer delivery telemetry, plus exact last-transition hold discard status.
 - FIX-CYCLE-CONTINUE-1: pending seed keys stay reserved across backlog cycles;
   one backlog dispatch path serves ordinary and overflow cycles.
+- FIX-HISTORY-MAINT HM-2a: active cycles seal queue batches and signal one writer
+  coordinator; routine admission remembers each apply step in process memory.
+  Authority snapshots are loaded before cycles read them.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2a, stopped at SPEC-GAP (2026-12-06)
+## Current slice — FIX-HISTORY-MAINT HM-2a, complete (2026-12-06)
 
-Base `35692530`, planning `81ff874a`. Approved migration: one support
-helper (`settle_writes`, `run_cycle`, `drain`), mechanical replacement in
-existing tests, hand review of three concurrent calls and named wrappers.
-Coordinator focused run: 169 passed, one skipped, seven failed. Four routine
-failures exposed a persistence conflict. One cycle sealed an
-`actuator.target_lifecycle` decision with event id `bae3ffbe…` and
-`decision_kind=dispatched`; before settlement, the next sealed the same id
-with `decision_kind=already_satisfied`. The one-transaction backlog failed:
-`ValueError('Append-once operation id has conflicting content')`.
+Base `14e5254b` (code base `35692530`), planning `81ff874a`. One
+active-cycle writer coordinator owns clock gaps, global closure, sealed backlog
+and post-commit effects. Cycles no longer await writer I/O. The clock recurrence
+releases the cycle lock during worker I/O. Frozen Reaction authority reads the
+in-memory projection, reloaded in governance, composition and bootstrap writer
+leases before active publication. A process-local admitted-step set prevents a
+second decision phase or dispatch for the same `apply_step_id` while its first
+batch is pending. The storage append-once check is unchanged.
 
-Open spec question: when a second cycle sees a changed live outcome for a
-routine decision whose append-once event id is already in a pending sealed
-batch, what must it admit and persist? The current specs and D-HM-5 do not
-decide how to preserve both nonblocking cycles and append-once integrity.
-Incomplete code/test edits and probes were removed; no code change remains.
-No full gate or mutmut ran in this resumed attempt. The prior restored-code
-CA4-234 gate passed (6,180 passed, one skipped). No deployment occurred;
-unrelated untracked audit/avatar files remain. Next: developer ruling on
-the pending append-once conflict, then restart with `v3-slice-start`.
+Existing tests use the shared `run_cycle` / `drain` helpers to retain
+flush-before-return assertions. New regressions cover a blocked backlog worker,
+a blocked watermark worker, a routine cycle while `host.exclusive()` is held,
+repeated decision snapshots, failed-batch delivery, unexpected coordinator
+failure and `aclose` flushing the last sealed batch. Full gate:
+6,190 passed, one skipped; Ruff format/check, mypy, economy and diff check
+passed. CA4-234 coverage is informational; S1, S2, S3, S8 and S11 belong to
+retention scheduling/maintenance in HM-2b or later. Mutmut on
+`HAActiveCycle._drain_writer`: 8 killed, 1 timeout, 4 log-message-only
+survivors; the full mutmut statistics baseline limitation is recorded in
+`testing/HM2A_MUTATION_EVIDENCE.md`. No open spec question. No deployment.
+Unrelated audit/avatar files remain untracked. Next: HM-2b in a new session.
 
 Spec digest: L0 §4.3 / CA4-234: admission, evaluation and HA commands never
 wait for queue batches or maintenance. L0 §4.6: freeing queue space never
 blocks those paths. L0 §4.2: failed batches retain uncommitted transitions
 for a later end-of-cycle retry. L0 §4.4: continuity watermark recurrence is
-off the evaluation and HA-command paths. D-FCC-1 flushes the whole sealed
-backlog in one transaction and gates watermark on an empty backlog.
+off the evaluation and HA-command paths. Layer 5 §6.1 appends a decision phase
+once per `apply_step_id`, including already-satisfied decisions; live command
+authority is process-local. D-FCC-1 flushes the sealed backlog in one
+transaction. D-HM-5 and D-HM-6 govern writer leases and authority snapshots.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

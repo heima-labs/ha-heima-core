@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from sqlite3 import connect
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -87,6 +88,9 @@ from custom_components.heima.v3.storage.read_latest_state_headers import (
     read_latest_state_headers,
 )
 from custom_components.heima.v3.storage.sqlite_clock_gaps import ClockGapBoundaryWrite
+from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
+    ContinuityWatermarkWrite,
+)
 from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
     GlobalEpochClosureWrite,
 )
@@ -98,6 +102,7 @@ from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     prepare_recovery_target_checkpoint,
 )
 from custom_components.heima.v3.storage.writer_host import TransactionResult
+from tests.v3.support.active_cycle_writer import drain, run_cycle, settle_writes
 from tests.v3.support.first_start_builders import (
     make_change_set,
     physical_room_and_casa_change_set,
@@ -119,6 +124,7 @@ async def test_pending_write_and_memory_delivery_do_not_lose_fusion_deadline():
     owner._health_notifications = SimpleNamespace(memory_delivery_active=True)
     owner._pending_writes = [object()]
     owner._batch_retry_failed = False
+    owner._writer_task = None
     observed = []
 
     async def run_locked(*, deadline):
@@ -127,8 +133,55 @@ async def test_pending_write_and_memory_delivery_do_not_lose_fusion_deadline():
     owner._run_once_locked = run_locked
     owner._publish_health_diagnostics = lambda: None
     deadline = ("fusion", FusionDeadline("dwell", 1.0, 1, "generation"))
-    await owner.run_once(deadline=deadline)
+    await run_cycle(owner, deadline=deadline)
     assert observed == [deadline]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("committed", "retry_failed", "notifications_present", "expected_delivery"),
+    [
+        (False, True, True, True),
+        (True, True, True, False),
+        (False, False, True, False),
+        (False, True, False, False),
+    ],
+)
+async def test_writer_coordinator_delivers_only_failed_uncommitted_batch(
+    committed, retry_failed, notifications_present, expected_delivery
+):
+    owner = object.__new__(HAActiveCycle)
+    owner._writer_requested = True
+    owner._batch_retry_failed = retry_failed
+    owner._blocked = False
+    deliveries = []
+    owner._health_notifications = (
+        SimpleNamespace(deliver_uncommitted=lambda: deliveries.append(True))
+        if notifications_present
+        else None
+    )
+    owner._flush_pending_write = AsyncMock(return_value=committed)
+    owner._publish_health_diagnostics = lambda: None
+
+    await owner._drain_writer()
+
+    assert deliveries == ([True] if expected_delivery else [])
+    assert owner._writer_requested is False
+    assert owner._blocked is False
+
+
+@pytest.mark.asyncio
+async def test_writer_coordinator_blocks_on_unexpected_failure():
+    owner = object.__new__(HAActiveCycle)
+    owner._writer_requested = True
+    owner._blocked = False
+    owner._flush_pending_write = AsyncMock(side_effect=RuntimeError("unexpected"))
+    owner._publish_health_diagnostics = lambda: None
+
+    await owner._drain_writer()
+
+    assert owner._blocked is True
+    assert owner._writer_requested is False
 
 
 def _plan_layer2(active, candidate):
@@ -359,7 +412,7 @@ async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_re
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, active, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         old_ref = next(
             binding.stream_ref
             for binding in owner._bindings
@@ -423,7 +476,7 @@ async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_re
             if binding.fact_type == "presence.household"
         )
         assert new_ref == old_ref
-        await owner.run_once()
+        await run_cycle(owner)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -439,7 +492,7 @@ async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_re
                 )
                 == old_ref
             )
-            await new_owner.run_once()
+            await run_cycle(new_owner)
             with connect(path) as connection:
                 assert connection.execute(
                     "SELECT stream_ref FROM loss_stream_bindings_v1 "
@@ -502,7 +555,7 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, first, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         sensor = first.registry.sensors.by_id["motion"]
         actuator = first.registry.actuators.by_id["lamp"]
         successor = await _commit_terminal_successor(
@@ -522,7 +575,7 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
             for key in plan.terminal_unavailable_keys
         )
         owner._swap_composition(successor, plan, None)
-        await owner.run_once()
+        await run_cycle(owner)
         after = _recorded_facts(path)
         for key in plan.terminal_unavailable_keys:
             matches = [
@@ -536,12 +589,12 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
             assert matches[0]["how"]["source"]["configuration_fingerprint"] == (
                 first.producers.source_for_claim(key).configuration_fingerprint
             )
-        await owner.run_once()
+        await run_cycle(owner)
         assert _recorded_facts(path) == after
         owner._swap_composition(
             successor, _plan_layer2(successor.registry, successor.registry), None
         )
-        await owner.run_once()
+        await run_cycle(owner)
         assert _recorded_facts(path) == after
     finally:
         await owner.aclose()
@@ -573,7 +626,7 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         original = next(
             item["payload"]
             for item in make_change_set()["edits"]
@@ -616,7 +669,7 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
             if binding.fact_type == old_binding.fact_type and binding.where.scope == "casa"
         )
         assert old_binding.stream_ref != new_binding.stream_ref
-        await owner.run_once()
+        await run_cycle(owner)
         facts = [
             fact
             for _, fact in _recorded_facts(path)
@@ -735,7 +788,7 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         key = state_identity_key(rule.produces, rule.where)
         prior = owner._coordinator.current(key)
         assert prior is not None
@@ -747,7 +800,7 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
         )
         plan = _plan_layer2(first.registry, successor.registry)
         owner._swap_composition(successor, plan, None)
-        await owner.run_once()
+        await run_cycle(owner)
         terminal = owner._coordinator.current(key)
         assert terminal is not None
         assert terminal.fact.how.available is False
@@ -786,7 +839,7 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, first, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         sensor = first.registry.sensors.by_id["motion"]
         successor = await _commit_terminal_successor(
             runtime,
@@ -837,7 +890,8 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
         try:
             assert {item.key for item in new_owner._pending_terminals} == expected_orphans
             assert len(new_owner._pending_terminals) == len(expected_orphans)
-            await new_owner.run_once(
+            await run_cycle(
+                new_owner,
                 deadline=(
                     "unused",
                     FusionDeadline(
@@ -846,7 +900,7 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
                         1,
                         successor.producers.manifest.composed_generation_id,
                     ),
-                )
+                ),
             )
             after_counts = orphan_counts()
             with connect(path) as connection:
@@ -868,7 +922,7 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
         final_owner = HAActiveCycle(hass, again, successor, control=NoBusControlIngress())
         try:
             assert final_owner._pending_terminals == ()
-            await final_owner.run_once()
+            await run_cycle(final_owner)
             assert orphan_counts() == after_counts
         finally:
             await final_owner.aclose()
@@ -933,7 +987,7 @@ async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decod
     )
     try:
         assert len(owner._pending_terminals) == 1
-        await owner.run_once()
+        await run_cycle(owner)
         terminal = [
             record for _, record in _recorded_facts(path) if record["fact_type"] == fact.fact_type
         ][-1]
@@ -1025,7 +1079,7 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
     )
     try:
         owner.start()
-        await owner._task
+        await drain(owner)
         motion_key = state_identity_key(
             "occupancy.evidence.motion.motion", Location("room", room_id="living")
         )
@@ -1108,7 +1162,7 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
             ),
         )
         owner._write_lock.release()
-        await owner._task
+        await drain(owner)
         assert owner._preview is successor
         assert cycle_deadlines and cycle_deadlines[0] is None
         assert swapped == [
@@ -1171,7 +1225,7 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         new_state.state = "on"
         new_state.last_reported = datetime.now(UTC)
         owner.request_cycle()
-        await owner._task
+        await drain(owner)
         with connect(tmp_path / "swap.sqlite3") as connection:
             facts = [
                 json.loads(row[0])["fact"]
@@ -1223,7 +1277,7 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         successor = _replacement_preview(
             owner._preview, "sensor", {"correlation_group": "pir-updated"}
         )
@@ -1238,8 +1292,8 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
             return original_run(*args, **kwargs)
 
         monkeypatch.setattr(owner._fusion, "run", observed_run)
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         assert calls == [
             frozenset({"swap_fusion", "room_occupancy.living", "casa_occupancy"}),
             frozenset(),
@@ -1291,7 +1345,7 @@ async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_sw
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         successor = _replacement_preview(
             owner._preview, "actuator", {"hold_duration": {"seconds": 60}}
         )
@@ -1303,8 +1357,8 @@ async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_sw
             states.get("light.lamp").state = "on"
         plan = _plan_layer2(owner._preview.registry, successor.registry)
         owner._swap_composition(successor, plan, None)
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         channel = [
             (cycle, fact)
             for cycle, fact in _recorded_facts(path)
@@ -1338,7 +1392,7 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         first = [
             fact for _, fact in _recorded_facts(path) if fact["fact_type"] == "presence.household"
         ]
@@ -1353,8 +1407,8 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
             if fact["fact_type"] == "occupancy.evidence.motion.motion"
         )
         assert fact["how"]["source"]["correlation_id"] == sensor["how"]["source"]["correlation_id"]
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         assert (
             sum(fact["fact_type"] == "presence.household" for _, fact in _recorded_facts(path)) == 1
         )
@@ -1366,7 +1420,7 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
         hass, runtime, runtime.active_composition, control=NoBusControlIngress()
     )
     try:
-        await restarted.run_once()
+        await run_cycle(restarted)
         assert (
             sum(fact["fact_type"] == "presence.household" for _, fact in _recorded_facts(path)) == 2
         )
@@ -1413,7 +1467,7 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
         successor = await _commit_added_sensor(runtime)
         owner.set_pending_composition(successor)
         owner._write_lock.release()
-        await owner._task
+        await drain(owner)
         assert owner._preview is successor
         assert delivered[0] is None
         assert not owner._blocked
@@ -1422,7 +1476,7 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
             "old",
             FusionDeadline("dwell", 1.0, 1, first.producers.manifest.composed_generation_id),
         )
-        await owner._task
+        await drain(owner)
         assert not owner._blocked
         assert not owner._deadlines
     finally:
@@ -1458,7 +1512,7 @@ async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         old_episodes = owner._casa_episodes
         assert old_episodes is not None
         resolver_id = next(iter(old_episodes._resolvers))
@@ -1556,6 +1610,7 @@ async def test_successor_commit_and_swap_wait_for_cycle_boundary(tmp_path, monke
         release.set()
         await asyncio.wait_for(old_cycle, 5)
         await asyncio.wait_for(owner._task, 5)
+        await settle_writes(owner)
         assert seen == [old_composition, successor]
         assert not owner._blocked
     finally:
@@ -1657,6 +1712,7 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
         release.set()
         assert (await promotion).outcome == "applied"
         await cycle
+        await settle_writes(owner)
         with connect(path) as connection:
             assert (
                 connection.execute("SELECT COUNT(*) FROM cycle_commit_markers_v1").fetchone()[0] > 0
@@ -1693,13 +1749,13 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         room_motion.state = "off"
         room_motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1719,10 +1775,10 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
         }
         casa_motion.state = "off"
         casa_motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1751,10 +1807,10 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
         assert episodes[0]["value"]["value"]["to"] == "absent"
         casa_motion.state = "unavailable"
         casa_motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         casa_motion.state = "on"
         casa_motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1802,10 +1858,10 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         motion.state = "off"
         motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1829,7 +1885,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
         assert semantic[0][1]["how"]["source"]["kind"] == "semantic_resolver"
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1850,7 +1906,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
         assert semantic[1][0] == physical[1][0]
         motion.state = "unavailable"
         motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1945,14 +2001,14 @@ async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cyc
     async def settle():
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
 
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         # S3: the mmWave blind spot reads False while the camera sees the person.
         observe(mmwave, "off")
         observe(camera, "on")
-        await owner.run_once()
+        await run_cycle(owner)
         await settle()
         continued = _room_facts(path, "occupancy.physical")[-1]
         assert continued["value"] is True
@@ -1963,13 +2019,13 @@ async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cyc
         assert semantic[-1]["how"]["evidence"] == {"route": "physical_continued"}
         # S5: the camera is lost; the sufficient mmWave False empties the room after the dwell.
         observe(camera, "unavailable")
-        await owner.run_once()
+        await run_cycle(owner)
         await settle()
         vacancy = _room_facts(path, "occupancy.physical")[-1]
         assert vacancy["value"] is False and vacancy["how"]["evidence"] == {}
         # S2: entry while the camera is still lost is an available absent -> present edge.
         observe(mmwave, "on")
-        await owner.run_once()
+        await run_cycle(owner)
         semantic = _room_facts(path, "occupancy")
         assert [fact["value"] for fact in semantic] == [
             "present",
@@ -2008,11 +2064,11 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         states.get("binary_sensor.motion").state = "on"
         states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             records = connection.execute(
                 "SELECT kind, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -2091,7 +2147,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
 
     monkeypatch.setattr(runtime.writer_host, "wait", capture_fact_commit)
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT cycle_id, ordinal, fact_bytes FROM cycle_facts_v1 "
@@ -2114,7 +2170,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
         assert copied["how"]["source"]["source_id"] == "motion_copy"
         states.get("binary_sensor.motion").state = "on"
         states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             changed = connection.execute(
                 "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 "
@@ -2171,7 +2227,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monk
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
 
         def unexpected_read(_sensor, _when):
             raise AssertionError("Elapsed Fusion callback read HA")
@@ -2179,7 +2235,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monk
         monkeypatch.setattr(owner._reader, "assess", unexpected_read)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -2216,14 +2272,14 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         states.get("light.lamp").state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         states.get("light.lamp").state = "unavailable"
-        await owner.run_once()
+        await run_cycle(owner)
         states.get("light.lamp").state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -2293,7 +2349,7 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             facts = [
                 json.loads(data)["fact"]["fact_type"]
@@ -2334,7 +2390,7 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             gap = connection.execute(
                 "SELECT closed_cycle_id, open_slot FROM process_interruptions_v1"
@@ -2374,7 +2430,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await first.run_once()
+        await run_cycle(first)
     finally:
         await first.aclose()
         await runtime.aclose()
@@ -2397,7 +2453,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
             hass, restarted, restarted.active_composition, control=NoBusControlIngress()
         )
         try:
-            await second.run_once()
+            await run_cycle(second)
         finally:
             await second.aclose()
         with connect(path) as connection:
@@ -2441,7 +2497,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
     monkeypatch.setattr(owner._fusion, "_on_deadline", lambda _id, _deadline: None)
     owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             loss = connection.execute(
                 "SELECT first_lost_at, last_lost_at, open_slot FROM global_queue_loss_epochs_v1"
@@ -2456,7 +2512,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
         assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
         owner._queue.publish_capacity(32 * 1024 * 1024)
         sample[0] = ClockSample(format_instant(wall + timedelta(seconds=1)), 1_000_000_000)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
@@ -2473,7 +2529,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             ).fetchone() == (2, 2, 15)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         sample[0] = ClockSample(format_instant(wall + timedelta(seconds=2)), 2_000_000_000)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_epochs_v1"
@@ -2509,14 +2565,14 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM state_baseline_seeds_v1"
             ).fetchone() == (1,)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             seeds = connection.execute(
                 "SELECT fact_type, seed_cycle_id FROM state_baseline_seeds_v1 ORDER BY fact_type"
@@ -2590,10 +2646,10 @@ async def test_pending_baseline_seed_is_not_duplicated_by_later_state_change(tmp
 
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
         monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_cycle_two)
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner._pending_writes) == 1
         cycle_two = owner._pending_writes[0][0]
         (key,) = cycle_two.pending_seed_keys
@@ -2607,7 +2663,7 @@ async def test_pending_baseline_seed_is_not_duplicated_by_later_state_change(tmp
             source.state = "on"
             source.last_changed = datetime.now(UTC)
         monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", record_write)
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._blocked
         assert not cycle_two._blocked
         assert not owner._pending_writes
@@ -2621,7 +2677,7 @@ async def test_pending_baseline_seed_is_not_duplicated_by_later_state_change(tmp
                 "SELECT fact_bytes FROM cycle_facts_v1 WHERE cycle_id = 3"
             ).fetchall()
         assert any(json.loads(data)["fact"]["fact_type"] == key.fact_type for (data,) in facts)
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._blocked
         assert not owner._pending_writes
     finally:
@@ -2660,10 +2716,10 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
         for _ in range(5):
-            await owner.run_once()
+            await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_type, where_key FROM state_baseline_seeds_v1"
@@ -2717,9 +2773,9 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 512)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM state_baseline_seeds_v1"
@@ -2743,7 +2799,7 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
         batch._queue = owner._queue
         assert batch.can_admit_baseline(current.fact, order)
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM state_baseline_seeds_v1"
@@ -2772,7 +2828,7 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
     first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     first._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
-        await first.run_once()
+        await run_cycle(first)
     finally:
         await first.aclose()
         await runtime.aclose()
@@ -2793,9 +2849,9 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
         )
         try:
             assert second._queue.global_loss is restarted.open_global_epoch[1]
-            await second.run_once()
+            await run_cycle(second)
             second._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-            await second.run_once()
+            await run_cycle(second)
         finally:
             await second.aclose()
         with connect(path) as connection:
@@ -2837,11 +2893,11 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             epochs = connection.execute(
                 "SELECT epoch_id, open_slot FROM global_queue_loss_epochs_v1 "
@@ -2877,7 +2933,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
 
         monkeypatch.setattr(owner, "_try_global_close", close_after_unrelated_failure)
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        await owner.run_once()
+        await run_cycle(owner)
         assert injected
         assert owner._global_closure is not None
         with connect(path) as connection:
@@ -2927,7 +2983,7 @@ async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, mon
 
     monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_twice)
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._queue.pending_orders
         assert not owner._read_producer_accounting(
             format_instant(datetime.now(UTC))
@@ -2936,14 +2992,14 @@ async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, mon
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (0,)
-        await owner.run_once()
+        await run_cycle(owner)
         assert max(order.cycle_id for order in owner._queue.pending_orders) == 2
         assert len(owner._pending_writes) == 2
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (0,)
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._pending_writes
         assert not owner._queue.pending_orders
         assert calls == 3
@@ -2965,7 +3021,7 @@ async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, mon
             failed = await runtime.writer_host.wait(unrelated)
             assert isinstance(failed.error, RuntimeError)
             runtime.writer_host.settle(unrelated, failed, retained=False)
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner._pending_writes) == 1
         assert calls == 3
         with connect(path) as connection:
@@ -3008,7 +3064,7 @@ async def test_later_cycle_overflow_resolves_earlier_pending_obligation(tmp_path
 
     monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_once)
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         first_batch = owner._pending_writes[0][0]
         assert first_batch.cycle_id == 1
         resolutions = []
@@ -3020,7 +3076,7 @@ async def test_later_cycle_overflow_resolves_earlier_pending_obligation(tmp_path
 
         monkeypatch.setattr(owner._accounting, "dispatch", capture_dispatch)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._pending_writes
         assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
         assert owner._accounting._first_loss_declared_sequence is not None
@@ -3077,16 +3133,16 @@ async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, 
 
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
         monkeypatch.setattr(GlobalEpochClosureWrite, "__call__", fail_twice)
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._global_closure is not None
         with connect(path) as connection:
             marker_count = connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone()
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._global_closure is not None
         assert len(owner._pending_writes) == 1
         assert owner._pending_writes[0][0].cycle_id == 3
@@ -3095,7 +3151,7 @@ async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, 
                 connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()
                 == marker_count
             )
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._pending_writes
         with connect(path) as connection:
             assert connection.execute(
@@ -3140,7 +3196,7 @@ async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, mon
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
-        await owner.run_once()
+        await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
         original_wait = runtime.writer_host.wait
         calls = 0
@@ -3158,11 +3214,11 @@ async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, mon
 
         monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
         with pytest.raises(asyncio.CancelledError):
-            await owner.run_once()
+            await run_cycle(owner)
         assert calls == 2
         assert runtime.writer_host.active is None
         with pytest.raises(RuntimeError, match="closed or blocked"):
-            await owner.run_once()
+            await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_closures_v1"
@@ -3197,7 +3253,7 @@ async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, ca
         lambda _sensor, _when: AssessedSensorReading(False, None, None, ("device_class_drift",)),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         assert any("device_class_drift" in record.getMessage() for record in caplog.records)
     finally:
         await owner.aclose()
@@ -3230,9 +3286,9 @@ async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypa
     monkeypatch.setattr(owner._reader, "assess", failed_read)
     try:
         with pytest.raises(ValueError, match="HA read failed"):
-            await owner.run_once()
+            await run_cycle(owner)
         with pytest.raises(RuntimeError, match="closed or blocked"):
-            await owner.run_once()
+            await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
     finally:
@@ -3278,11 +3334,11 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
     try:
         owner.start()
         assert captured["entities"] == ("binary_sensor.motion", "light.lamp")
-        await owner._task
+        await drain(owner)
         states.get("binary_sensor.motion").state = "on"
         states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
         captured["callback"](object())
-        await owner._task
+        await drain(owner)
         with connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (11,)
     finally:
@@ -3313,7 +3369,7 @@ async def test_closed_cycle_cannot_write_again(tmp_path):
     try:
         await owner.aclose()
         with pytest.raises(RuntimeError, match="closed or blocked"):
-            await owner.run_once()
+            await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
     finally:
@@ -3351,8 +3407,8 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(tmp_p
     )
     monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
     try:
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         with connect(path) as connection:
             boundaries = connection.execute(
                 "SELECT boundary, when_utc FROM clock_gap_boundaries_v1 ORDER BY boundary DESC"
@@ -3416,12 +3472,12 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
         return original(self, connection)
 
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         monkeypatch.setattr(ClockGapBoundaryWrite, "__call__", fail_selected_boundaries)
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner._pending_writes) == 1
         assert owner._gap_retry_failed
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner._pending_writes) == 2
         with connect(path) as connection:
             assert connection.execute(
@@ -3452,7 +3508,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
             lambda: ClockSample(format_instant(later), 2_000_000_000),
         )
         failed_calls.add(calls + 1)
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner._pending_writes) == 1
         with connect(path) as connection:
             assert connection.execute(
@@ -3486,7 +3542,7 @@ async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monk
     sample = [ClockSample(format_instant(wall), 0)]
     monkeypatch.setattr(owner._clock._source, "sample", lambda: sample[0])
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._clock_recurrence.start() is None
         sample[0] = ClockSample(format_instant(wall + timedelta(seconds=60)), 60_000_000_000)
         owner._clock_recurrence._on_due(None)
@@ -3495,6 +3551,92 @@ async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monk
             assert connection.execute(
                 "SELECT observed_at FROM continuity_watermark_v1"
             ).fetchone() == (sample[0].wall,)
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cycle_completes_while_clock_watermark_worker_is_blocked(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "watermark-blocked.sqlite3")
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="watermark-blocked-install",
+        change_set_fingerprint="watermark-blocked-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    entered, released = Event(), Event()
+    original = ContinuityWatermarkWrite.__call__
+
+    def held_watermark(self, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(self, connection)
+
+    wall = datetime.now(UTC)
+    sample = [ClockSample(format_instant(wall), 0)]
+    monkeypatch.setattr(owner._clock._source, "sample", lambda: sample[0])
+    try:
+        await run_cycle(owner)
+        assert owner._clock_recurrence.start() is None
+        monkeypatch.setattr(ContinuityWatermarkWrite, "__call__", held_watermark)
+        sample[0] = ClockSample(format_instant(wall + timedelta(seconds=60)), 60_000_000_000)
+        owner._clock_recurrence._on_due(None)
+        assert await asyncio.to_thread(entered.wait, 5)
+        await asyncio.wait_for(owner.run_once(), 5)
+        released.set()
+        await owner._clock_recurrence.wait_idle()
+        await settle_writes(owner)
+        assert not owner._blocked
+    finally:
+        released.set()
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_aclose_flushes_last_sealed_batch(tmp_path):
+    path = tmp_path / "aclose-flush.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="aclose-flush-install",
+        change_set_fingerprint="aclose-flush-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        await owner.aclose()
+        with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (1,)
@@ -3525,7 +3667,7 @@ async def test_periodic_watermark_inventory_uses_owner_generation(tmp_path):
     observed_at = format_instant(datetime.now(UTC))
     try:
         assert not owner._read_producer_accounting(observed_at).inventory_complete
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._read_producer_accounting(observed_at).inventory_complete
         hass.is_running = False
         assert not owner._read_producer_accounting(observed_at).inventory_complete
@@ -3578,13 +3720,13 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
     monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
     try:
         with pytest.raises(asyncio.CancelledError):
-            await owner.run_once()
+            await run_cycle(owner)
         assert calls == 2
         assert runtime.writer_host.active is None
         with connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (6,)
         with pytest.raises(RuntimeError, match="closed or blocked"):
-            await owner.run_once()
+            await run_cycle(owner)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -3621,7 +3763,7 @@ async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monk
     )
     monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         original_wait = runtime.writer_host.wait
         waits = 0
 
@@ -3636,11 +3778,11 @@ async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monk
 
         monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
         with pytest.raises(asyncio.CancelledError):
-            await owner.run_once()
+            await run_cycle(owner)
         assert waits == 2
         assert runtime.writer_host.active is None
         with pytest.raises(RuntimeError, match="closed or blocked"):
-            await owner.run_once()
+            await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT boundary FROM clock_gap_boundaries_v1"
@@ -3680,8 +3822,8 @@ async def test_replacement_owner_inherits_closed_process_interruption(tmp_path):
     )
     first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await first.run_once()
-        await first.run_once()
+        await run_cycle(first)
+        await run_cycle(first)
         assert first._interruption_closed
     finally:
         await first.aclose()
@@ -3690,7 +3832,7 @@ async def test_replacement_owner_inherits_closed_process_interruption(tmp_path):
     )
     try:
         assert replacement._interruption_closed
-        await replacement.run_once()
+        await run_cycle(replacement)
         await asyncio.sleep(0)
         assert "process_interruption" not in health._degradations
         with connect(path) as connection:

@@ -2,12 +2,12 @@
 
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
 from time import monotonic
-from typing import Mapping, Protocol, cast
+from typing import Protocol, cast
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -199,6 +199,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _actuator_generation_fingerprint: str
     _holds: DivergenceHoldManager
     _target_anchors: dict[ChannelKey, RoutineApplyStep]
+    _admitted_apply_steps: set[str]
     _scheduler: AtJobScheduler
     _apply: RoutineApplyOwner
     _apply_deadlines: dict[ChannelKey, str]
@@ -433,6 +434,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._apply_due: list[tuple[ChannelKey, str]] = []
         self._apply_deadlines: dict[ChannelKey, str] = {}
         self._target_anchors: dict[ChannelKey, RoutineApplyStep] = {}
+        self._admitted_apply_steps: set[str] = set()
         self._accounting = AccountingInventory()
         self._run_id = uuid4().hex
         self._epoch_number = 1
@@ -1213,7 +1215,12 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 )
             else:
                 activation_id, admission, admission_codes, failed_actions = self._admit_evaluation(
-                    ctx, snapshot, evaluation, conflicts, held_keys, continuation_id or delayed_id
+                    ctx,
+                    snapshot,
+                    evaluation,
+                    conflicts,
+                    held_keys,
+                    continuation_id or delayed_id,
                 )
             if plan.delay_window is None:
                 keep_open = _keeps_continuation_open(evaluation, admission, admission_codes)
@@ -1431,6 +1438,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             admission = "blocked" if admission_codes else "admitted"
             if not admission_codes:
                 for step in prepared:
+                    if step.apply_step_id in self._admitted_apply_steps:
+                        continue
+                    self._admitted_apply_steps.add(step.apply_step_id)
                     previous_anchor = self._target_anchors.pop(step.key, None)
                     if previous_anchor is not None:
                         ctx.emit_target(
@@ -1500,7 +1510,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     ) -> None:
         ctx.batch.seal(completed, completed_at=self._clock.read_execution().cycle_instant)
         self._pending_writes.append((ctx.batch, completed, intake))
-        await self._flush_pending_write()
+        self._request_writer()
 
     async def _apply_phase(self, ctx: _CycleContext) -> None:
 

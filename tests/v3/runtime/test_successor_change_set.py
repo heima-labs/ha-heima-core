@@ -4459,7 +4459,7 @@ async def test_cancelled_successor_commit_publishes_durable_generation_before_re
                 change_set_fingerprint="rename-request",
                 reviewed_fingerprint=candidate.impact.fingerprint,
             )
-        assert wait_calls() == 2
+        assert wait_calls() == 3
         manifest = runtime.active_composition.producers.manifest
         assert manifest.previous_composed_generation_id == initial.composed_generation_id
         assert runtime.active_composition.registry.rooms.by_id["living"].display_name == "Lounge"

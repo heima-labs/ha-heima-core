@@ -252,6 +252,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         )
         self._reader = HASensorReader(hass.states)
         self._task: asyncio.Task[None] | None = None
+        self._writer_task: asyncio.Task[None] | None = None
+        self._writer_requested = False
         self._unsubscribe: Callable[[], None] | None = None
         self._authority_unsubscribe = (
             runtime.listen_reaction_authority(self.request_cycle) if self._routine_plans else None
@@ -287,6 +289,39 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     def _schedule_retry(self) -> None:
         if not self._closed and self._retry_timer is None:
             self._retry_timer = self._hass.loop.call_later(5, self._retry_due)
+
+    def _request_writer(self) -> None:
+        self._writer_requested = True
+        if self._writer_task is None or self._writer_task.done():
+            self._writer_task = asyncio.create_task(self._drain_writer())
+
+    async def _drain_writer(self) -> None:
+        while self._writer_requested:
+            self._writer_requested = False
+            try:
+                committed = await self._flush_pending_write()
+                if (
+                    not committed
+                    and self._batch_retry_failed
+                    and self._health_notifications is not None
+                ):
+                    self._health_notifications.deliver_uncommitted()
+                self._publish_health_diagnostics()
+            except Exception:
+                self._blocked = True
+                _LOGGER.exception("Heima V3 active HA writer blocked")
+                self._publish_health_diagnostics()
+                return
+
+    async def _wait_writer_idle(self) -> None:
+        task = self._writer_task
+        if task is None:
+            return
+        try:
+            await task
+        finally:
+            if task.done() and self._writer_task is task:
+                self._writer_task = None
 
     def _retry_due(self) -> None:
         self._retry_timer = None
@@ -518,9 +553,6 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         async with self._write_lock:
             await self._control.resolve_actors(self._hass, self._preview.registry.persons)
             await self._run_once_locked(deadline=deadline)
-            if self._health_notifications is not None:
-                if self._batch_retry_failed:
-                    self._health_notifications.deliver_uncommitted()
         self._publish_health_diagnostics()
 
     def _publish_health_diagnostics(self) -> None:
@@ -674,4 +706,5 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         task = self._task
         if task is not None:
             await task
+        await self._wait_writer_idle()
         self.committed_states.close()

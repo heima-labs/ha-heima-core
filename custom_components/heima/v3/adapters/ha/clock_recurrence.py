@@ -102,11 +102,7 @@ class HAClockGapRecurrence:
         while self._tick_pending:
             self._tick_pending = False
             try:
-                if self._write_lock is None:
-                    await self._compare_and_drain()
-                else:
-                    async with self._write_lock:
-                        await self._compare_and_drain()
+                await self._compare_and_drain()
             except Exception as error:  # noqa: BLE001 - report and keep recurrence alive
                 self._report(ClockRecurrenceFault(type(error).__qualname__, str(error)))
 
@@ -118,48 +114,84 @@ class HAClockGapRecurrence:
     async def _drain_one_tick(self, observed_at: EvidenceInstant) -> None:
         async with self._host.exclusive():
             while True:
-                attempt = self._gaps.dispatch(retry_failed=self._retry_failed)
+                if self._write_lock is None:
+                    attempt = self._gaps.dispatch(retry_failed=self._retry_failed)
+                else:
+                    async with self._write_lock:
+                        attempt = self._gaps.dispatch(retry_failed=self._retry_failed)
                 if attempt is None:
-                    self._retry_failed = False
+                    if self._write_lock is None:
+                        self._retry_failed = False
+                    else:
+                        async with self._write_lock:
+                            self._retry_failed = False
                     break
                 try:
                     gap_completion = await self._host.wait(attempt)
                 except BaseException:
                     gap_completion = await self._host.wait(attempt)
-                    self._gaps.settle(attempt, gap_completion)
-                    self._retry_failed = gap_completion.error is not None
+                    if self._write_lock is None:
+                        self._settle_gap(attempt, gap_completion)
+                    else:
+                        async with self._write_lock:
+                            self._settle_gap(attempt, gap_completion)
                     raise
-                self._gaps.settle(attempt, gap_completion)
+                if self._write_lock is None:
+                    self._settle_gap(attempt, gap_completion)
+                else:
+                    async with self._write_lock:
+                        self._settle_gap(attempt, gap_completion)
                 if gap_completion.error is not None:
-                    self._retry_failed = True
                     raise RuntimeError("Clock boundary write failed") from gap_completion.error
-                self._retry_failed = False
             watermark_attempt: WriterAttempt[ContinuityWatermarkResult] | None
-            if self._watermark_failed:
-                watermark_attempt = self._watermark.retry()
+            if self._write_lock is None:
+                watermark_attempt = self._dispatch_watermark(observed_at)
             else:
-                proof = self._read_producer_accounting(observed_at)
-                ProducerAccountingState.__post_init__(proof)
-                watermark_attempt = self._watermark.dispatch(
-                    observed_at,
-                    inventory_complete=proof.inventory_complete,
-                    producer_blocked_at=proof.producer_blocked_at,
-                )
+                async with self._write_lock:
+                    watermark_attempt = self._dispatch_watermark(observed_at)
             if watermark_attempt is not None:
                 try:
                     watermark_completion = await self._host.wait(watermark_attempt)
                 except BaseException:
                     watermark_completion = await self._host.wait(watermark_attempt)
-                    self._watermark.settle(watermark_attempt, watermark_completion)
-                    self._watermark_failed = watermark_completion.error is not None
+                    if self._write_lock is None:
+                        self._settle_watermark(watermark_attempt, watermark_completion)
+                    else:
+                        async with self._write_lock:
+                            self._settle_watermark(watermark_attempt, watermark_completion)
                     raise
-                self._watermark.settle(watermark_attempt, watermark_completion)
+                if self._write_lock is None:
+                    self._settle_watermark(watermark_attempt, watermark_completion)
+                else:
+                    async with self._write_lock:
+                        self._settle_watermark(watermark_attempt, watermark_completion)
                 if watermark_completion.error is not None:
-                    self._watermark_failed = True
                     raise RuntimeError(
                         "Continuity watermark write failed"
                     ) from watermark_completion.error
-                self._watermark_failed = False
+
+    def _settle_gap(self, attempt, completion) -> None:
+        self._gaps.settle(attempt, completion)
+        self._retry_failed = completion.error is not None
+
+    def _dispatch_watermark(
+        self, observed_at: EvidenceInstant
+    ) -> WriterAttempt[ContinuityWatermarkResult] | None:
+        if self._watermark_failed:
+            return self._watermark.retry()
+        proof = self._read_producer_accounting(observed_at)
+        ProducerAccountingState.__post_init__(proof)
+        return self._watermark.dispatch(
+            observed_at,
+            inventory_complete=proof.inventory_complete,
+            producer_blocked_at=proof.producer_blocked_at,
+        )
+
+    def _settle_watermark(
+        self, attempt: WriterAttempt[ContinuityWatermarkResult], completion
+    ) -> None:
+        self._watermark.settle(attempt, completion)
+        self._watermark_failed = completion.error is not None
 
     async def wait_idle(self) -> None:
         task = self._task

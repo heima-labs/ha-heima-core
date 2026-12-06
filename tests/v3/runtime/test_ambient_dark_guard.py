@@ -25,7 +25,9 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FormulaStrategy,
     FusionRule,
 )
-from custom_components.heima.v3.runtime.light_state_translation import compiled_light_variant
+from custom_components.heima.v3.runtime.light_state_translation import (
+    compiled_light_variant,
+)
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityState,
     ReactionIdentity,
@@ -41,6 +43,7 @@ from custom_components.heima.v3.runtime.routine_decision import (
 )
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from tests.v3.support import registry_solar_candidate as solar
+from tests.v3.support.active_cycle_writer import drain, run_cycle
 from tests.v3.support.first_start_builders import (
     make_edit,
     routine_change_set,
@@ -223,10 +226,10 @@ async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_rev
     )
 
     async def cycle():
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
 
     def motion(state):
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
@@ -289,7 +292,8 @@ async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_rev
         ),
         pytest.param("vacancy", marks=pytest.mark.spec("CA4-202/S4")),
         pytest.param(
-            "manual", marks=(pytest.mark.spec("CA4-202/S5"), pytest.mark.spec("CA4-202/S16"))
+            "manual",
+            marks=(pytest.mark.spec("CA4-202/S5"), pytest.mark.spec("CA4-202/S16")),
         ),
     ],
 )
@@ -354,10 +358,10 @@ async def test_daylight_entry_continues_once_at_dusk_with_same_activation(tmp_pa
     )
 
     async def cycle():
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
 
     def decisions():
         with connect(tmp_path / "continuation.sqlite3") as connection:
@@ -476,7 +480,10 @@ SUN_BINDING = {
     "capability_id": "ambient_dark",
     "version": "1",
     "fact_type": "external.sun_dark",
-    "where": {"scope": "casa", "room_id": None},  # archive form (direct binding validation)
+    "where": {
+        "scope": "casa",
+        "room_id": None,
+    },  # archive form (direct binding validation)
 }
 
 
@@ -678,7 +685,10 @@ def test_power_on_member_requires_bound_occupancy(mixed):
     profile = next(item for item in change_set["edits"] if item["object_kind"] == "guard_profile")
     profile["payload"]["bindings"] = []
     code, path, _ = _staging_failure(change_set)
-    assert (code, path) == ("invalid_value", "/canonical_descriptor_configuration/guard_profile_id")
+    assert (code, path) == (
+        "invalid_value",
+        "/canonical_descriptor_configuration/guard_profile_id",
+    )
 
 
 @pytest.mark.parametrize(
@@ -686,7 +696,11 @@ def test_power_on_member_requires_bound_occupancy(mixed):
     [
         (
             "missing_occupancy",
-            ("invalid_value", "/canonical_descriptor_configuration/guard_profile_id", {}),
+            (
+                "invalid_value",
+                "/canonical_descriptor_configuration/guard_profile_id",
+                {},
+            ),
         ),
         ("duplicate", ("duplicate", "/bindings", {})),
         ("unordered", ("duplicate", "/bindings", {})),
@@ -707,7 +721,10 @@ def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
     elif bindings == "unordered":
         items.reverse()
     elif bindings == "unknown":
-        items[0] = {**dark, "capability": {**dark["capability"], "capability_id": "quiet_hours.v1"}}
+        items[0] = {
+            **dark,
+            "capability": {**dark["capability"], "capability_id": "quiet_hours.v1"},
+        }
     elif bindings == "extra_field":
         items[0] = {**dark, "previous_cycle": False}
     else:

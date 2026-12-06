@@ -122,7 +122,6 @@ class StartupRuntimeCore:
         self._reaction_authorities: (
             tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...] | None
         ) = None
-        self._reaction_authorities_dirty = True
         self._reaction_authority_revision = 0
         self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
@@ -165,7 +164,6 @@ class StartupRuntimeCore:
     def _publish_active(self, preview: ChangeSetPreview) -> None:
         self._active_composition = preview
         self._current_invalidated = preview.current_invalidated
-        self._reaction_authorities_dirty = True
         if self._active_listener is not None:
             self._active_listener(preview)
 
@@ -229,7 +227,7 @@ class StartupRuntimeCore:
         reviewed_fingerprint: str | None,
     ) -> ComposedGenerationManifest:
         """Commit a staged successor atomically against the exact active base."""
-        async with self._host.exclusive():  # noqa: SIM117 - keep writer and state leases separate
+        async with self._host.exclusive():
             if not actor_ref or not operation_id:
                 raise ValueError("Apply needs an authenticated actor and operation id")
             async with self._composition_lock:
@@ -377,6 +375,7 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                     self._composition_writer.settle(attempt, completion)
                     if completion.error is None:
+                        await self._reload_reaction_authorities_locked()
                         self._publish_active(committed)
                         self._successor_operations[operation_id] = (
                             change_set_fingerprint,
@@ -390,6 +389,7 @@ class StartupRuntimeCore:
                     raise RuntimeError(
                         "V3 successor composed generation commit failed"
                     ) from completion.error
+                await self._reload_reaction_authorities_locked()
                 self._publish_active(committed)
                 self._successor_operations[operation_id] = (
                     change_set_fingerprint,
@@ -421,7 +421,7 @@ class StartupRuntimeCore:
 
     async def commit_bootstrap_upgrade(self, preview: ChangeSetPreview) -> None:
         """Durably install one unreviewed code upgrade from the stored base."""
-        async with self._host.exclusive():
+        async with self._host.exclusive():  # noqa: SIM117 - keep writer and state leases separate
             async with self._composition_lock:
                 stored = self._stored_composition
                 if stored is None or self._active_composition is not None:
@@ -465,12 +465,15 @@ class StartupRuntimeCore:
                         completion = await self._host.wait(attempt)
                         self._composition_writer.settle(attempt, completion)
                         if completion.error is not None:
+                            await self._reload_reaction_authorities_locked()
                             self._publish_active(preview)
                         raise
                     self._composition_writer.settle(attempt, completion)
                     if completion.error is None:
+                        await self._reload_reaction_authorities_locked()
                         self._publish_active(preview)
                         return
+                    await self._reload_reaction_authorities_locked()
                     self._publish_active(preview)
                 raise RuntimeError(
                     "V3 bootstrap composed generation commit failed"
@@ -566,6 +569,7 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                     self._composition_writer.settle(attempt, completion)
                     if completion.error is None:
+                        await self._reload_reaction_authorities_locked()
                         self._publish_active(committed)
                         self._first_start_operation = (
                             operation_id,
@@ -578,6 +582,7 @@ class StartupRuntimeCore:
                 self._composition_writer.settle(attempt, completion)
                 if completion.error is not None:
                     raise RuntimeError("V3 composed generation commit failed") from completion.error
+                await self._reload_reaction_authorities_locked()
                 self._publish_active(committed)
                 self._first_start_operation = (
                     operation_id,
@@ -606,7 +611,7 @@ class StartupRuntimeCore:
         *,
         consent_authority_person_ids: tuple[str, ...] | None = None,
     ) -> GovernanceCommandResult:
-        async with self._host.exclusive():
+        async with self._host.exclusive():  # noqa: SIM117 - keep writer and state leases separate
             async with self._composition_lock:
                 attempt = self._host.dispatch(
                     "reaction_governance",
@@ -626,7 +631,7 @@ class StartupRuntimeCore:
                         "Reaction governance transaction failed"
                     ) from completion.error
                 if completion.value.outcome == "applied":
-                    self._reaction_authorities_dirty = True
+                    await self._reload_reaction_authorities_locked()
                     self._reaction_authority_revision += 1
                     for listener in tuple(self._authority_listeners):
                         listener()
@@ -642,7 +647,31 @@ class StartupRuntimeCore:
     def reaction_authority_revision(self) -> int:
         return self._reaction_authority_revision
 
-    async def _panel_governance_locked(self) -> PanelGovernanceSnapshot:
+    async def _reload_reaction_authorities_locked(self) -> None:
+        attempt = self._host.dispatch(
+            "reaction_authority_projection",
+            lambda connection: TransactionResult(
+                read_current_reaction_authorities(connection), False
+            ),
+            write_pending=False,
+            retry_failed=True,
+        )
+        try:
+            completion = await self._host.wait(attempt)
+        except BaseException:
+            completion = await self._host.wait(attempt)
+            self._host.settle(attempt, completion, retained=False)
+            raise
+        self._host.settle(attempt, completion, retained=False)
+        if completion.error is not None or completion.value is None:
+            raise RuntimeError("Reaction authority projection failed") from completion.error
+        self._reaction_authorities = completion.value
+
+    async def reload_reaction_authorities(self) -> None:
+        async with self._host.exclusive(), self._composition_lock:
+            await self._reload_reaction_authorities_locked()
+
+    def _panel_governance_locked(self) -> PanelGovernanceSnapshot:
         active = self._active_composition
         if active is None:
             return PanelGovernanceSnapshot(
@@ -652,25 +681,6 @@ class StartupRuntimeCore:
                 self._consent_authority_generation_id,
                 self._consent_authority_person_ids,
             )
-        if self._reaction_authorities_dirty:
-            attempt = self._host.dispatch(
-                "reaction_authority_projection",
-                lambda connection: TransactionResult(
-                    read_current_reaction_authorities(connection), False
-                ),
-                write_pending=False,
-            )
-            try:
-                completion = await self._host.wait(attempt)
-            except BaseException:
-                completion = await self._host.wait(attempt)
-                self._host.settle(attempt, completion, retained=False)
-                raise
-            self._host.settle(attempt, completion, retained=False)
-            if completion.error is not None or completion.value is None:
-                raise RuntimeError("Reaction authority projection failed") from completion.error
-            self._reaction_authorities = completion.value
-            self._reaction_authorities_dirty = False
         assert self._reaction_authorities is not None
         active_ids = {plan.reaction_id for plan in load_routine_plans(active.records[3])}
         heads = tuple(
@@ -691,13 +701,12 @@ class StartupRuntimeCore:
 
     async def panel_governance_snapshot(self) -> PanelGovernanceSnapshot:
         """Freeze the catalog and governance heads under the same composition lease."""
-        async with self._host.exclusive():
-            async with self._composition_lock:
-                return await self._panel_governance_locked()
+        async with self._host.exclusive(), self._composition_lock:
+            return self._panel_governance_locked()
 
     async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView:
-        """Load committed heads on a dirty boundary, then freeze without hot-path SQL."""
-        snapshot = await self.panel_governance_snapshot()
+        """Freeze the already loaded committed heads without writer I/O."""
+        snapshot = self._panel_governance_locked()
         if snapshot.modes is None:
             raise RuntimeError("No active Reaction configuration")
         return snapshot.modes

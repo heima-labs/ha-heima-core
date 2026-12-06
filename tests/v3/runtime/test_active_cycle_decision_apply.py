@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from sqlite3 import connect
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -22,13 +23,21 @@ from custom_components.heima.v3.adapters.ha.control_context_ingress import (
     HAControlContextIngress,
 )
 from custom_components.heima.v3.adapters.ha.diagnostics import _divergence_holds
-from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+from custom_components.heima.v3.adapters.ha.reaction_resources import (
+    reaction_descriptor_labels,
+)
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.contracts.payloads import PayloadErrorCode, PayloadValidationError
+from custom_components.heima.v3.contracts.payloads import (
+    PayloadErrorCode,
+    PayloadValidationError,
+)
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
-from custom_components.heima.v3.runtime import active_cycle_execution, divergence_hold_event
+from custom_components.heima.v3.runtime import (
+    active_cycle_execution,
+    divergence_hold_event,
+)
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -41,7 +50,9 @@ from custom_components.heima.v3.runtime.divergence_hold import (
     facet_fingerprint,
 )
 from custom_components.heima.v3.runtime.event_claim_admission import EventClaimAdmission
-from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
+from custom_components.heima.v3.runtime.history_view_requirement_staging import (
+    EventBufferStream,
+)
 from custom_components.heima.v3.runtime.in_process_continuity import InProcessContinuity
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityRequest,
@@ -49,14 +60,19 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionIdentity,
     freeze_reaction_authority,
 )
-from custom_components.heima.v3.runtime.routine_continuation import RoutineContinuationOwner
+from custom_components.heima.v3.runtime.routine_continuation import (
+    RoutineContinuationOwner,
+)
 from custom_components.heima.v3.runtime.routine_decision import (
     RoutineEvaluation,
     RoutineMember,
     StateTransitionInput,
     load_routine_plans,
 )
-from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueAttemptBatchWrite
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
+    QueueAttemptBatchWrite,
+)
+from tests.v3.support.active_cycle_writer import drain, run_cycle, settle_writes
 from tests.v3.support.first_start_builders import (
     make_change_set,
     routine_change_set,
@@ -98,7 +114,12 @@ def test_open_activation_waits_for_trigger_recovery_then_reuses_id():
     recorded = []
     snapshots = (
         (fact("absent"), fact("present"), fact("present"), fact("absent")),
-        (fact("present"), fact("present", False), fact("present", False), fact("absent")),
+        (
+            fact("present"),
+            fact("present", False),
+            fact("present", False),
+            fact("absent"),
+        ),
         (fact("present", False), fact("present"), fact("present"), fact("absent")),
         (fact("present"), fact("present"), fact("present"), fact("present")),
     )
@@ -183,7 +204,15 @@ def test_notification_only_continuation_retires_without_admission(monkeypatch):
         active_cycle_execution,
         "evaluate_routine",
         lambda plan, snapshot, *, delayed_ready=False, continuation=False: RoutineEvaluation(
-            plan, "generation", "notification_only", "snapshot", "eligible", (), (), (), True
+            plan,
+            "generation",
+            "notification_only",
+            "snapshot",
+            "eligible",
+            (),
+            (),
+            (),
+            True,
         ),
     )
     active_cycle_execution.ActiveCycleExecutionOwner._decision_phase(owner, None, None)
@@ -350,20 +379,20 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
             "living_lights",
             "vacancy_off",
         }
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         assert services.calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
         states.get("binary_sensor.motion").state = "off"
         states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             decisions = [
                 json.loads(blob)["fact"]["value"]["reaction_id"]
@@ -469,7 +498,10 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
 
     services = Services()
     hass = SimpleNamespace(
-        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+        states=states,
+        services=services,
+        loop=asyncio.get_running_loop(),
+        is_running=True,
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     hold_state = {"active": False}
@@ -486,14 +518,14 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
             lambda: held_view if hold_state["active"] else original_view,
         )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         states.get("light.lamp").state = "on"
         if permission_case == "withdrawn":
             owner._routine_plans = (
@@ -514,17 +546,17 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
         states.get("binary_sensor.casa_motion").state = (
             "off" if permission_case in ("guardless", "bound_absent", "hold_then_release") else "on"
         )
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         if permission_case == "hold_then_release":
             assert services.calls == []
             hold_state["active"] = False
-            await owner.run_once()
+            await run_cycle(owner)
             await asyncio.sleep(0.12)
             if owner._task is not None:
-                await owner._task
+                await drain(owner)
         assert services.calls == (
             [("light", "turn_off", {"entity_id": "light.lamp"})]
             if permission_case in ("valid", "guardless", "hold_then_release")
@@ -625,6 +657,7 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
         release.set()
         assert (await promotion).outcome == "applied"
         await cycle
+        await settle_writes(owner)
         with connect(path) as connection:
             assert (
                 connection.execute("SELECT COUNT(*) FROM cycle_commit_markers_v1").fetchone()[0] > 0
@@ -659,15 +692,15 @@ async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
-        await owner.run_once()
+        await run_cycle(owner)
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -677,9 +710,160 @@ async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
             for (data,) in rows
             if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
         ]
-        assert [item["outcome"] for item in decisions][-2:] == ["eligible", "not_triggered"]
+        assert [item["outcome"] for item in decisions][-2:] == [
+            "eligible",
+            "not_triggered",
+        ]
         assert all(item["execution_mode"] == "notification_only" for item in decisions)
     finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_routine_cycle_completes_while_writer_host_is_held(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "routine-host-held.sqlite3")
+    states = sample_states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="routine-host-held-install",
+        change_set_fingerprint="routine-host-held-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        assert owner._routine_plans
+        async with runtime.writer_host.exclusive():
+            await asyncio.wait_for(owner.run_once(), 5)
+            assert owner._pending_writes
+        await settle_writes(owner)
+        assert not owner._pending_writes
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["reuse_decision", "new_decision"])
+async def test_cycle_while_backlog_worker_is_blocked(tmp_path, monkeypatch, scenario):
+    path = tmp_path / "pending-decision.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="pending-decision-install",
+        change_set_fingerprint="pending-decision-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+
+    async def authority_view():
+        return automatic
+
+    runtime.frozen_reaction_authority = authority_view
+    calls = []
+
+    class Services:
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
+            calls.append((domain, service, data))
+
+    owner = HAActiveCycle(
+        SimpleNamespace(
+            states=states,
+            services=Services(),
+            loop=asyncio.get_running_loop(),
+            is_running=True,
+        ),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    entered, released = Event(), Event()
+    original = QueueAttemptBatchWrite.__call__
+
+    def held_batch(self, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(self, connection)
+
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        with connect(path) as connection:
+            committed_before = connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone()[0]
+        owner.request_cycle = lambda: None
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_batch)
+        if scenario == "reuse_decision":
+            states.get("light.lamp").state = "on"
+            for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+                states.get(entity_id).state = "on"
+                states.get(entity_id).last_reported = datetime.now(UTC)
+        await asyncio.wait_for(owner.run_once(), 5)
+        assert await asyncio.to_thread(entered.wait, 5)
+        if scenario == "new_decision":
+            for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+                states.get(entity_id).state = "on"
+                states.get(entity_id).last_reported = datetime.now(UTC)
+        await asyncio.wait_for(owner.run_once(), 5)
+        assert bool(calls) is (scenario == "new_decision")
+        assert len(owner._pending_writes) == 2
+        batches = [entry[0] for entry in owner._pending_writes]
+        phases = [
+            any(
+                record.prepared.fact.fact_type == "actuator.target_lifecycle"
+                for record in batch._facts.values()
+            )
+            for batch in batches
+        ]
+        assert phases == ([True, False] if scenario == "reuse_decision" else [False, True])
+        released.set()
+        await owner._writer_task
+        assert not owner._pending_writes
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (committed_before + 2,)
+    finally:
+        released.set()
         await owner.aclose()
         await runtime.aclose()
 
@@ -737,10 +921,10 @@ async def test_consented_entry_dispatches_before_failed_batch(tmp_path, monkeypa
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         original = QueueAttemptBatchWrite.__call__
 
         def fail_before_commit(self, connection):
@@ -751,7 +935,7 @@ async def test_consented_entry_dispatches_before_failed_batch(tmp_path, monkeypa
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         assert order == ["light", "batch"]
         assert owner._pending_writes
         assert owner.retry_queue.queued_facts
@@ -812,35 +996,38 @@ async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_p
 
     services = Services()
     hass = SimpleNamespace(
-        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+        states=states,
+        services=services,
+        loop=asyncio.get_running_loop(),
+        is_running=True,
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         assert services.calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
         assert not owner._apply.has_pending(("lamp", "on_off"))
         states.get("light.lamp").state = "off"
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner.hold_admission_view().entries) == 1
         assert len(services.calls) == 1
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "off"
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(services.calls) == 1
         with connect(path) as connection:
             rows = connection.execute(
@@ -869,7 +1056,7 @@ async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_p
             ),
             initial.layer5_generation_fingerprint,
         )
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner.hold_admission_view().entries == ()
         assert len(services.calls) == 1
         with connect(path) as connection:
@@ -948,14 +1135,17 @@ async def test_entry_fences_consent_observation_and_stale_authority(
 
     services = Services()
     hass = SimpleNamespace(
-        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+        states=states,
+        services=services,
+        loop=asyncio.get_running_loop(),
+        is_running=True,
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         if stale_authority:
             live_power = owner._live_power
 
@@ -967,7 +1157,7 @@ async def test_entry_fences_consent_observation_and_stale_authority(
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         assert services.calls == 0
         with connect(path) as connection:
             values = [
@@ -975,7 +1165,12 @@ async def test_entry_fences_consent_observation_and_stale_authority(
                 for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
                 if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
             ]
-        assert values[-1]["admission"] == expected_admission
+        if stale_authority:
+            assert [value for value in values if value["outcome"] == "eligible"][-1][
+                "admission"
+            ] == expected_admission
+        else:
+            assert values[-1]["admission"] == expected_admission
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -1031,21 +1226,24 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
 
     services = Services()
     hass = SimpleNamespace(
-        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+        states=states,
+        services=services,
+        loop=asyncio.get_running_loop(),
+        is_running=True,
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.08)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         assert services.calls == 1
         assert not owner._apply.has_pending(("lamp", "on_off"))
         assert owner.hold_admission_view().entries == ()
@@ -1068,7 +1266,7 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
             ("unconfirmed", "observation_timeout")
         ]
         states.get("light.lamp").state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
@@ -1115,7 +1313,7 @@ async def test_failed_hold_audit_keeps_cycle_and_blocks_continuity(tmp_path, mon
     hass.data["heima_active_cycle"] = owner
     try:
         assert owner.last_clock_comparison is None
-        await owner.run_once()
+        await run_cycle(owner)
         channel = owner._normalizer._channels[("lamp", "on_off")]
         owner.confirm_reaction_target(
             ConfirmedChannelTarget(
@@ -1159,7 +1357,7 @@ async def test_failed_hold_audit_keeps_cycle_and_blocks_continuity(tmp_path, mon
         monkeypatch.setattr(divergence_hold_event, "build_house_fact", fail_hold)
         monkeypatch.setattr(EventClaimAdmission, "check", refuse_hold)
         states.get("light.lamp").state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._blocked
         hold = owner.divergence_holds[0]
         assert hold.entry in owner._holds.view().entries
@@ -1183,14 +1381,15 @@ async def test_failed_hold_audit_keeps_cycle_and_blocks_continuity(tmp_path, mon
         assert attempted_at is not None
         assert owner._read_producer_accounting(None).producer_blocked_at == attempted_at
         stream = EventBufferStream(
-            "manual_hold.lifecycle", owner._preview.registry.actuators.by_id["lamp"].where
+            "manual_hold.lifecycle",
+            owner._preview.registry.actuators.by_id["lamp"].where,
         )
         continuity = owner._continuity.snapshot(owner._last_complete_intake.barrier, (stream,))
         assert len(continuity.stream_gaps[stream]) == 1
         assert continuity.stream_gaps[stream][0].reason == "required_stream_unavailable"
         assert continuity.stream_gaps[stream][0].interval.start == attempted_at
         assert continuity.stream_metadata_trustworthy[stream] is False
-        await owner.run_once()
+        await run_cycle(owner)
         assert not owner._blocked
     finally:
         await owner.aclose()
@@ -1299,7 +1498,7 @@ async def test_hold_diagnostics_follow_queued_lifecycle_acknowledgement(tmp_path
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     hass.data["heima_active_cycle"] = owner
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         channel = owner._normalizer._channels[("lamp", "on_off")]
         owner.confirm_reaction_target(
             ConfirmedChannelTarget(
@@ -1334,7 +1533,7 @@ async def test_hold_diagnostics_follow_queued_lifecycle_acknowledgement(tmp_path
 
         monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_hold_once)
         states.get("light.lamp").state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         assert failed
         queued = [
             item.fact
@@ -1350,7 +1549,7 @@ async def test_hold_diagnostics_follow_queued_lifecycle_acknowledgement(tmp_path
         assert hold["expected_fingerprint"] == queued[0].value["expected_fingerprint"]
         assert hold["observed_fingerprint"] == queued[0].value["observed_fingerprint"]
         assert hold["expected_fingerprint"] == facet_fingerprint(hold["expected_values"])
-        await owner.run_once()
+        await run_cycle(owner)
         written = _divergence_holds(hass)["entries"][0]
         assert written["durability_pending"] is False
         assert written["audit_discarded"] is False
@@ -1361,7 +1560,9 @@ async def test_hold_diagnostics_follow_queued_lifecycle_acknowledgement(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_confirmed_light_divergence_holds_then_expires_without_manual_claim(tmp_path):
+async def test_confirmed_light_divergence_holds_then_expires_without_manual_claim(
+    tmp_path,
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -1383,7 +1584,7 @@ async def test_confirmed_light_divergence_holds_then_expires_without_manual_clai
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         channel = owner._normalizer._channels[("lamp", "on_off")]
         owner.confirm_reaction_target(
             ConfirmedChannelTarget(
@@ -1400,11 +1601,11 @@ async def test_confirmed_light_divergence_holds_then_expires_without_manual_clai
             )
         )
         states.get("light.lamp").state = "on"
-        await owner.run_once()
+        await run_cycle(owner)
         assert len(owner.hold_admission_view().entries) == 1
         await asyncio.sleep(0.08)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         assert owner.hold_admission_view().entries == ()
         with connect(path) as connection:
             rows = connection.execute(
@@ -1466,10 +1667,10 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await first.run_once()
+        await run_cycle(first)
         await asyncio.sleep(0.12)
         if first._task is not None:
-            await first._task
+            await drain(first)
         assert first._routine_delay._occurrences
         first_action = next(iter(first._routine_delay._occurrences.values())).action_id
     finally:
@@ -1489,10 +1690,10 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
         )
     second = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await second.run_once()
+        await run_cycle(second)
         await asyncio.sleep(0.12)
         if second._task is not None:
-            await second._task
+            await drain(second)
         assert second._routine_delay._occurrences
         assert next(iter(second._routine_delay._occurrences.values())).action_id != first_action
         with connect(path) as connection:
@@ -1503,10 +1704,10 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
         assert after > before
         states.get("binary_sensor.motion").state = "unavailable"
         states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-        await second.run_once()
+        await run_cycle(second)
         await asyncio.sleep(0.12)
         if second._task is not None:
-            await second._task
+            await drain(second)
         assert next(iter(second._routine_delay._occurrences.values())).suspended
     finally:
         await second.aclose()
@@ -1556,14 +1757,14 @@ async def test_authority_retires_armed_vacancy_delay_on_next_cycle(tmp_path):
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         assert owner._routine_delay._occurrences
         assert any(job.owner == "layer5.delayed_action" for job in owner._scheduler.pending_jobs)
         authority_state["view"] = initial
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._routine_delay._occurrences == {}
         assert not any(
             job.owner == "layer5.delayed_action" for job in owner._scheduler.pending_jobs
@@ -1620,32 +1821,35 @@ async def test_authority_retires_pending_apply_and_ignores_late_deadline(tmp_pat
 
     owner = HAActiveCycle(
         SimpleNamespace(
-            states=states, services=Services(), loop=asyncio.get_running_loop(), is_running=True
+            states=states,
+            services=Services(),
+            loop=asyncio.get_running_loop(),
+            is_running=True,
         ),
         runtime,
         runtime.active_composition,
         control=NoBusControlIngress(),
     )
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         pending = owner._apply.pending_steps()
         assert len(pending) == 1
         job = owner._scheduler._pending[("layer5.pending_apply", pending[0].apply_step_id)]
         authority_state["view"] = initial
-        await owner.run_once()
+        await run_cycle(owner)
         assert owner._apply.pending_steps() == ()
         assert not any(
             item.owner == "layer5.pending_apply" for item in owner._scheduler.pending_jobs
         )
         job.callback(job.job)
-        await owner.run_once()
+        await run_cycle(owner)
         with connect(path) as connection:
             outcomes = [
                 fact["value"]
@@ -1661,7 +1865,9 @@ async def test_authority_retires_pending_apply_and_ignores_late_deadline(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_restart_drops_live_hold_and_first_light_observation_is_only_baseline(tmp_path):
+async def test_restart_drops_live_hold_and_first_light_observation_is_only_baseline(
+    tmp_path,
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -1683,7 +1889,7 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await first.run_once()
+        await run_cycle(first)
         observed = first._normalizer.snapshot("lamp", "on_off")
         assert observed is not None
         first.confirm_reaction_target(
@@ -1701,13 +1907,13 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
             )
         )
         states.get("light.lamp").state = "on"
-        await first.run_once()
+        await run_cycle(first)
         assert len(first.hold_admission_view().entries) == 1
     finally:
         await first.aclose()
     second = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
-        await second.run_once()
+        await run_cycle(second)
         assert second.hold_admission_view().entries == ()
         with connect(path) as connection:
             rows = connection.execute(
@@ -1781,20 +1987,23 @@ async def test_heima_confirmation_is_heima_origin_and_self_check_failure_is_diag
             lamp.context = context if edge_context == "heima" else SimpleNamespace(id="device")
 
     hass = SimpleNamespace(
-        states=states, services=Services(), loop=asyncio.get_running_loop(), is_running=True
+        states=states,
+        services=Services(),
+        loop=asyncio.get_running_loop(),
+        is_running=True,
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=control)
     try:
-        await owner.run_once()
+        await run_cycle(owner)
         await asyncio.sleep(0.12)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "on"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         if owner._task is not None:
-            await owner._task
+            await drain(owner)
         assert not owner._apply.has_pending(("lamp", "on_off"))
         with connect(path) as connection:
             rows = connection.execute(

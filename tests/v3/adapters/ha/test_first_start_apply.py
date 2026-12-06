@@ -41,7 +41,9 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
-from custom_components.heima.v3.runtime.layer6_recipient_staging import recipient_definitions
+from custom_components.heima.v3.runtime.layer6_recipient_staging import (
+    recipient_definitions,
+)
 from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
@@ -76,6 +78,7 @@ from custom_components.heima.v3.storage.sqlite_reaction_governance import (
     read_reaction_authority,
 )
 from tests.v3.support import first_start_builders as change_set_tests
+from tests.v3.support.active_cycle_writer import run_cycle
 from tests.v3.support.first_start_builders import (
     make_change_set,
     physical_room_and_casa_change_set,
@@ -342,7 +345,10 @@ async def test_restage_mismatch_clears_on_later_restart(tmp_path, monkeypatch):
         patcher.setattr(
             routine_reaction_staging,
             "validate_routine_channel_member",
-            lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+            lambda *args, **kwargs: {
+                **compile_member(*args, **kwargs),
+                "core_change": True,
+            },
         )
         first = await start_ha_runtime(path)
         try:
@@ -386,7 +392,10 @@ async def test_restage_mismatch_rejects_successor_before_write(tmp_path, monkeyp
     monkeypatch.setattr(
         routine_reaction_staging,
         "validate_routine_channel_member",
-        lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+        lambda *args, **kwargs: {
+            **compile_member(*args, **kwargs),
+            "core_change": True,
+        },
     )
     restarted = await start_ha_runtime(path)
     try:
@@ -425,7 +434,10 @@ async def test_excluded_delayed_reaction_schedules_and_calls_nothing(tmp_path, m
     monkeypatch.setattr(
         routine_reaction_staging,
         "validate_routine_channel_member",
-        lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+        lambda *args, **kwargs: {
+            **compile_member(*args, **kwargs),
+            "core_change": True,
+        },
     )
     restarted = await start_ha_runtime(path)
     owner = None
@@ -455,10 +467,10 @@ async def test_excluded_delayed_reaction_schedules_and_calls_nothing(tmp_path, m
             restarted.active_composition,
             control=NoBusControlIngress(),
         )
-        await owner.run_once()
+        await run_cycle(owner)
         motion.state = "off"
         motion.last_reported = datetime.now(UTC)
-        await owner.run_once()
+        await run_cycle(owner)
         assert not any(
             job.owner == "layer5.delayed_action" for job in owner._scheduler.pending_jobs
         )
@@ -557,7 +569,10 @@ async def test_mismatch_keeps_rejected_sensor_invalidation_in_memory(tmp_path, m
     monkeypatch.setattr(
         routine_reaction_staging,
         "validate_routine_channel_member",
-        lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+        lambda *args, **kwargs: {
+            **compile_member(*args, **kwargs),
+            "core_change": True,
+        },
     )
     restarted = await start_ha_runtime(path)
     try:
@@ -614,7 +629,10 @@ async def test_rejected_reaction_and_later_mismatch_both_excluded(tmp_path, monk
     monkeypatch.setattr(
         routine_reaction_staging,
         "validate_routine_channel_member",
-        lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+        lambda *args, **kwargs: {
+            **compile_member(*args, **kwargs),
+            "core_change": True,
+        },
     )
     restarted = await start_ha_runtime(path)
     try:
@@ -698,7 +716,10 @@ def test_first_reaction_skip_does_not_hide_later_mismatch(monkeypatch, first_sta
     monkeypatch.setattr(
         routine_reaction_staging,
         "validate_routine_channel_member",
-        lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+        lambda *args, **kwargs: {
+            **compile_member(*args, **kwargs),
+            "core_change": True,
+        },
     )
     if first_state == "profile_changed":
 
@@ -721,7 +742,10 @@ def test_first_reaction_skip_does_not_hide_later_mismatch(monkeypatch, first_sta
         invalidated=frozenset({"layer5:living_lights"})
         if first_state == "invalidated"
         else frozenset(),
-        generation_ids={"living_lights": "generation-one", "second_lights": "generation-two"},
+        generation_ids={
+            "living_lights": "generation-one",
+            "second_lights": "generation-two",
+        },
     )
     assert result.mismatched == (("second_lights", "generation-two"),)
 
@@ -740,7 +764,10 @@ async def test_mismatch_and_failed_writes_hold_both_causes_without_manifest_atte
     monkeypatch.setattr(
         routine_reaction_staging,
         "validate_routine_channel_member",
-        lambda *args, **kwargs: {**compile_member(*args, **kwargs), "core_change": True},
+        lambda *args, **kwargs: {
+            **compile_member(*args, **kwargs),
+            "core_change": True,
+        },
     )
     writes = 0
 
@@ -816,7 +843,12 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
             "capability_id": "household",
             "origin": "layer2",
             "fact_type": "presence.household",
-            "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
+            "where": {
+                "scope": "casa",
+                "room_id": None,
+                "zone_id": None,
+                "room_ids": None,
+            },
         }
     ]
     layer4["resolved_definitions"].append(presence)
@@ -853,7 +885,9 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
         return replace(snapshot, person_sources=(HAPersonSource("resident", "person.resident", 0),))
 
     monkeypatch.setattr(
-        restart_composition, "snapshot_registry_ha_with_persons", snapshot_without_trackers
+        restart_composition,
+        "snapshot_registry_ha_with_persons",
+        snapshot_without_trackers,
     )
     restarted = await start_ha_runtime(path)
     try:
@@ -1280,7 +1314,7 @@ async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path
                 change_set_fingerprint="edit-set-cancelled",
                 reviewed_fingerprint=preview.impact.fingerprint,
             )
-        assert calls == 2
+        assert calls == 3
         assert runtime.active_composition is not None
         manifest = runtime.active_composition.producers.manifest
         with connect(path) as connection:
