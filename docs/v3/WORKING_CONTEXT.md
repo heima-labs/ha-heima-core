@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-06
+## Verified state — 2026-12-07
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -80,36 +80,40 @@ HEAD changes.
 - FIX-CYCLE-CONTINUE-1: pending seed keys stay reserved across backlog cycles;
   one backlog dispatch path serves ordinary and overflow cycles.
 - FIX-HISTORY-MAINT HM-2a: active cycles seal queue batches and signal one writer
-  coordinator; routine admission remembers each apply step in process memory.
-  Authority snapshots are loaded before cycles read them.
+  coordinator. HM-2a-fix makes settlement effects atomic under `_write_lock`,
+  removes the admitted-step set, and fails authority closed after reload errors.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2a, complete (2026-12-06)
+## Current slice — FIX-HISTORY-MAINT HM-2a-fix, complete (2026-12-07)
 
-Base `14e5254b` (code base `35692530`), planning `81ff874a`. One
-active-cycle writer coordinator owns clock gaps, global closure, sealed backlog
-and post-commit effects. Cycles no longer await writer I/O. The clock recurrence
-releases the cycle lock during worker I/O. Frozen Reaction authority reads the
-in-memory projection, reloaded in governance, composition and bootstrap writer
-leases before active publication. A process-local admitted-step set prevents a
-second decision phase or dispatch for the same `apply_step_id` while its first
-batch is pending. The storage append-once check is unchanged.
+Base `12ca92a0`, planning `81ff874a`. Settled backlog deletion, notification
+and baseline/intake/closure state now share one `_write_lock` section, including
+the interrupted-wait path. Awaited closure writes follow it. A queued-cycle
+seed regression failed on the base and passes now. With a 20 ms worker delay,
+extra scheduled Fusion seeds explain the former six-seed mutmut baseline; the
+Sensor and channel receipts are checked by identity.
 
-Existing tests use the shared `run_cycle` / `drain` helpers to retain
-flush-before-return assertions. New regressions cover a blocked backlog worker,
-a blocked watermark worker, a routine cycle while `host.exclusive()` is held,
-repeated decision snapshots, failed-batch delivery, unexpected coordinator
-failure and `aclose` flushing the last sealed batch. Full gate:
-6,190 passed, one skipped; Ruff format/check, mypy, economy and diff check
-passed. CA4-234 coverage is informational; S1, S2, S3, S8 and S11 belong to
-retention scheduling/maintenance in HM-2b or later. Mutmut on
-`HAActiveCycle._drain_writer`: 8 killed, 1 timeout, 4 log-message-only
-survivors; the full mutmut statistics baseline limitation is recorded in
-`testing/HM2A_MUTATION_EVIDENCE.md`. No open spec question. No deployment.
-Unrelated audit/avatar files remain untracked. Next: HM-2b in a new session.
+Governance and composition commits fail closed if authority reload fails:
+cycles freeze a notification-only view for every active Reaction, revision and
+listeners still advance, and a separate writer-lease task retries. Revoke and
+first-start composition regressions pass; the revoke test failed on the base.
+The unbounded admitted-step set was removed. Its repeating-id test failures
+came from a delay stub returning the same consumed action on later cycles;
+the real delay owner marks the occurrence executed. No guard remains, so the
+skipped-path finding does not apply. D-HM-6 was amended in
+`IMPLEMENTATION_DECISIONS.md`.
+
+Changed: active cycle persistence/execution, startup authority, reaction
+configuration generation helper, two test files, implementation decisions,
+mutation evidence and this handoff. Full gate: 6,193 passed, one skipped;
+Ruff format/check, mypy, economy and diff check passed. CA4-234 coverage is
+informational; S1, S2, S3, S8 and S11 belong to HM-2b or later. Focused C-08
+counts and survivors are in `testing/HM2A_MUTATION_EVIDENCE.md`. No open spec
+question, deployment or public HA/persisted schema change. Unrelated audit/avatar
+files remain untracked. Next: HM-2b in a new session.
 
 Spec digest: L0 §4.3 / CA4-234: admission, evaluation and HA commands never
 wait for queue batches or maintenance. L0 §4.6: freeing queue space never
@@ -118,7 +122,8 @@ for a later end-of-cycle retry. L0 §4.4: continuity watermark recurrence is
 off the evaluation and HA-command paths. Layer 5 §6.1 appends a decision phase
 once per `apply_step_id`, including already-satisfied decisions; live command
 authority is process-local. D-FCC-1 flushes the sealed backlog in one
-transaction. D-HM-5 and D-HM-6 govern writer leases and authority snapshots.
+transaction. D-HM-5 requires atomic settlement effects under `_write_lock`;
+D-HM-6 governs dirty fail-closed authority projection and retry outside cycles.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
@@ -180,25 +185,6 @@ diff check passed. Spec coverage informational: CA4-224 S1/S7, CA4-225
 S2–S5, CA4-226 S3–S6 uncovered. C-08 focused mutmut killed both named
 mutants; function counts and survivors are in `testing/i8_n1_mutmut.md`.
 Open spec questions: none.
-
-## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
-
-Planning HEAD `e450c71a`; implementation base `36b58b1d`. Unrelated
-untracked files remain untouched. Spec digest: Layer 8 §6.6 and §16
-"Form presentation (CA4-198)" require forms from `forms/schema`; a closed
-vocabulary is a choice, never free text. A staged non-Reaction add reopens
-with its schema; a missing kind's schema is fetched and cached alongside
-loaded kinds. Reaction stays without a schema. The confirmed suggestion
-context is not restored. No spec question.
-
-Changed: `panel.js`, `schema-renderer.test.js`, the two generated panel
-files, and this handoff. All three Node regressions failed on the base for
-the expected omissions, then the focused file passed (40). `npm test`:
-130 passed; build passed. Full gate: 5,964 passed, one skipped; Ruff
-format/check, mypy (336 files), economy and diff check passed. Spec
-coverage did not run (no CA4 id). Mutmut did not apply (panel
-presentation, C-08). Open spec questions: none. Next: start the next
-approved slice in a new session with `v3-slice-start`. No deployment.
 
 ## Relevant decisions and limits
 

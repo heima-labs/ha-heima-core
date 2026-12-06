@@ -537,7 +537,11 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
                 raise ValueError("translation unavailable")
 
             monkeypatch.setattr(active_cycle_execution, "translate_light_state", no_translation)
-        monkeypatch.setattr(owner._routine_delay, "observe", lambda *args, **kwargs: "due-action")
+        monkeypatch.setattr(
+            owner._routine_delay,
+            "observe",
+            lambda *args, **kwargs: "due-action" if not services.calls else None,
+        )
         if permission_case == "hold_then_release":
             hold_state["active"] = True
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
@@ -571,13 +575,12 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
             for (data,) in rows
             if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
         ]
-        assert decisions[-1]["admission"] == (
-            "admitted"
-            if permission_case in ("valid", "guardless", "hold_then_release")
-            else "not_reached"
-            if permission_case == "bound_absent"
-            else "blocked"
-        )
+        if permission_case in ("valid", "guardless", "hold_then_release"):
+            assert sum(item["admission"] == "admitted" for item in decisions) == 1
+        else:
+            assert decisions[-1]["admission"] == (
+                "not_reached" if permission_case == "bound_absent" else "blocked"
+            )
         if permission_case in ("withdrawn", "translation_unavailable"):
             assert "actuator_capability_unavailable" in decisions[-1]["admission_suppression_codes"]
         if permission_case == "bound_absent":
@@ -665,6 +668,158 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
     finally:
         release.set()
         await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_committed_revoke_with_failed_reload_blocks_next_cycle(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "reload-revoke.sqlite3")
+    states = sample_states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="reload-revoke-install",
+        change_set_fingerprint="reload-revoke-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    reaction_id, generation_id, _ = (await runtime.frozen_reaction_authority()).active_modes[0]
+    promotion = await runtime.command_reaction_authority(
+        ReactionAuthorityRequest(
+            "promote", "reload-promote", "promotion", "admin", reaction_id, generation_id, None
+        ),
+        is_admin=True,
+    )
+    assert promotion.outcome == "applied"
+    assert (await runtime.frozen_reaction_authority()).active_modes[0][2] == (
+        "authorized_awaiting_household_consent"
+    )
+    runtime._reaction_authorities = (
+        (
+            ReactionIdentity(reaction_id, generation_id, True),
+            ReactionAuthorityState(promotion.resulting_ref, True, True, "resident"),
+        ),
+    )
+    calls = []
+
+    class Services:
+        async def async_call(self, domain, service, data, **kwargs):
+            calls.append((domain, service, data))
+
+    owner = HAActiveCycle(
+        SimpleNamespace(
+            states=states, services=Services(), loop=asyncio.get_running_loop(), is_running=True
+        ),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await run_cycle(owner)
+        original_reload = runtime._reload_reaction_authorities_locked
+
+        failures = 0
+
+        async def failed_reload():
+            nonlocal failures
+            failures += 1
+            if failures <= 2:
+                raise RuntimeError("read failed")
+            await original_reload()
+
+        monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", failed_reload)
+        revision = runtime.reaction_authority_revision
+        notified = []
+        runtime.listen_reaction_authority(lambda: notified.append(True))
+        revoke = await runtime.command_reaction_authority(
+            ReactionAuthorityRequest(
+                "disable",
+                "reload-disable",
+                "revocation",
+                "admin",
+                reaction_id,
+                generation_id,
+                promotion.resulting_ref,
+            ),
+            is_admin=True,
+        )
+        assert revoke.outcome == "applied"
+        assert runtime.reaction_authority_revision == revision + 1
+        assert notified
+        assert (await runtime.frozen_reaction_authority()).active_modes == (
+            (reaction_id, generation_id, "notification_only"),
+        )
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await run_cycle(owner)
+        assert calls == []
+        assert runtime._authority_reload_task is not None
+        await asyncio.wait_for(runtime._authority_reload_task, 3)
+        assert failures == 3
+        assert not runtime._reaction_authority_dirty
+        assert (await runtime.frozen_reaction_authority()).active_modes[0][2] != "automatic"
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_committed_composition_publishes_fail_closed_after_reload_error(
+    tmp_path, monkeypatch
+):
+    runtime = await start_ha_runtime(tmp_path / "reload-composition.sqlite3")
+    states = sample_states()
+    change_set = routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    original_reload = runtime._reload_reaction_authorities_locked
+    reads = 0
+
+    async def failing_once():
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise RuntimeError("read failed")
+        await original_reload()
+
+    monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", failing_once)
+    try:
+        await runtime.commit_first_start(
+            preview,
+            actor_ref="admin",
+            operation_id="reload-composition-install",
+            change_set_fingerprint="reload-composition-edit",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert runtime.active_composition is not None
+        assert runtime._reaction_authority_dirty
+        reaction_id, generation_id, mode = (await runtime.frozen_reaction_authority()).active_modes[
+            0
+        ]
+        assert mode == "notification_only"
+        assert generation_id.startswith("reaction-config-")
+        with connect(tmp_path / "reload-composition.sqlite3") as connection:
+            assert connection.execute(
+                "SELECT initial_configuration_generation_id FROM reaction_roots_v1 "
+                "WHERE reaction_id = ?",
+                (reaction_id,),
+            ).fetchone() == (generation_id,)
+        assert runtime._authority_reload_task is not None
+        await asyncio.wait_for(runtime._authority_reload_task, 3)
+        assert reads == 2
+        assert not runtime._reaction_authority_dirty
+    finally:
         await runtime.aclose()
 
 

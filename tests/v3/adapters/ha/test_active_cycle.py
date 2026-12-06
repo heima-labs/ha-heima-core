@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -2545,7 +2546,15 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
 @pytest.mark.asyncio
 async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
     tmp_path,
+    monkeypatch,
 ):
+    original_batch = QueueAttemptBatchWrite.__call__
+
+    def slow_batch(self, connection):
+        time.sleep(0.02)
+        return original_batch(self, connection)
+
+    monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", slow_batch)
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -2570,24 +2579,34 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
         await run_cycle(owner)
         with connect(path) as connection:
             assert connection.execute(
-                "SELECT count(*) FROM state_baseline_seeds_v1"
+                "SELECT count(*) FROM state_baseline_seeds_v1 "
+                "WHERE fact_type LIKE 'occupancy.evidence.motion.%' "
+                "OR fact_type LIKE 'actuator.channel_state.%'"
             ).fetchone() == (1,)
         await run_cycle(owner)
         with connect(path) as connection:
             seeds = connection.execute(
-                "SELECT fact_type, seed_cycle_id FROM state_baseline_seeds_v1 ORDER BY fact_type"
+                "SELECT fact_type, seed_cycle_id FROM state_baseline_seeds_v1 "
+                "WHERE fact_type LIKE 'occupancy.evidence.motion.%' "
+                "OR fact_type LIKE 'actuator.channel_state.%' ORDER BY fact_type"
             ).fetchall()
             assert len(seeds) == 2
-            assert {cycle for _, cycle in seeds} == {2, 3}
+            assert seeds[0][0].startswith("actuator.channel_state.")
+            assert seeds[1][0].startswith("occupancy.evidence.motion.")
+            assert seeds[0][1] > seeds[1][1]
             assert connection.execute(
-                "SELECT count(*) FROM state_baseline_seed_history_v1"
+                "SELECT count(*) FROM state_baseline_seed_history_v1 "
+                "WHERE fact_type LIKE 'occupancy.evidence.motion.%' "
+                "OR fact_type LIKE 'actuator.channel_state.%'"
             ).fetchone() == (2,)
             assert connection.execute(
                 "SELECT count(*) FROM state_baseline_seeds_v1 AS s "
                 "JOIN cycle_facts_v1 AS f ON f.run_id = s.seed_run_id "
-                "AND f.cycle_id = s.seed_cycle_id AND f.ordinal = s.seed_ordinal"
+                "AND f.cycle_id = s.seed_cycle_id AND f.ordinal = s.seed_ordinal "
+                "WHERE s.fact_type LIKE 'occupancy.evidence.motion.%' "
+                "OR s.fact_type LIKE 'actuator.channel_state.%'"
             ).fetchone() == (2,)
-        assert len(owner._seeded_keys) == 2
+        assert len(owner._seeded_keys) >= 2
         assert owner._queue.global_loss is None
     finally:
         await owner.aclose()
@@ -2595,7 +2614,7 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
 
     restarted = await start_ha_runtime(path)
     try:
-        assert len(restarted.current_baseline_identity_keys) == 2
+        assert len(restarted.current_baseline_identity_keys) >= 2
         assert restarted.stored_composition is not None
         candidate = stage_first_start_change_set(make_change_set(), area_names={}, states=states)
         restored = stage_change_set_preview(
@@ -2608,11 +2627,72 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
             hass, restarted, restarted.active_composition, control=NoBusControlIngress()
         )
         try:
-            assert len(recovered._seeded_keys) == 2
+            assert len(recovered._seeded_keys) >= 2
         finally:
             await recovered.aclose()
     finally:
         await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_settled_seed_is_visible_before_queued_cycle_takes_write_lock(tmp_path, monkeypatch):
+    path = tmp_path / "seed-settlement.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="seed-settlement-install",
+        change_set_fingerprint="seed-settlement-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    entered, released = Event(), Event()
+    original = QueueAttemptBatchWrite.__call__
+
+    def held_batch(self, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(self, connection)
+
+    class SettlementLock(asyncio.Lock):
+        armed = False
+
+        def release(self):
+            super().release()
+            if self.armed and not owner._pending_writes:
+                assert owner._seeded_keys
+
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await run_cycle(owner)
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_batch)
+        await owner.run_once()
+        assert await asyncio.to_thread(entered.wait, 5)
+        lock = SettlementLock()
+        owner._write_lock = lock
+        await lock.acquire()
+        released.set()
+        await asyncio.sleep(0.01)
+        queued_cycle = asyncio.create_task(owner.run_once())
+        lock.armed = True
+        lock.release()
+        await queued_cycle
+        await settle_writes(owner)
+        assert owner._seeded_keys
+    finally:
+        released.set()
+        if owner._write_lock.locked():
+            owner._write_lock.release()
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio
@@ -3721,7 +3801,8 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
     try:
         with pytest.raises(asyncio.CancelledError):
             await run_cycle(owner)
-        assert calls == 2
+        assert calls == 3
+        assert owner._interruption_closed
         assert runtime.writer_host.active is None
         with connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (6,)

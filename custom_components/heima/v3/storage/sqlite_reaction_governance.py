@@ -148,10 +148,7 @@ def append_initial_reactions(
         configuration = definition["configuration"]
         plan_fingerprint = definition["plan_fingerprint"]
         fingerprint = _reaction_configuration_fingerprint(definition)
-        generation_id = (
-            "reaction-config-"
-            + sha256(canonical_json_bytes((reaction_id, fingerprint))).hexdigest()
-        )
+        generation_id = reaction_configuration_generation_id(definition)
         connection.execute(
             "INSERT INTO reaction_roots_v1 VALUES (?, ?, ?, ?)",
             (reaction_id, generation_id, manifest.actor_ref, manifest.effective_at),
@@ -185,6 +182,21 @@ def _reaction_configuration_fingerprint(definition: dict[str, object]) -> str:
             )
         )
     ).hexdigest()
+
+
+def reaction_configuration_generation_id(definition: dict[str, object]) -> str:
+    """Use the staged successor id or the deterministic initial root id."""
+    staged = definition.get("configuration_generation_id")
+    if staged is not None:
+        return cast(str, staged)
+    return (
+        "reaction-config-"
+        + sha256(
+            canonical_json_bytes(
+                (definition["reaction_id"], _reaction_configuration_fingerprint(definition))
+            )
+        ).hexdigest()
+    )
 
 
 def append_reaction_successors(
