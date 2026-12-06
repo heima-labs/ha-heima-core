@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `e82fd69a`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `81ff874a`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -84,28 +84,30 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-1, blocked by spec gap (2026-12-06)
+## Current slice — FIX-HISTORY-MAINT HM-1, complete (2026-12-06)
 
-Base `f0093d3e`; planning `e82fd69a` unchanged. No implementation or tests ran.
-Only this handoff changed; unrelated untracked audit/avatar files remain untouched.
+Base `f0093d3e` plus gap handoff `5bd45256`; planning `81ff874a` adds
+CA4-235 for HM-3 only. Approved amended D-HM-1 and D-HM-2/3 are in
+IMPLEMENTATION_DECISIONS. Changed: cycle counter schema/backfill and batch
+due values; indexed selection, earliest deadline, due read and one-stream
+time/count/watermark steps; startup schema; old A3 pruning and unused HA entry
+point removed; affected storage tests migrated and new real-SQLite tests added.
+Economy baseline 24→28 records the temporary HM-2/HM-3 importer gap.
 
-Open spec question: D-HM-1 requires a durable footprint measurement and retained
-record bytes, and §4.3 scales later added bytes by their ratio. On an empty
-store, `fact_store_bytes` measures nonzero B-tree pages but retained record
-bytes are zero. If maintenance writes that first measurement, the ratio for
-the next batch is undefined. Should maintenance defer the measurement until
-record bytes become positive, or store a defined zero-denominator rule? If the
-latter, what ratio or due rule applies? The same case arises when all retained
-event records are evicted. Do not implement until the developer decides.
-
-Next: resolve the zero-byte measurement rule, then resume HM-1 with
-`v3-slice-start`. No code gates, mutmut or deployment for this blocked slice.
+Full CA4-234 gate: 6,171 passed, one skipped; Ruff format/check, mypy (347
+sources), economy and diff passed. Coverage informational: S1/S2/S3/S8/S11
+belong to HM-2. C-08 focused mutmut: 570 killed, 94 survived (78 message-only,
+15 equivalent/unchanged, one killed by a direct mutant test after the final
+assertion); 225 unchanged batch mutants not checked. Evidence:
+`testing/HM1_MUTATION_EVIDENCE.md`. No open spec question or deployment.
+Unrelated untracked audit/avatar files remain untouched. Next: HM-2 in a new
+session, starting with `v3-slice-start` and this handoff.
 
 Spec digest: L0 §4.3 / CA4-234: no fixed cadence or full retained-row scan;
 one-stream indexed steps, time then count then watermark; latest state and
 `ready` rows are protected. Batch and eviction update O(1) type counts and
-record bytes. D-HM-1 stores the last measurement durably; D-HM-2 backfills
-existing stores once; D-HM-3 estimates the watermark during deletion.
+record bytes. D-HM-1 stores a measurement only with positive record bytes;
+D-HM-2 backfills once; D-HM-3 estimates during deletion. CA4-235 is HM-3.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

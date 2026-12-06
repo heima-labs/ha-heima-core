@@ -17,11 +17,11 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding, open_global_loss
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
-from custom_components.heima.v3.storage.count_pruning import EnforceCountCeilings
 from custom_components.heima.v3.storage.prune_historical_seeds import (
     PruneHistoricalBaselineSeeds,
 )
 from custom_components.heima.v3.storage.read_global_queue_coverage import ReadGlobalQueueCoverage
+from custom_components.heima.v3.storage.retention_steps import CountRetentionStep, TimeRetentionStep
 from custom_components.heima.v3.storage.sqlite_baseline_validity import (
     BaselineSeedWrite,
     prepare_baseline_validity_schema,
@@ -49,7 +49,6 @@ from custom_components.heima.v3.storage.sqlite_retention_time_floors import (
     prepare_retention_time_floor_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from custom_components.heima.v3.storage.time_pruning import PruneExpiredFacts
 
 START = datetime(2026, 10, 17, tzinfo=UTC)
 STATE = LossStreamBinding("state.a", "state", "signal", Location("casa"))
@@ -233,7 +232,7 @@ def test_time_pruned_seed_ledger_remains_valid_for_later_supported_window(tmp_pa
     later = seed_fact(when=20, cycle=20)
     owner.run(CycleFactBatchWrite("run", CycleCommitMarker(20, at(20)), (later,)))
     cutoff_now = format_instant(START + timedelta(days=14, seconds=15))
-    owner.run(PruneExpiredFacts(cutoff_now, (RetentionTypeWindow("signal", ()),), lambda _t, v: v))
+    owner.run(TimeRetentionStep(cutoff_now, (RetentionTypeWindow("signal", ()),)))
     assert owner.run(
         lambda db: db.execute("SELECT count(*) FROM cycle_facts_v1 WHERE cycle_id = 12").fetchone()
     ) == (0,)
@@ -248,7 +247,7 @@ def test_count_pruned_seed_ledger_remains_valid_for_later_window(tmp_path):
     add_seed(owner, marker, seed_fact())
     later = seed_fact(when=20, cycle=20)
     owner.run(CycleFactBatchWrite("run", CycleCommitMarker(20, at(20)), (later,)))
-    owner.run(EnforceCountCeilings(("signal",), lambda _t, v: v, limit=1))
+    owner.run(CountRetentionStep(1))
     assert read(owner, 20, 30).status == "complete"
 
 

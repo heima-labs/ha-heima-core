@@ -99,13 +99,70 @@ def test_new_cycle_and_exact_retry_have_explicit_mutation_status(tmp_path, count
     db = writer(path)
     try:
         first = db.run(op)
-        assert first == CycleBatchResult("run-A", op.marker, True)
+        assert (first.run_id, first.marker, first.inserted) == ("run-A", op.marker, True)
+        assert first.count_due_types == ()
+        assert first.watermark_due is (count > 0)
+        assert first.newly_evictable == ((("signal", at()),) if count == 3 else ())
         assert first.inserted is True
         before = read(path)
         assert len(before[0]) == count and len(before[1]) == 1
         retry = db.run(op)
         assert retry.inserted is False and retry.marker == op.marker
         assert read(path) == before
+    finally:
+        db.close()
+
+
+def test_batch_reports_superseded_predecessor_and_exact_replay_leaves_counters(tmp_path):
+    db = writer(tmp_path / "cycles.db")
+    try:
+        first = CycleFactBatchWrite("run-A", CycleCommitMarker(1, at(1)), (item(cycle=1, when=1),))
+        assert db.run(first).newly_evictable == ()
+        second = CycleFactBatchWrite("run-A", CycleCommitMarker(2, at(3)), (item(cycle=2, when=3),))
+        result = db.run(second)
+        assert result.newly_evictable == (("signal", at(1)),)
+        before = db.run(
+            lambda connection: (
+                tuple(
+                    connection.execute(
+                        "SELECT fact_type, record_count, record_bytes FROM fact_type_retention_counters_v1"
+                    )
+                ),
+                connection.execute("SELECT record_bytes FROM fact_store_retention_v1").fetchone(),
+            )
+        )
+        replay = db.run(second)
+        assert replay.inserted is False
+        assert replay.newly_evictable == () and replay.count_due_types == ()
+        assert replay.watermark_due is False
+        assert (
+            db.run(
+                lambda connection: (
+                    tuple(
+                        connection.execute(
+                            "SELECT fact_type, record_count, record_bytes FROM fact_type_retention_counters_v1"
+                        )
+                    ),
+                    connection.execute(
+                        "SELECT record_bytes FROM fact_store_retention_v1"
+                    ).fetchone(),
+                )
+            )
+            == before
+        )
+    finally:
+        db.close()
+
+
+def test_batch_reports_first_of_two_new_state_records_as_evictable(tmp_path):
+    db = writer(tmp_path / "cycles.db")
+    try:
+        operation = CycleFactBatchWrite(
+            "run-A",
+            CycleCommitMarker(1, at(3)),
+            (item(1, cycle=1, when=2), item(2, cycle=1, when=3)),
+        )
+        assert db.run(operation).newly_evictable == (("signal", at(2)),)
     finally:
         db.close()
 

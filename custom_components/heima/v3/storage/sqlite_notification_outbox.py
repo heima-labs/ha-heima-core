@@ -1,6 +1,5 @@
 """Atomic notification outbox records and later delivery transitions."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from sqlite3 import Connection
 from typing import Literal
@@ -9,7 +8,6 @@ from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant, parse_instant
 from ..contracts.operational_event import OperationalEventValue
 from .queued_fact_codec import decode_queued_fact
-from .retained_fact_inventory import RetainedFactRow
 
 type OutboxPhase = Literal["prepared", "ready", "delivered", "retired"]
 
@@ -163,31 +161,3 @@ class TransitionOutboxRecord:
             (self.phase, self.updated_at, self.notification_kind, self.operation_id),
         ).close()
         return True
-
-
-def ready_outbox_protects_fact(
-    connection: Connection, notification_kind: str, operation_id: object
-) -> bool:
-    if not isinstance(operation_id, str):
-        return False
-    return (
-        connection.execute(
-            """SELECT 1 FROM notification_outbox_v1
-               WHERE notification_kind = ? AND operation_id = ? AND phase = 'ready'""",
-            (notification_kind, operation_id),
-        ).fetchone()
-        is not None
-    )
-
-
-def ready_outbox_protects_row(connection: Connection, row: RetainedFactRow) -> bool:
-    value = row.fact.value
-    if isinstance(value, Mapping):
-        context = value.get("context")
-    elif isinstance(value, OperationalEventValue):
-        context = value.context
-    else:
-        return False
-    return isinstance(context, Mapping) and ready_outbox_protects_fact(
-        connection, row.fact.fact_type, context.get("operation_id")
-    )

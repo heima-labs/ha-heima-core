@@ -13,7 +13,11 @@ from ..contracts.operational_event import OperationalEventValue
 from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.state_acceptance import CompletedCycleBoundary
+from .global_retention_watermark import DEFAULT_WATERMARK_BYTES
+from .history_record_selection import _where_projection, prepare_history_query_index
 from .sqlite_notification_outbox import prepare_notification_outbox_schema
+
+DEFAULT_COUNT_CEILING = 50_000
 
 
 def _transaction(connection: Connection) -> None:
@@ -61,7 +65,77 @@ def prepare_cycle_batch_schema(connection: Connection) -> None:
             PRIMARY KEY (fact_type, operation_id)
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE INDEX IF NOT EXISTS cycle_event_operations_by_cycle_v1
+           ON cycle_event_operations_v1 (run_id, cycle_id, fact_type, operation_id)"""
+    ).close()
     prepare_notification_outbox_schema(connection)
+    prepare_retention_counter_schema(connection)
+
+
+def prepare_retention_counter_schema(connection: Connection) -> None:
+    """Install counters once, backfilling an existing store with SQL aggregates."""
+    _transaction(connection)
+    present = connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'fact_type_retention_counters_v1'"
+    ).fetchone()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS fact_type_retention_counters_v1 (
+            fact_type TEXT PRIMARY KEY NOT NULL,
+            record_count INTEGER NOT NULL CHECK(record_count >= 0),
+            record_bytes INTEGER NOT NULL CHECK(record_bytes >= 0)
+        ) STRICT"""
+    ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS fact_store_retention_v1 (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            record_bytes INTEGER NOT NULL CHECK(record_bytes >= 0),
+            measured_footprint INTEGER CHECK(measured_footprint > 0),
+            measured_record_bytes INTEGER CHECK(measured_record_bytes > 0),
+            CHECK((measured_footprint IS NULL) = (measured_record_bytes IS NULL))
+        ) STRICT"""
+    ).close()
+    connection.execute(
+        """CREATE INDEX IF NOT EXISTS fact_type_retention_due_v1
+           ON fact_type_retention_counters_v1 (record_count, fact_type)"""
+    ).close()
+    if present is None:
+        if connection.execute("SELECT 1 FROM cycle_facts_v1 LIMIT 1").fetchone() is not None:
+            prepare_history_query_index(connection)
+            connection.execute(
+                """INSERT INTO fact_type_retention_counters_v1
+                   SELECT json_extract(fact_bytes, '$.fact.fact_type'), COUNT(*),
+                          SUM(length(fact_bytes)) FROM cycle_facts_v1
+                          INDEXED BY cycle_facts_history_lookup_v1
+                   GROUP BY json_extract(fact_bytes, '$.fact.fact_type')"""
+            ).close()
+    connection.execute(
+        """INSERT OR IGNORE INTO fact_store_retention_v1
+           SELECT 1, coalesce(sum(record_bytes), 0), NULL, NULL
+           FROM fact_type_retention_counters_v1"""
+    ).close()
+
+
+def watermark_due(connection: Connection, watermark_bytes: int = DEFAULT_WATERMARK_BYTES) -> bool:
+    row = connection.execute(
+        """SELECT record_bytes, measured_footprint, measured_record_bytes
+           FROM fact_store_retention_v1 WHERE id = 1"""
+    ).fetchone()
+    if row is None:
+        raise ValueError("Retention store counters are missing")
+    current, footprint, measured = row
+    return current > 0 and (footprint is None or footprint * current >= watermark_bytes * measured)
+
+
+def count_due_types(connection: Connection, limit: int = DEFAULT_COUNT_CEILING) -> tuple[str, ...]:
+    return tuple(
+        row[0]
+        for row in connection.execute(
+            """SELECT fact_type FROM fact_type_retention_counters_v1
+               WHERE record_count > ? ORDER BY fact_type""",
+            (limit,),
+        )
+    )
 
 
 def _append_once_key(item: PreparedPendingFact) -> tuple[str, str] | None:
@@ -126,6 +200,9 @@ class CycleBatchResult:
     run_id: str
     marker: CycleCommitMarker
     inserted: bool
+    newly_evictable: tuple[tuple[str, EvidenceInstant], ...] = ()
+    count_due_types: tuple[str, ...] = ()
+    watermark_due: bool = False
 
     def __post_init__(self) -> None:
         _namespace(self.run_id, self.marker)
@@ -194,10 +271,55 @@ class CycleFactBatchWrite:
             return CycleBatchResult(self.run_id, self.marker, False)
         if stored_facts:
             raise ValueError("Unmarked cycle already contains facts")
+        newly_evictable: dict[str, EvidenceInstant] = {}
+        state_items: dict[tuple[str, str], list[PreparedPendingFact]] = {}
+        added: dict[str, tuple[int, int]] = {}
+        for item in effective:
+            fact_type = item.fact.fact_type
+            count, size = added.get(fact_type, (0, 0))
+            added[fact_type] = (count + 1, size + len(item.encoded))
+            if item.candidate.kind == "state":
+                state_items.setdefault((fact_type, _where_projection(item.fact.where)), []).append(
+                    item
+                )
+            elif item.notification is None or item.notification.terminal_phase is not None:
+                previous = newly_evictable.get(fact_type)
+                if previous is None or item.fact.when < previous:
+                    newly_evictable[fact_type] = item.fact.when
+        for (fact_type, where), stream_items in state_items.items():
+            predecessor = connection.execute(
+                """SELECT json_extract(fact_bytes, '$.fact.when') FROM cycle_facts_v1
+                   WHERE kind = 'state' AND json_extract(fact_bytes, '$.fact.fact_type') = ?
+                     AND json_extract(fact_bytes, '$.fact.where') = ?
+                   ORDER BY json_extract(fact_bytes, '$.fact.when') DESC,
+                            cycle_id DESC, ordinal DESC, run_id DESC LIMIT 1""",
+                (fact_type, where),
+            ).fetchone()
+            candidate = (
+                predecessor[0]
+                if predecessor is not None
+                else (stream_items[0].fact.when if len(stream_items) > 1 else None)
+            )
+            if candidate is not None:
+                previous = newly_evictable.get(fact_type)
+                if previous is None or candidate < previous:
+                    newly_evictable[fact_type] = candidate
         connection.executemany(
             "INSERT INTO cycle_event_operations_v1 VALUES (?, ?, ?, ?, ?)",
             ((*key, self.run_id, self.marker.cycle_id) for key in new_operations),
         ).close()
+        for fact_type, (count, size) in added.items():
+            connection.execute(
+                """INSERT INTO fact_type_retention_counters_v1 VALUES (?, ?, ?)
+                   ON CONFLICT(fact_type) DO UPDATE SET
+                     record_count = record_count + excluded.record_count,
+                     record_bytes = record_bytes + excluded.record_bytes""",
+                (fact_type, count, size),
+            ).close()
+            connection.execute(
+                "UPDATE fact_store_retention_v1 SET record_bytes = record_bytes + ? WHERE id = 1",
+                (size,),
+            ).close()
         new_keys = {(fact_type, operation_id) for fact_type, operation_id, _ in new_operations}
         for item in effective:
             key = _append_once_key(item)
@@ -237,7 +359,14 @@ class CycleFactBatchWrite:
                VALUES (?, ?, ?)""",
             (self.run_id, self.marker.cycle_id, self.marker.completed_at),
         ).close()
-        return CycleBatchResult(self.run_id, self.marker, True)
+        return CycleBatchResult(
+            self.run_id,
+            self.marker,
+            True,
+            tuple(sorted(newly_evictable.items())),
+            count_due_types(connection),
+            watermark_due(connection),
+        )
 
 
 def probe_cycle_batch(

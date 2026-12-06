@@ -28,10 +28,14 @@ from custom_components.heima.v3.runtime.system_health_notification import (
     SYSTEM_HEALTH_TAG,
     system_health_fact,
 )
-from custom_components.heima.v3.storage.count_pruning import EnforceCountCeilings
 from custom_components.heima.v3.storage.global_retention_watermark import (
-    EnforceGlobalWatermark,
     fact_store_bytes,
+)
+from custom_components.heima.v3.storage.retention_due import earliest_evictable_instants
+from custom_components.heima.v3.storage.retention_steps import (
+    CountRetentionStep,
+    TimeRetentionStep,
+    WatermarkRetentionStep,
 )
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
@@ -54,7 +58,6 @@ from custom_components.heima.v3.storage.sqlite_retention_time_floors import (
     prepare_retention_time_floor_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from custom_components.heima.v3.storage.time_pruning import PruneExpiredFacts
 
 
 def at(seconds: int = 0):
@@ -392,6 +395,7 @@ def test_queue_discards_notification_as_one_item_without_outbox_row(tmp_path):
         db.close()
 
 
+@pytest.mark.spec("CA4-234/S7")
 def test_ready_fact_survives_time_pruning_until_delivery(tmp_path):
     path = tmp_path / "retention.sqlite"
     db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -408,18 +412,23 @@ def test_ready_fact_survives_time_pruning_until_delivery(tmp_path):
                 (LossStreamBinding("event.health", "event", "system.health", Location("casa")),)
             )
         )
-        db.run(batch((prepared(),)))
-        prune = PruneExpiredFacts(
+        inserted = db.run(batch((prepared(),)))
+        assert inserted.newly_evictable == ()
+        windows = (RetentionTypeWindow("system.health", ()),)
+        assert db.run(lambda connection: earliest_evictable_instants(connection, windows)) == ()
+        prune = TimeRetentionStep(
             at(30 * 86400),
             (RetentionTypeWindow("system.health", ()),),
-            lambda _kind, value: value,
         )
-        assert db.run(prune).deleted_by_type == (("system.health", 0),)
+        assert db.run(prune).deleted == 0
         assert len(rows(path)[0]) == 1
         transition = TransitionOutboxRecord("system.health", "a" * 64, "delivered", at(2))
         assert db.run(transition) is True
         assert db.run(transition) is False
-        assert db.run(prune).deleted_by_type == (("system.health", 1),)
+        assert db.run(lambda connection: earliest_evictable_instants(connection, windows)) == (
+            ("system.health", at(14 * 86400)),
+        )
+        assert db.run(prune).deleted == 1
         assert rows(path)[0] == ()
         assert rows(path)[1][0][2] == "delivered"
     finally:
@@ -462,8 +471,8 @@ def test_count_pruning_skips_ready_health_fact(tmp_path):
         later = RuntimeHealthOccurrence("b" * 64, 2, "restored", ("no_active_manifest",), at(1))
         db.run(batch((prepared(later, cycle=2),), cycle=2, completed=2))
         db.run(TransitionOutboxRecord("system.health", "b" * 64, "delivered", at(3)))
-        result = db.run(EnforceCountCeilings(("system.health",), lambda _kind, value: value, 1))
-        assert result[0].deleted == 1
+        result = db.run(CountRetentionStep(1))
+        assert result.deleted == 1
         assert rows(path)[0] == (("run-1", 1, 1),)
     finally:
         db.close()
@@ -501,7 +510,7 @@ def test_global_watermark_keeps_ready_health_fact(tmp_path):
             ).fact
             item = prepare_pending_fact(fact, AppendOrder(cycle, 1), "event")
             db.run(batch((item,), cycle=cycle, completed=cycle))
-        result = db.run(EnforceGlobalWatermark(lambda _kind, value: value, watermark))
+        result = db.run(WatermarkRetentionStep(watermark))
         assert result.deleted > 0
         assert rows(path)[0][0] == ("run-1", 1, 1)
     finally:

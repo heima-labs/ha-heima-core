@@ -19,6 +19,7 @@ from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 from custom_components.heima.v3.storage.prune_retention_metadata import (
     PruneObsoleteEarlyMarkers,
 )
+from custom_components.heima.v3.storage.retention_steps import TimeRetentionStep
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
@@ -39,7 +40,6 @@ from custom_components.heima.v3.storage.sqlite_retention_time_floors import (
     prepare_retention_time_floor_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from custom_components.heima.v3.storage.time_pruning import PruneExpiredFacts
 
 START = datetime(2026, 10, 17, tzinfo=UTC)
 STATE = LossStreamBinding("state", "state", "signal", Location("casa"))
@@ -101,13 +101,21 @@ def test_applied_time_prune_subsumes_event_and_state_markers(tmp_path):
     assert owner.run(PruneObsoleteEarlyMarkers(decode_value)) == 0
     cutoff_now = format_instant(START + timedelta(days=14, seconds=10))
     pruned = owner.run(
-        PruneExpiredFacts(
+        TimeRetentionStep(
             cutoff_now,
             (RetentionTypeWindow("signal", ()), RetentionTypeWindow("signal.event", ())),
-            decode_value,
         )
     )
-    assert pruned.deleted_by_type == (("signal", 1), ("signal.event", 1))
+    assert pruned.deleted == 1
+    assert (
+        owner.run(
+            TimeRetentionStep(
+                cutoff_now,
+                (RetentionTypeWindow("signal", ()), RetentionTypeWindow("signal.event", ())),
+            )
+        ).deleted
+        == 1
+    )
     assert owner.run(PruneObsoleteEarlyMarkers(decode_value)) == 2
     assert markers(owner) == (("state", None), ("event", None))
     assert owner.run(PruneObsoleteEarlyMarkers(decode_value)) == 0

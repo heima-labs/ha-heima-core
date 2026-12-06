@@ -13,7 +13,6 @@ from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.startup_runtime import RecoveryBootstrapSnapshot, StartupRuntimeCore
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.historical_result import HistoricalReadResult
-from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
 from ...storage.history_record_selection import prepare_history_query_index
 from ...storage.read_composed_generation import (
     read_current_invalidated_dependents,
@@ -78,6 +77,8 @@ _REQUIRED_TABLES = frozenset(
         "cycle_event_operations_v1",
         "notification_outbox_v1",
         "cycle_commit_markers_v1",
+        "fact_type_retention_counters_v1",
+        "fact_store_retention_v1",
         "clock_gap_boundaries_v1",
         "loss_stream_bindings_v1",
         "stream_queue_losses_v1",
@@ -105,6 +106,8 @@ _REQUIRED_TABLES = frozenset(
 _REQUIRED_INDEXES = frozenset(
     {
         "cycle_facts_history_lookup_v1",
+        "fact_type_retention_due_v1",
+        "cycle_event_operations_by_cycle_v1",
         "recovery_confirmation_one_open_v1",
     }
 )
@@ -293,46 +296,6 @@ class HAStartupRuntime(StartupRuntimeCore):
                 raise RuntimeError("V3 historical read failed") from completion.error
             if type(completion.value) is not HistoricalReadResult:
                 raise RuntimeError("V3 historical read lost its result")
-            return completion.value
-
-    async def maintain_history(
-        self, prepared: MaintainHistory, *, retry_failed: bool = False
-    ) -> HistoryMaintenanceResult:
-        """Run staged retention off the cycle path in one worker transaction."""
-        async with self._host.exclusive():
-            prepared.__post_init__()
-
-            def maintain(
-                connection: Connection,
-            ) -> TransactionResult[HistoryMaintenanceResult]:
-                result = prepared(connection)
-                mutated = bool(
-                    any(deleted for _, deleted in result.time.deleted_by_type)
-                    or any(item.deleted for item in result.count)
-                    or result.global_watermark.deleted
-                    or result.historical_seeds_pruned
-                    or result.early_markers_pruned
-                    or result.source_age_gaps_pruned
-                )
-                return TransactionResult(result, mutated)
-
-            attempt = self._host.dispatch(
-                "history_maintenance",
-                maintain,
-                write_pending=True,
-                retry_failed=retry_failed,
-            )
-            try:
-                completion = await self._host.wait(attempt)
-            except BaseException:
-                completion = await self._host.wait(attempt)
-                self._host.settle(attempt, completion, retained=completion.error is not None)
-                raise
-            self._host.settle(attempt, completion, retained=completion.error is not None)
-            if completion.error is not None:
-                raise RuntimeError("V3 history maintenance failed") from completion.error
-            if type(completion.value) is not HistoryMaintenanceResult:
-                raise RuntimeError("V3 history maintenance lost its result")
             return completion.value
 
 
