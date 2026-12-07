@@ -10,22 +10,33 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
-from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding, open_global_loss
-from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
-from custom_components.heima.v3.storage.prune_historical_seeds import (
-    PruneHistoricalBaselineSeeds,
+from custom_components.heima.v3.runtime.queue_loss import (
+    LossStreamBinding,
+    open_global_loss,
 )
-from custom_components.heima.v3.storage.read_global_queue_coverage import ReadGlobalQueueCoverage
-from custom_components.heima.v3.storage.retention_steps import CountRetentionStep, TimeRetentionStep
+from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.storage.metadata_retention import (
+    ProcessMetadataStep,
+    StreamMetadataStep,
+)
+from custom_components.heima.v3.storage.read_global_queue_coverage import (
+    ReadGlobalQueueCoverage,
+)
+from custom_components.heima.v3.storage.retention_steps import (
+    CountRetentionStep,
+    TimeRetentionStep,
+)
 from custom_components.heima.v3.storage.sqlite_baseline_validity import (
     BaselineSeedWrite,
     prepare_baseline_validity_schema,
 )
+from custom_components.heima.v3.storage.sqlite_clock_gaps import prepare_clock_gap_schema
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
@@ -36,6 +47,9 @@ from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
 from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     GlobalEpochWrite,
     prepare_global_queue_loss_schema,
+)
+from custom_components.heima.v3.storage.sqlite_process_interruption import (
+    prepare_process_interruption_schema,
 )
 from custom_components.heima.v3.storage.sqlite_queue_loss import (
     LossBindingWrite,
@@ -48,7 +62,12 @@ from custom_components.heima.v3.storage.sqlite_retention_time_floors import (
     RetentionTypeWindow,
     prepare_retention_time_floor_schema,
 )
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_source_age_gaps import (
+    prepare_source_age_gap_schema,
+)
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 
 START = datetime(2026, 10, 17, tzinfo=UTC)
 STATE = LossStreamBinding("state.a", "state", "signal", Location("casa"))
@@ -70,6 +89,9 @@ def writer(path):
         prepare_queue_loss_schema(connection)
         prepare_retention_time_floor_schema(connection)
         prepare_retention_marker_schema(connection)
+        prepare_source_age_gap_schema(connection)
+        prepare_clock_gap_schema(connection)
+        prepare_process_interruption_schema(connection)
         LossBindingWrite((STATE, EVENT))(connection)
 
     owner.run(schema)
@@ -200,7 +222,10 @@ def test_seed_from_wrong_invalidation_generation_is_unknown(tmp_path):
             "UPDATE state_baseline_seed_history_v1 SET invalidation_ordinal = 2"
         )
     )
-    assert read(owner, 15, 20).reasons == ("continuity_metadata_unknown", "queue_overflow")
+    assert read(owner, 15, 20).reasons == (
+        "continuity_metadata_unknown",
+        "queue_overflow",
+    )
 
 
 @pytest.mark.parametrize(
@@ -220,7 +245,10 @@ def test_broken_historical_fact_proof_is_unknown(tmp_path, sql):
     close(owner)
     add_seed(owner, marker, seed_fact())
     owner.run(lambda connection: connection.execute(sql))
-    assert read(owner, 15, 20).reasons == ("continuity_metadata_unknown", "queue_overflow")
+    assert read(owner, 15, 20).reasons == (
+        "continuity_metadata_unknown",
+        "queue_overflow",
+    )
 
 
 def test_time_pruned_seed_ledger_remains_valid_for_later_supported_window(tmp_path):
@@ -299,7 +327,9 @@ def test_property_later_seed_ends_every_prior_unseeded_epoch(seed_second):
         assert read(owner, seed_second, 45).status == "complete"
 
 
-def test_old_seed_reference_pruned_only_after_next_seed_exits_supported_window(tmp_path):
+def test_old_seed_reference_pruned_only_after_next_seed_exits_supported_window(
+    tmp_path,
+):
     owner = writer(tmp_path / "global.db")
     first = epoch()
     owner.run(GlobalEpochWrite("epoch", first))
@@ -312,19 +342,42 @@ def test_old_seed_reference_pruned_only_after_next_seed_exits_supported_window(t
 
     def prune_at(second):
         now = format_instant(START + timedelta(days=14, seconds=second))
-        return owner.run(
-            PruneHistoricalBaselineSeeds(now, (STATE,), (RetentionTypeWindow("signal", ()),))
-        )
+        return owner.run(StreamMetadataStep(now, (RetentionTypeWindow("signal", ()),))).deleted
 
     assert prune_at(32) == 0
     assert read(owner, 12, 19).status == "complete"
-    assert prune_at(33) == 1
+    retained_read = read(owner, 34, 45)
+    assert prune_at(34) == 1
     assert prune_at(40) == 0
     assert owner.run(
         lambda db: db.execute("SELECT epoch_id FROM state_baseline_seed_history_v1").fetchall()
     ) == [("later",)]
     assert read(owner, 33, 45).status == "complete"
+    assert read(owner, 34, 45) == retained_read
     assert read(owner, 12, 19).reasons == ("queue_overflow",)
+
+
+@pytest.mark.spec("CA4-235/S5")
+def test_epoch_discard_keeps_coverage_inside_retention(tmp_path):
+    owner = writer(tmp_path / "global.db")
+    first = epoch()
+    owner.run(GlobalEpochWrite("epoch", first))
+    close(owner)
+    add_seed(owner, first, seed_fact(), completed_when=20)
+    request = HistoryInterval(
+        format_instant(START + timedelta(days=14, seconds=13)),
+        format_instant(START + timedelta(days=14, seconds=20)),
+        True,
+        True,
+    )
+    reader = ReadGlobalQueueCoverage(request, (STATE,), True)
+    before = owner.run(reader)
+    now = format_instant(START + timedelta(days=14, seconds=13))
+    key = state_identity_key("signal", Location("casa"))
+    assert (
+        owner.run(ProcessMetadataStep(now, (RetentionTypeWindow("signal", ()),), (key,), None)) == 1
+    )
+    assert owner.run(reader) == before
 
 
 @seed(3145)
@@ -342,10 +395,8 @@ def test_property_seed_reference_pruning_follows_next_seed_floor(floor_second):
         close(owner, "later", when=30, cycle=30)
         add_seed(owner, second, seed_fact(when=33, cycle=33), "later")
         now = format_instant(START + timedelta(days=14, seconds=floor_second))
-        deleted = owner.run(
-            PruneHistoricalBaselineSeeds(now, (STATE,), (RetentionTypeWindow("signal", ()),))
-        )
-        assert deleted == int(floor_second >= 33)
+        deleted = owner.run(StreamMetadataStep(now, (RetentionTypeWindow("signal", ()),))).deleted
+        assert deleted == int(floor_second > 33)
         assert read(owner, 33, 45).status == "complete"
 
 

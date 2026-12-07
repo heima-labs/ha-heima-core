@@ -866,6 +866,15 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
        metadata join the same `AtJob`; one-stream and process-wide metadata steps after the
        record steps; adds prune code for queue-loss intervals, global epochs, clock gaps and
        process interruptions, and wires the existing marker, source-age gap and seed pruning.
+       Split (developer-approved 2026-12-07, P-13):
+       - **HM-3a — storage.** Discard-instant read for every metadata kind (with the marker and
+         global-epoch dependencies), one-stream and process-wide metadata steps through indexed
+         reads; replaces `prune_retention_metadata.py` (decodes every retained row),
+         `prune_source_age_gaps.py` and `prune_historical_seeds.py`. Consumer: HM-3b.
+       - **HM-3b — runtime.** The retention owner adds metadata instants to the one `AtJob`,
+         runs the metadata steps after the record steps, re-arms on closure, later record and
+         seed, supplies baseline keys and the current interruption id, and settles the runtime
+         baseline epoch after an epoch discard; §10.1 failure and writer share.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
    - **FIX-L0-DIAG-EMIT — Layer 0 diagnostics not emitted live.** At `e49394bd` no code emits
      `clock_regression` (Layer 0 §3.5) or `durable_queue_overflow` (§4.6), and

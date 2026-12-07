@@ -11,22 +11,37 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.contracts.observation_gaps import assess_observation_coverage
+from custom_components.heima.v3.contracts.observation_gaps import (
+    assess_observation_coverage,
+)
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding
-from custom_components.heima.v3.storage.prune_source_age_gaps import PruneSourceAgeGaps
+from custom_components.heima.v3.storage.metadata_retention import StreamMetadataStep
+from custom_components.heima.v3.storage.sqlite_baseline_validity import (
+    prepare_baseline_validity_schema,
+)
+from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
+    prepare_global_queue_loss_schema,
+)
 from custom_components.heima.v3.storage.sqlite_queue_loss import (
     LossBindingWrite,
     prepare_queue_loss_schema,
 )
-from custom_components.heima.v3.storage.sqlite_retention_time_floors import RetentionTypeWindow
+from custom_components.heima.v3.storage.sqlite_retention_markers import (
+    prepare_retention_marker_schema,
+)
+from custom_components.heima.v3.storage.sqlite_retention_time_floors import (
+    RetentionTypeWindow,
+)
 from custom_components.heima.v3.storage.sqlite_source_age_gaps import (
     ReadSourceAgeGaps,
     SourceAgeGapBoundary,
     SourceAgeGapBoundaryWrite,
     prepare_source_age_gap_schema,
 )
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 
 START = datetime(2026, 10, 17, tzinfo=UTC)
 REQUIRED = LossStreamBinding("required", "state", "light.on", Location("casa"))
@@ -40,7 +55,15 @@ def at(second):
 
 def owner(path):
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
-    writer.run(lambda db: (prepare_queue_loss_schema(db), prepare_source_age_gap_schema(db)))
+    writer.run(
+        lambda db: (
+            prepare_queue_loss_schema(db),
+            prepare_source_age_gap_schema(db),
+            prepare_global_queue_loss_schema(db),
+            prepare_baseline_validity_schema(db),
+            prepare_retention_marker_schema(db),
+        )
+    )
     writer.run(LossBindingWrite((REQUIRED, OTHER, EVENT)))
     return writer
 
@@ -131,11 +154,10 @@ def test_schema_and_reader_require_transaction(tmp_path):
 
 def prune(writer, *, at_second=10, pending=True):
     now = format_instant(START + timedelta(days=14, seconds=at_second))
-    return writer.run(
-        PruneSourceAgeGaps(now, (REQUIRED,), (RetentionTypeWindow("light.on", ()),), pending)
-    )
+    return writer.run(StreamMetadataStep(now, (RetentionTypeWindow("light.on", ()),))).deleted
 
 
+@pytest.mark.spec("CA4-235/S6")
 def test_closed_gap_pruned_at_supported_floor_and_old_read_is_unknown(tmp_path):
     writer = owner(tmp_path / "gaps.db")
     boundary(writer, "required", "old", "opening", 2)
@@ -144,12 +166,25 @@ def test_closed_gap_pruned_at_supported_floor_and_old_read_is_unknown(tmp_path):
     boundary(writer, "required", "new", "closing", 15)
     boundary(writer, "other", "kept", "opening", 3)
     boundary(writer, "other", "kept", "closing", 5)
-    assert prune(writer) == 1
+    retained_read = read(writer, 11, 20)
+    assert prune(writer, at_second=11) == 1
     assert prune(writer) == 0
     assert not read(writer, 2, 5).metadata_trustworthy
-    assert read(writer, 10, 20).metadata_trustworthy
-    assert [gap.interval.start for gap in read(writer, 10, 20).gaps] == [at(11)]
+    assert read(writer, 11, 20).metadata_trustworthy
+    current_read = read(writer, 11, 20)
+    interval = HistoryInterval(at(11), at(20), True, True)
+    assert assess_observation_coverage(
+        interval, current_read.gaps, metadata_trustworthy=current_read.metadata_trustworthy
+    ) == assess_observation_coverage(
+        interval, retained_read.gaps, metadata_trustworthy=retained_read.metadata_trustworthy
+    )
+    assert [gap.interval.start for gap in read(writer, 11, 20).gaps] == [at(11)]
     assert len(read(writer, 2, 5, bindings=(OTHER,)).gaps) == 1
+    assert writer.run(
+        lambda db: db.execute(
+            "SELECT pruned_through FROM source_age_gap_pruning_floor_v1 WHERE stream_ref = 'required'"
+        ).fetchone()
+    ) == (at(11),)
 
 
 def test_open_gap_and_pending_acknowledgement_block_pruning(tmp_path):
@@ -157,8 +192,7 @@ def test_open_gap_and_pending_acknowledgement_block_pruning(tmp_path):
     boundary(writer, "required", "open", "opening", 2)
     assert prune(writer) == 0
     assert len(read(writer, 10, 20).gaps) == 1
-    with pytest.raises(ValueError, match="pending boundaries"):
-        prune(writer, pending=False)
+    assert prune(writer, pending=False) == 0
 
 
 def test_pruned_floor_survives_restart_and_longer_retention_declaration(tmp_path):
@@ -172,13 +206,11 @@ def test_pruned_floor_survives_restart_and_longer_retention_declaration(tmp_path
     longer = format_instant(START + timedelta(days=14, seconds=10))
     assert (
         restarted.run(
-            PruneSourceAgeGaps(
+            StreamMetadataStep(
                 longer,
-                (REQUIRED,),
                 (RetentionTypeWindow("light.on", (Window(30 * 24 * 60 * 60),)),),
-                True,
             )
-        )
+        ).deleted
         == 0
     )
     assert not read(restarted, 2, 5).metadata_trustworthy
@@ -193,5 +225,5 @@ def test_property_closed_gap_through_floor_is_pruned(end):
         writer = owner(Path(directory) / "gaps.db")
         boundary(writer, "required", "g1", "opening", 0)
         boundary(writer, "required", "g1", "closing", end)
-        assert prune(writer) == 1
+        assert prune(writer, at_second=11) == 1
         assert not read(writer, 0, end).metadata_trustworthy

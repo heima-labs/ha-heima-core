@@ -88,28 +88,36 @@ HEAD changes.
   turns run time, count and watermark steps; footprint measurement is separate.
 - FIX-HISTORY-MAINT HM-2b-fix: closed cycles cannot rearm retention; watermark
   crossing stays above until a false due report or zero-byte measurement.
+- FIX-HISTORY-MAINT HM-3a: indexed metadata discard read and one-stream and
+  process-wide steps replace the three unused prune modules. HM-3b is next.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2b-fix, complete (2026-12-07)
+## Current slice — FIX-HISTORY-MAINT HM-3a, complete (2026-12-07)
 
-Base `d9039c9b`, planning `81ff874a`. Changed the runtime maintenance owner,
-HA close path, retention step and queue result shapes, and focused tests. No HA
-public contract or persisted schema changed. Full gate: 6,215 passed, one
-skipped; Ruff format/check, mypy, economy and diff check passed. CA4-234 S8
-awaits I9. C-08 with retention-focused tests: 204 killed, two equivalent
-revision-counter survivors. The unrestricted mutmut baseline failed on an
-unrelated recovery test. No open spec question. Unrelated audit/avatar files
-remain untracked. Next: HM-3 in a new session, beginning with `v3-slice-start`.
+Base `505558bc`, planning `81ff874a`. The approved HM-3a plan split is the
+only related pre-existing edit. Added metadata discard-instant read and
+one-stream/process-wide steps; replaced three prune modules and their inventory,
+and migrated storage tests. Focused storage suite passed. Full gate:
+6,255 passed, one skipped; Ruff format/check, mypy, economy and diff check
+passed. CA4-235 S7–S8 await HM-3b. C-08: 585 killed, 85 message-only;
+nine other survivors failed targeted rechecks after test additions (see
+`testing/HM3A_MUTATION_EVIDENCE.md`). No schema or HA public contract change;
+no open spec question. Preserve unrelated audit/avatar files. Next: HM-3b
+wires the new read and steps into the retention owner.
 
-Spec digest: L0 §4.3 time/count/watermark steps use one stream per transaction;
-earliest time job is strictly after oldest evictable when plus effective window.
-Alternate one D-FCC-1 queue flush and one maintenance turn while both have work.
-Failed steps retain due work and report §10.1 durable write failure. D-HM-4
-measurement is its own turn. D-HM-7 measures on a below-to-at/above watermark
-crossing, then uses the estimate. Ready outbox retirement re-arms the job.
+Spec digest: L0 §4.3 CA4-235: stream metadata uses its type window; process
+metadata uses the longest supplied window. Discard requires end strictly below
+retention floor; an open row has no instant. State marker waits for the oldest
+retained later record when an older predecessor remains. Epoch end is the later
+of closure and earliest subsequent seed for every supplied baseline key; an
+unseeded key blocks discard. Epochs discard oldest first with closures and
+seed rows. Current process interruption id stays. Source-age discard advances
+its pruning floor. A step is one writer transaction and decodes no fact value.
+HM-3b adds the metadata instant to the one `AtJob`, re-arms on a closure, later
+record or seed, runs metadata after record steps, and reports §10.1 failures.
 
 ## Previous slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
 
