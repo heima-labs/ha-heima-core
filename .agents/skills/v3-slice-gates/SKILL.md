@@ -17,6 +17,9 @@ bash scripts/v3_gates.sh CA4-<n> [CA4-<m> ...]
 - From phase S3 on: add `--coverage-gate` as the first argument. An uncovered scenario then
   fails the run.
 - Each uncovered scenario needs a one-line reason in the commit message, in every phase.
+- `compound-decisions` is INFO: it lists compound decisions on uncommitted changed lines. Apply
+  C-09 (`docs/v3/DEVELOPMENT_POLICY.md`) to each one. Run it with `--base <slice base>` for
+  committed work.
 
 Output: one `PASS`/`FAIL`/`INFO` line per gate, plus the last 40 lines of each gate that did not
 pass. Exit status is non-zero if a blocking gate fails. A full run takes about 70 seconds.

@@ -43,6 +43,7 @@ gate ruff-check 1 "$RUFF" check --config ruff-v3.toml custom_components/heima/v3
 gate mypy 1 "$PY" -m mypy --config-file mypy-v3.ini --explicit-package-bases custom_components/heima/v3 scripts/v3_audit_offline.py
 gate economy 1 "$PY" scripts/v3_code_economy.py --check
 gate diff-check 1 git diff --check
+gate compound-decisions 0 "$PY" scripts/v3_compound_decisions.py
 if [ "$#" -gt 0 ]; then
   gate spec-coverage "$coverage_gate" "$PY" scripts/check_v3_specs.py --coverage "$@" --spec-root "$SPEC_ROOT"
 fi
