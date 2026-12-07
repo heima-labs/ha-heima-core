@@ -64,6 +64,15 @@ requests. Therefore:
    a key, stream or binding in an existing family (buffer horizons, baseline keys, loss-stream
    bindings, ports, subscriptions) follows that family's pattern, belongs to the behavior that
    needs it, and is not a reason to stop.
+8. **Wait for long commands; do not poll them (approved 2026-12-07).** Each poll is a full
+   request that sends the whole context again. On 2026-12-07, polls with `write_stdin` used 17.7%
+   of all V3 input tokens (2,097 requests; 1,235 polls used `yield_time_ms: 1000`), mostly on
+   gates and mutmut. Therefore:
+   - Run `v3_gates.sh`, the full suite and mutmut with a wait that covers their expected run time
+     in one call.
+   - If the command is still running, poll with `yield_time_ms` of 30000 or more. Never poll at
+     1000–10000 ms.
+   - Do not poll to show progress. Read the output only when the command ends.
 
 ## Model selection before a V3 slice (approved 2026-11-11)
 
