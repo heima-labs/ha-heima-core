@@ -6,8 +6,16 @@ from sqlite3 import Connection
 from typing import Literal, TypeVar
 
 from ..contracts.deadlines import Unrepresentable
+from ..contracts.fact_state import FactIdentityKey
 from ..contracts.instants import EvidenceInstant
 from ..contracts.timing import AtJob
+from ..storage.metadata_retention import (
+    MetadataStepResult,
+    ProcessMetadataStep,
+    ProcessMetadataStepResult,
+    ReadMetadataDiscardInstant,
+    StreamMetadataStep,
+)
 from ..storage.retention_due import (
     RetentionDue,
     earliest_evictable_instants,
@@ -36,9 +44,16 @@ class RetentionArmResult:
     types: tuple[RetentionTypeWindow, ...]
     instants: tuple[tuple[str, EvidenceInstant], ...]
     due: RetentionDue
+    metadata_instant: EvidenceInstant | None = None
 
 
-def read_retention_arm(connection: Connection, *, include_due: bool = True) -> RetentionArmResult:
+def read_retention_arm(
+    connection: Connection,
+    *,
+    include_due: bool = True,
+    baseline_keys: tuple[FactIdentityKey, ...] = (),
+    current_interruption_id: int | None = None,
+) -> RetentionArmResult:
     if not connection.in_transaction:
         raise RuntimeError("Retention arm requires an explicit transaction")
     types = tuple(
@@ -49,21 +64,33 @@ def read_retention_arm(connection: Connection, *, include_due: bool = True) -> R
         types,
         earliest_evictable_instants(connection, types),
         read_retention_due(connection) if include_due else RetentionDue((), False),
+        ReadMetadataDiscardInstant(types, baseline_keys, current_interruption_id)(connection),
     )
 
 
 @dataclass(frozen=True, slots=True)
 class MaintenanceTurn:
-    phase: Literal["arm", "time", "count", "measure", "watermark"]
+    phase: Literal[
+        "arm", "time", "count", "measure", "watermark", "stream_metadata", "process_metadata"
+    ]
     write_pending: bool
     transaction: Callable[[Connection], TransactionResult[Callable[[], None]]]
 
 
-_Result = TypeVar("_Result", RetentionArmResult, RetentionStepResult, bool)
+_Result = TypeVar(
+    "_Result",
+    RetentionArmResult,
+    RetentionStepResult,
+    MetadataStepResult,
+    ProcessMetadataStepResult,
+    bool,
+)
 
 
 def _turn(
-    phase: Literal["arm", "time", "count", "measure", "watermark"],
+    phase: Literal[
+        "arm", "time", "count", "measure", "watermark", "stream_metadata", "process_metadata"
+    ],
     operation: Callable[[Connection], _Result],
     write_pending: bool,
     settle: Callable[[_Result], None],
@@ -91,10 +118,16 @@ class RetentionMaintenanceOwner:
         scheduler: AtJobScheduler,
         read_execution: Callable[[], ExecutionClockReading],
         request_writer: Callable[[], None],
+        baseline_keys: Callable[[], tuple[FactIdentityKey, ...]] = lambda: (),
+        current_interruption_id: Callable[[], int | None] = lambda: None,
+        settle_discarded_epochs: Callable[[tuple[str, ...]], None] = lambda _ids: None,
     ) -> None:
         self._scheduler = scheduler
         self._read_execution = read_execution
         self._request_writer = request_writer
+        self._baseline_keys = baseline_keys
+        self._current_interruption_id = current_interruption_id
+        self._settle_discarded_epochs = settle_discarded_epochs
         self._types: tuple[RetentionTypeWindow, ...] = ()
         self._deadline: EvidenceInstant | None = None
         self._arm_revision = 0
@@ -102,6 +135,9 @@ class RetentionMaintenanceOwner:
         self._arm_read_due = False
         self._time_running = False
         self._time_cursor: str | None = None
+        self._metadata_running = False
+        self._metadata_cursor: str | None = None
+        self._process_metadata_due = False
         self._count_due: set[str] = set()
         self._watermark_due = False
         self._watermark_above = False
@@ -114,7 +150,14 @@ class RetentionMaintenanceOwner:
 
     @property
     def due(self) -> bool:
-        return bool(self._arm_due or self._time_running or self._count_due or self._watermark_due)
+        return bool(
+            self._arm_due
+            or self._time_running
+            or self._count_due
+            or self._watermark_due
+            or self._metadata_running
+            or self._process_metadata_due
+        )
 
     def request_arm(self, *, include_due: bool = False) -> None:
         if self._closed:
@@ -124,6 +167,8 @@ class RetentionMaintenanceOwner:
         self._request_writer()
 
     def on_batch(self, result: QueueBatchRetentionResult) -> None:
+        if result.metadata_rearm:
+            self.request_arm()
         self._count_due.update(result.count_due_types)
         self._report_watermark(result.watermark_due)
         requirements = {item.fact_type: item.requirements for item in self._types}
@@ -197,10 +242,40 @@ class RetentionMaintenanceOwner:
                 self._settle_watermark,
                 lambda result: result.deleted > 0,
             )
+        if self._metadata_running:
+            return _turn(
+                "stream_metadata",
+                StreamMetadataStep(
+                    self._read_execution().cycle_instant, self._types, self._metadata_cursor
+                ),
+                True,
+                self._settle_stream_metadata,
+                lambda result: result.deleted > 0,
+            )
+        if self._process_metadata_due:
+            return _turn(
+                "process_metadata",
+                ProcessMetadataStep(
+                    self._read_execution().cycle_instant,
+                    self._types,
+                    self._baseline_keys(),
+                    self._current_interruption_id(),
+                ),
+                True,
+                self._settle_process_metadata,
+                lambda result: result.deleted > 0,
+            )
         if self._arm_due:
+            baseline_keys = self._baseline_keys()
+            interruption_id = self._current_interruption_id()
             return _turn(
                 "arm",
-                lambda connection: read_retention_arm(connection, include_due=self._arm_read_due),
+                lambda connection: read_retention_arm(
+                    connection,
+                    include_due=self._arm_read_due,
+                    baseline_keys=baseline_keys,
+                    current_interruption_id=interruption_id,
+                ),
                 False,
                 self._settle_arm,
                 lambda _result: False,
@@ -217,7 +292,10 @@ class RetentionMaintenanceOwner:
             self._count_due.update(result.due.count_types)
             self._report_watermark(result.due.watermark)
         self._arm_read_due = False
-        self._schedule(min((instant for _, instant in result.instants), default=None))
+        instants = [instant for _, instant in result.instants]
+        if result.metadata_instant is not None:
+            instants.append(result.metadata_instant)
+        self._schedule(min(instants, default=None))
 
     def _settle_measure(self, result: bool) -> None:
         self._measure_due = False
@@ -229,7 +307,18 @@ class RetentionMaintenanceOwner:
         self._time_cursor = result.stream_ref
         if result.stream_ref is None:
             self._time_running = False
-            self._arm_due = True
+            self._metadata_running = True
+
+    def _settle_stream_metadata(self, result: MetadataStepResult) -> None:
+        self._metadata_cursor = result.stream_ref
+        if result.stream_ref is None:
+            self._metadata_running = False
+            self._process_metadata_due = True
+
+    def _settle_process_metadata(self, result: ProcessMetadataStepResult) -> None:
+        self._settle_discarded_epochs(result.discarded_epoch_ids)
+        self._process_metadata_due = False
+        self._arm_due = True
 
     def _settle_count(self, result: RetentionStepResult) -> None:
         if result.deleted == 0 or not result.limit_exceeded:

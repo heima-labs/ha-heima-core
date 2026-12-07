@@ -22,6 +22,7 @@ from custom_components.heima.v3.storage.metadata_retention import (
     ProcessMetadataStep,
     ReadMetadataDiscardInstant,
     StreamMetadataStep,
+    _effective_epoch_end,
 )
 from custom_components.heima.v3.storage.process_interruption_history import (
     ReadProcessInterruptionCoverage,
@@ -172,8 +173,8 @@ def test_closed_process_interruption_is_due_after_longest_window():
     assert ReadMetadataDiscardInstant(TYPES, (), 2)(db) == format_instant(
         START + timedelta(days=14, seconds=5, microseconds=1)
     )
-    assert ProcessMetadataStep(at(5, 14), TYPES, (), 2)(db) == 0
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), 2)(db) == 1
+    assert ProcessMetadataStep(at(5, 14), TYPES, (), 2)(db).deleted == 0
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), 2)(db).deleted == 1
     assert db.execute("SELECT interruption_id FROM process_interruptions_v1").fetchall() == [(2,)]
     assert ReadMetadataDiscardInstant(TYPES, (), 2)(db) is None
     assert db.execute("SELECT * FROM process_interruption_closures_v1").fetchall() == []
@@ -187,8 +188,8 @@ def test_process_waits_for_longest_type_while_other_stream_expires():
     db.execute("INSERT INTO stream_queue_losses_v1 VALUES ('event', ?, ?)", (at(1), at(5)))
     types = (TYPES[1], RetentionTypeWindow("signal", (Window(30 * 86400),)))
     assert StreamMetadataStep(at(6, 14), types)(db).deleted == 1
-    assert ProcessMetadataStep(at(6, 14), types, (), None)(db) == 0
-    assert ProcessMetadataStep(at(6, 30), types, (), None)(db) == 1
+    assert ProcessMetadataStep(at(6, 14), types, (), None)(db).deleted == 0
+    assert ProcessMetadataStep(at(6, 30), types, (), None)(db).deleted == 1
     db.close()
 
 
@@ -211,8 +212,8 @@ def test_open_metadata_has_no_instant():
     assert ReadMetadataDiscardInstant(TYPES, (), 1)(db) is None
     assert ReadMetadataDiscardInstant(TYPES, (), None)(db) is None
     assert StreamMetadataStep(at(30, 30), TYPES)(db).deleted == 0
-    assert ProcessMetadataStep(at(30, 30), TYPES, (), 1)(db) == 0
-    assert ProcessMetadataStep(at(30, 30), TYPES, (), None)(db) == 0
+    assert ProcessMetadataStep(at(30, 30), TYPES, (), 1)(db).deleted == 0
+    assert ProcessMetadataStep(at(30, 30), TYPES, (), None)(db).deleted == 0
     db.close()
 
 
@@ -241,9 +242,9 @@ def test_epoch_waits_for_last_key_seed_and_removes_its_dependents():
         (where,),
     )
     assert ReadMetadataDiscardInstant(TYPES, (key, other), None)(db) is None
-    assert ProcessMetadataStep(at(30, 30), TYPES, (key, other), None)(db) == 0
-    assert ProcessMetadataStep(at(20, 14), TYPES, (key,), None)(db) == 0
-    assert ProcessMetadataStep(at(21, 14), TYPES, (key,), None)(db) == 1
+    assert ProcessMetadataStep(at(30, 30), TYPES, (key, other), None)(db).deleted == 0
+    assert ProcessMetadataStep(at(20, 14), TYPES, (key,), None)(db).deleted == 0
+    assert ProcessMetadataStep(at(21, 14), TYPES, (key,), None)(db).deleted == 1
     for table in (
         "global_queue_loss_epochs_v1",
         "global_queue_loss_closures_v1",
@@ -287,17 +288,88 @@ def test_oldest_global_epoch_is_discarded_first():
         (where,),
     )
     key = state_identity_key("signal", Location("casa"))
-    assert ProcessMetadataStep(at(21, 14), TYPES, (key,), None)(db) == 1
+    assert ProcessMetadataStep(at(21, 14), TYPES, (key,), None)(db).deleted == 1
     assert db.execute("SELECT epoch_id FROM global_queue_loss_epochs_v1").fetchall() == [("new",)]
-    assert ProcessMetadataStep(at(31, 14), TYPES, (key,), None)(db) == 1
+    assert ProcessMetadataStep(at(31, 14), TYPES, (key,), None)(db).deleted == 1
     db.close()
+
+
+@pytest.mark.spec("CA4-235/S5")
+def test_regressed_closure_keeps_newer_epoch_until_older_epoch_is_due():
+    db = database()
+    for epoch_id, first, last, invalidated, cycle, closure in (
+        ("old", 1, 2, 5, 5, 30),
+        ("new", 11, 12, 15, 15, 20),
+    ):
+        db.execute(
+            "INSERT INTO global_queue_loss_epochs_v1 VALUES (?, ?, ?, ?, ?, 1, NULL)",
+            (epoch_id, at(first), at(last), at(invalidated), cycle),
+        )
+        db.execute(
+            """INSERT INTO global_queue_loss_closures_v1 VALUES
+               (?, ?, ?, 0, 0, 'generation', 0, 'fingerprint', 'run', ?)""",
+            (epoch_id, closure, at(closure), closure),
+        )
+    state(db, 18)
+    where = location_key_json(Location("casa"))
+    db.execute(
+        "INSERT INTO state_baseline_seed_history_v1 VALUES ('new', 'signal', ?, 15, 1, 'run', 18, 1)",
+        (where,),
+    )
+    key = state_identity_key("signal", Location("casa"))
+    assert ProcessMetadataStep(at(25, 14), TYPES, (key,), None)(db).deleted == 0
+    assert ReadMetadataDiscardInstant(TYPES, (key,), None)(db) == format_instant(
+        START + timedelta(days=14, seconds=30, microseconds=1)
+    )
+    result = ProcessMetadataStep(at(31, 14), TYPES, (key,), None)(db)
+    assert result.deleted == 2
+    assert result.discarded_epoch_ids == ("old", "new")
+    db.close()
+
+
+@pytest.mark.spec("CA4-235/S5")
+@pytest.mark.parametrize(
+    ("older", "own", "has_older", "expected"),
+    (
+        (None, 20, False, 20),
+        (None, 20, True, None),
+        (30, 20, True, 30),
+        (30, None, True, None),
+        (20, 30, True, 30),
+    ),
+)
+def test_effective_epoch_end_dependencies(older, own, has_older, expected):
+    assert _effective_epoch_end(
+        None if older is None else at(older),
+        None if own is None else at(own),
+        has_older=has_older,
+    ) == (None if expected is None else at(expected))
+
+
+@pytest.mark.spec("CA4-235/S5")
+@seed(3145)
+@settings(max_examples=30)
+@given(
+    st.one_of(st.none(), st.integers(min_value=0, max_value=60)),
+    st.one_of(st.none(), st.integers(min_value=0, max_value=60)),
+)
+def test_effective_epoch_end_preserves_older_dependency(older, own):
+    older_end = None if older is None else at(older)
+    own_end = None if own is None else at(own)
+    effective = _effective_epoch_end(older_end, own_end, has_older=True)
+    if older_end is None or own_end is None:
+        assert effective is None
+    else:
+        assert effective is not None
+        assert effective >= older_end
+        assert effective >= own_end
 
 
 def test_current_closed_interruption_stays_and_next_id_advances():
     db = database()
     interruption(db, 1, 5)
     interruption(db, 2, 6)
-    assert ProcessMetadataStep(at(10, 14), TYPES, (), 2)(db) == 1
+    assert ProcessMetadataStep(at(10, 14), TYPES, (), 2)(db).deleted == 1
     assert db.execute("SELECT interruption_id FROM process_interruptions_v1").fetchall() == [(2,)]
     db.execute(
         """INSERT INTO process_interruptions_v1
@@ -333,7 +405,7 @@ def test_clock_coverage_is_stable_inside_retention():
     db.execute("INSERT INTO clock_gap_boundaries_v1 VALUES ('gap', 'closing', ?, 0)", (at(5),))
     read = ReadClockGapCoverage(HistoryInterval(at(6), at(30), True, True), True)
     before = read(db)
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db) == 1
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db).deleted == 1
     assert db.execute("SELECT COUNT(*) FROM clock_gap_boundaries_v1").fetchone() == (0,)
     assert read(db) == before
     db.close()
@@ -352,7 +424,7 @@ def test_process_coverage_is_stable_inside_retention():
         True,
     )
     before = read(db)
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), 2)(db) == 1
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), 2)(db).deleted == 1
     assert read(db) == before
     db.close()
 
@@ -393,8 +465,8 @@ def test_open_epoch_with_closure_is_malformed():
 def test_process_deadline_is_strict_for_closed_instants(closed):
     db = database()
     interruption(db, 1, closed)
-    assert ProcessMetadataStep(at(closed, 14), TYPES, (), None)(db) == 0
-    assert ProcessMetadataStep(at(closed + 1, 14), TYPES, (), None)(db) == 1
+    assert ProcessMetadataStep(at(closed, 14), TYPES, (), None)(db).deleted == 0
+    assert ProcessMetadataStep(at(closed + 1, 14), TYPES, (), None)(db).deleted == 1
     db.close()
 
 
@@ -419,7 +491,7 @@ def test_single_instant_clock_gap_is_discardable():
     db = database()
     db.execute("INSERT INTO clock_gap_boundaries_v1 VALUES ('gap', 'opening', ?, 1)", (at(5),))
     db.execute("INSERT INTO clock_gap_boundaries_v1 VALUES ('gap', 'closing', ?, 1)", (at(5),))
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db) == 1
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db).deleted == 1
     db.close()
 
 
@@ -564,7 +636,7 @@ def test_seed_at_invalidation_instant_is_valid():
         (payload,),
     )
     key = state_identity_key("signal", Location("casa"))
-    assert ProcessMetadataStep(at(13, 14), TYPES, (key,), None)(db) == 1
+    assert ProcessMetadataStep(at(13, 14), TYPES, (key,), None)(db).deleted == 1
     db.close()
 
 
@@ -577,7 +649,7 @@ def test_evicted_seed_uses_completed_at_even_when_equal_to_invalidation():
         (at(5),),
     )
     key = state_identity_key("signal", Location("casa"))
-    assert ProcessMetadataStep(at(13, 14), TYPES, (key,), None)(db) == 1
+    assert ProcessMetadataStep(at(13, 14), TYPES, (key,), None)(db).deleted == 1
     db.close()
 
 
@@ -604,7 +676,7 @@ def test_closed_interruption_with_unknown_start_is_discardable():
                VALUES (1, NULL, ?, 5, NULL)""",
         (at(5),),
     )
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db) == 1
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db).deleted == 1
     db.close()
 
 
@@ -612,7 +684,7 @@ def test_current_closed_interruption_contributes_no_deadline():
     db = database()
     interruption(db, 1, 5)
     assert ReadMetadataDiscardInstant(TYPES, (), 1)(db) is None
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), 1)(db) == 0
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), 1)(db).deleted == 0
     db.close()
 
 
@@ -641,7 +713,7 @@ def test_equal_global_loss_boundaries_are_valid():
         (at(5), at(5), at(5)),
     )
     assert ReadMetadataDiscardInstant(TYPES, (), None)(db) is None
-    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db) == 0
+    assert ProcessMetadataStep(at(6, 14), TYPES, (), None)(db).deleted == 0
     db.close()
 
 

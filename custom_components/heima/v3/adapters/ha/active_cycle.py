@@ -166,6 +166,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
 
     @property
     def recovery_key_counts(self) -> tuple[int, int]:
+        if self._baseline_loss is None:
+            return (0, 0)
         return (
             sum(key not in self._seeded_keys for key in self._baseline_keys),
             sum(key in self._seeded_keys for key in self._baseline_keys),
@@ -256,7 +258,12 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             config, runtime.durable_clock_floor, runtime.durable_cycle_id_floor
         )
         self._retention_maintenance = RetentionMaintenanceOwner(
-            self._scheduler, self._clock.read_execution, self._request_writer
+            self._scheduler,
+            self._clock.read_execution,
+            self._request_writer,
+            lambda: self._baseline_keys,
+            lambda: runtime.interruption_id,
+            self._settle_discarded_baseline_epochs,
         )
         self._retention_unsubscribe = self._writer_host.listen_outcome(self._on_writer_outcome)
         self._maintenance_retry_failed = False
@@ -345,7 +352,12 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 return
 
     def _on_writer_outcome(self, outcome: DurableWriteOutcome) -> None:
-        if outcome.kind == "notification_outbox" and outcome.outcome == "committed":
+        if outcome.outcome == "committed" and outcome.kind in (
+            "notification_outbox",
+            "process_interruption",
+            "global_closure",
+            "clock_boundary",
+        ):
             self._retention_maintenance.request_arm()
 
     async def _run_maintenance_turn(self) -> None:
@@ -535,6 +547,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             self._unsubscribe()
             self._subscribe_states()
         self._active_generation = composition
+        self._retention_maintenance.request_arm()
         if on_swapped is not None:
             on_swapped()
 

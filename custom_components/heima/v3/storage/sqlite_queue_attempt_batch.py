@@ -23,6 +23,13 @@ class QueueBatchRetentionResult:
     newly_evictable: tuple[tuple[str, EvidenceInstant], ...]
     count_due_types: tuple[str, ...]
     watermark_due: bool
+    metadata_rearm: bool = False
+
+
+def _metadata_rearm(
+    stream_loss_written: bool, later_marked_state_written: bool, seed_written: bool
+) -> bool:
+    return stream_loss_written or later_marked_state_written or seed_written
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,12 +241,16 @@ class QueueAttemptBatchWrite:
             if observed != self.prior_status:
                 raise ValueError("Prior cycle changed before loss reconciliation")
         changed = LossBindingWrite(self.bindings)(connection)
+        stream_loss_written = False
+        later_marked_state_written = False
+        seed_written_any = False
         marker = self.attempt.global_loss
         if marker is not None:
             assert self.epoch_id is not None
             changed = GlobalEpochWrite(self.epoch_id, marker)(connection) or changed
         if self.attempt.stream_losses:
-            changed = StreamLossWrite(self.attempt.stream_losses)(connection) or changed
+            stream_loss_written = StreamLossWrite(self.attempt.stream_losses)(connection)
+            changed |= stream_loss_written
         newly_evictable: dict[str, EvidenceInstant] = {}
         count_due: set[str] = set()
         watermark_due = False
@@ -255,6 +266,24 @@ class QueueAttemptBatchWrite:
                 continue
             result = batch(connection)
             changed = result.inserted or changed
+            if result.inserted:
+                for item in batch.items:
+                    if item.candidate.kind != "state":
+                        continue
+                    marked = connection.execute(
+                        """SELECT 1 FROM loss_stream_bindings_v1 AS binding
+                           JOIN stream_early_pruning_v1 AS marker
+                             ON marker.stream_ref = binding.stream_ref
+                           WHERE binding.kind = 'state' AND binding.fact_type = ?
+                             AND binding.where_key = ?
+                             AND marker.last_early_pruning_at < ? LIMIT 1""",
+                        (
+                            item.fact.fact_type,
+                            location_key_json(item.fact.where),
+                            item.fact.when,
+                        ),
+                    ).fetchone()
+                    later_marked_state_written |= marked is not None
             for fact_type, when in result.newly_evictable:
                 previous = newly_evictable.get(fact_type)
                 if previous is None or when < previous:
@@ -262,9 +291,15 @@ class QueueAttemptBatchWrite:
             count_due.update(result.count_due_types)
             watermark_due = watermark_due or result.watermark_due
         for seed in self.seeds:
-            changed = seed(connection) or changed
+            seed_written = seed(connection)
+            seed_written_any |= seed_written
+            changed |= seed_written
         return QueueBatchRetentionResult(
-            changed, tuple(sorted(newly_evictable.items())), tuple(sorted(count_due)), watermark_due
+            changed,
+            tuple(sorted(newly_evictable.items())),
+            tuple(sorted(count_due)),
+            watermark_due,
+            _metadata_rearm(stream_loss_written, later_marked_state_written, seed_written_any),
         )
 
 

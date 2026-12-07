@@ -229,6 +229,19 @@ def _epochs(connection: Connection) -> list[tuple[object, ...]]:
     return rows
 
 
+def _effective_epoch_end(
+    older_end: EvidenceInstant | None,
+    own_end: EvidenceInstant | None,
+    *,
+    has_older: bool,
+) -> EvidenceInstant | None:
+    if not has_older:
+        return own_end
+    if older_end is None or own_end is None:
+        return None
+    return max(older_end, own_end)
+
+
 def _process_candidates(
     connection: Connection,
     baseline_keys: tuple[FactIdentityKey, ...],
@@ -251,6 +264,7 @@ def _process_candidates(
         )
         result.append(_Candidate("interruption", (interruption_id,), end, requirements))
     keys = tuple((key.fact_type, location_key_json(key.where)) for key in baseline_keys)
+    epoch_ends: list[EvidenceInstant | None] = []
     for index, (
         epoch_id,
         _first,
@@ -292,6 +306,12 @@ def _process_candidates(
                     end = None
                     break
                 end = max(end, seed_end)
+        # A newer epoch cannot be discarded before any older epoch: an older
+        # closure may have a later intake instant after clock regression.
+        end = _effective_epoch_end(
+            epoch_ends[-1] if epoch_ends else None, end, has_older=bool(epoch_ends)
+        )
+        epoch_ends.append(end)
         result.append(_Candidate("epoch", (epoch_id,), end, requirements))
     return result
 
@@ -342,6 +362,12 @@ class ReadMetadataDiscardInstant:
 class MetadataStepResult:
     stream_ref: str | None
     deleted: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessMetadataStepResult:
+    deleted: int
+    discarded_epoch_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +446,7 @@ class ProcessMetadataStep:
     baseline_keys: tuple[FactIdentityKey, ...]
     current_interruption_id: int | None
 
-    def __call__(self, connection: Connection) -> int:
+    def __call__(self, connection: Connection) -> ProcessMetadataStepResult:
         _transaction(connection)
         now = _instant(self.now)
         windows = _windows(self.types)
@@ -432,9 +458,6 @@ class ProcessMetadataStep:
             requirements,
             _epochs(connection),
         )
-        # Epochs are ordered by invalidation. An older epoch's next seed is no
-        # later than the corresponding seed of a newer epoch, so due epochs
-        # form an oldest-first prefix.
         victims = [candidate for candidate in candidates if candidate.due(now)]
         for candidate in victims:
             if candidate.kind == "clock":
@@ -468,4 +491,7 @@ class ProcessMetadataStep:
                     "DELETE FROM global_queue_loss_epochs_v1 WHERE epoch_id = ?",
                     epoch_id,
                 ).close()
-        return len(victims)
+        return ProcessMetadataStepResult(
+            len(victims),
+            tuple(str(candidate.identity[0]) for candidate in victims if candidate.kind == "epoch"),
+        )

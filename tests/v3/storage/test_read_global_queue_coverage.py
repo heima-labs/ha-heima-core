@@ -365,8 +365,8 @@ def test_epoch_discard_keeps_coverage_inside_retention(tmp_path):
     close(owner)
     add_seed(owner, first, seed_fact(), completed_when=20)
     request = HistoryInterval(
-        format_instant(START + timedelta(days=14, seconds=13)),
-        format_instant(START + timedelta(days=14, seconds=20)),
+        format_instant(START + timedelta(seconds=13)),
+        format_instant(START + timedelta(seconds=20)),
         True,
         True,
     )
@@ -375,7 +375,10 @@ def test_epoch_discard_keeps_coverage_inside_retention(tmp_path):
     now = format_instant(START + timedelta(days=14, seconds=13))
     key = state_identity_key("signal", Location("casa"))
     assert (
-        owner.run(ProcessMetadataStep(now, (RetentionTypeWindow("signal", ()),), (key,), None)) == 1
+        owner.run(
+            ProcessMetadataStep(now, (RetentionTypeWindow("signal", ()),), (key,), None)
+        ).deleted
+        == 1
     )
     assert owner.run(reader) == before
 

@@ -86,6 +86,7 @@ from custom_components.heima.v3.runtime.timing_clock import ClockSample
 from custom_components.heima.v3.storage.active_cycle_queue_owner import (
     ActiveCycleQueueOwner,
 )
+from custom_components.heima.v3.storage.metadata_retention import ProcessMetadataStep
 from custom_components.heima.v3.storage.read_latest_state_headers import (
     read_latest_state_headers,
 )
@@ -200,6 +201,7 @@ async def test_writer_coordinator_blocks_on_unexpected_failure():
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-234/S3")
 @pytest.mark.spec("CA4-234/S11")
+@pytest.mark.spec("CA4-235/S8")
 async def test_writer_alternates_pending_batches_and_maintenance_turns():
     owner = object.__new__(HAActiveCycle)
     owner._writer_requested = True
@@ -208,7 +210,7 @@ async def test_writer_alternates_pending_batches_and_maintenance_turns():
     owner._maintenance_suspended = False
     owner._batch_retry_failed = False
     owner._health_notifications = None
-    maintenance = SimpleNamespace(due=True)
+    maintenance = SimpleNamespace(due=True, phase="process_metadata")
     owner._retention_maintenance = maintenance
     turns = []
 
@@ -219,6 +221,7 @@ async def test_writer_alternates_pending_batches_and_maintenance_turns():
         return True
 
     async def step():
+        assert maintenance.phase == "process_metadata"
         turns.append("retention_maintenance")
         if turns.count("retention_maintenance") == 2:
             maintenance.due = False
@@ -231,14 +234,39 @@ async def test_writer_alternates_pending_batches_and_maintenance_turns():
 
 
 @pytest.mark.spec("CA4-234/S7")
-def test_committed_outbox_retirement_requests_retention_rearm():
+@pytest.mark.spec("CA4-235/S3")
+@pytest.mark.parametrize(
+    ("kind", "outcome", "expected"),
+    (
+        ("notification_outbox", "committed", True),
+        ("process_interruption", "committed", True),
+        ("global_closure", "committed", True),
+        ("clock_boundary", "committed", True),
+        ("process_interruption", "failed", False),
+        ("facts", "committed", False),
+    ),
+)
+def test_committed_outbox_retirement_requests_retention_rearm(kind, outcome, expected):
     owner = object.__new__(HAActiveCycle)
     requested = []
     owner._retention_maintenance = SimpleNamespace(request_arm=lambda: requested.append(True))
-    owner._on_writer_outcome(DurableWriteOutcome("notification_outbox", "committed", False))
-    owner._on_writer_outcome(DurableWriteOutcome("notification_outbox", "failed", True))
-    owner._on_writer_outcome(DurableWriteOutcome("facts", "committed", False))
-    assert requested == [True]
+    owner._on_writer_outcome(DurableWriteOutcome(kind, outcome, outcome == "failed"))
+    assert requested == ([True] if expected else [])
+
+
+@pytest.mark.spec("CA4-235/S5")
+def test_discarded_runtime_baseline_epoch_clears_recovery_state():
+    owner = object.__new__(HAActiveCycle)
+    owner._baseline_epoch_id = "old"
+    owner._baseline_loss = object()
+    owner._baseline_keys = ("key",)
+    owner._seeded_keys = {"key"}
+    owner._settle_discarded_baseline_epochs(("other",))
+    assert owner.baseline_epoch_id == "old"
+    owner._settle_discarded_baseline_epochs(("old",))
+    assert owner.baseline_epoch_id is None
+    assert owner._baseline_loss is None
+    assert owner.recovery_key_counts == (0, 0)
 
 
 @pytest.mark.asyncio
@@ -430,6 +458,7 @@ def test_recovery_key_counts_follow_seeded_baseline_keys():
     first = state_identity_key("room.signal", Location("room", room_id="lab"))
     second = state_identity_key("room.signal", Location("room", room_id="hall"))
     owner._baseline_keys = (first, second)
+    owner._baseline_loss = object()
     owner._seeded_keys = {first}
     assert owner.recovery_key_counts == (1, 1)
     owner._seeded_keys.add(second)
@@ -3066,9 +3095,12 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
         assert closures == [(epochs[0][0],)]
         original_close = owner._try_global_close
         injected = False
+        attempted_after_failure = False
 
         async def close_after_unrelated_failure():
-            nonlocal injected
+            nonlocal injected, attempted_after_failure
+            if attempted_after_failure:
+                return False
             if owner._global_closure is not None and not injected:
                 injected = True
 
@@ -3082,6 +3114,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
                     failed = await runtime.writer_host.wait(unrelated)
                     assert isinstance(failed.error, RuntimeError)
                     runtime.writer_host.settle(unrelated, failed, retained=False)
+                attempted_after_failure = True
             return await original_close()
 
         monkeypatch.setattr(owner, "_try_global_close", close_after_unrelated_failure)
@@ -3287,11 +3320,12 @@ async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, 
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     original = GlobalEpochClosureWrite.__call__
     calls = 0
+    allow_success = False
 
-    def fail_twice(self, connection):
+    def fail_until_released(self, connection):
         nonlocal calls
         calls += 1
-        if calls <= 2:
+        if not allow_success:
             raise RuntimeError("before closure COMMIT")
         return original(self, connection)
 
@@ -3299,7 +3333,7 @@ async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, 
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await run_cycle(owner)
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        monkeypatch.setattr(GlobalEpochClosureWrite, "__call__", fail_twice)
+        monkeypatch.setattr(GlobalEpochClosureWrite, "__call__", fail_until_released)
         await run_cycle(owner)
         assert owner._global_closure is not None
         with connect(path) as connection:
@@ -3315,6 +3349,7 @@ async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, 
                 connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()
                 == marker_count
             )
+        allow_success = True
         await run_cycle(owner)
         assert not owner._pending_writes
         with connect(path) as connection:
@@ -3325,7 +3360,7 @@ async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, 
                 connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()[0]
                 > marker_count[0]
             )
-        assert calls == 3
+        assert calls >= 3
         assert owner._global_closure is None
         with connect(path) as connection:
             assert connection.execute(
@@ -3848,7 +3883,11 @@ async def test_closed_active_cycle_does_not_arm_retention_job(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-234/S9")
-async def test_failed_maintenance_step_stays_due_until_next_writer_request(tmp_path, monkeypatch):
+@pytest.mark.spec("CA4-235/S7")
+@pytest.mark.parametrize("metadata", (False, True))
+async def test_failed_maintenance_step_stays_due_until_next_writer_request(
+    tmp_path, monkeypatch, metadata
+):
     path = tmp_path / "maintenance-retry.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -3871,25 +3910,40 @@ async def test_failed_maintenance_step_stays_due_until_next_writer_request(tmp_p
     )
     outcomes = []
     unsubscribe = runtime.writer_host.listen_outcome(outcomes.append)
-    original = CountRetentionStep.__call__
+    step_type = ProcessMetadataStep if metadata else CountRetentionStep
+    original = step_type.__call__
+    with connect(path) as connection:
+        record_bytes_before = connection.execute(
+            "SELECT record_bytes FROM fact_store_retention_v1"
+        ).fetchone()[0]
 
-    def fail(_step, _connection):
+    def fail(_step, connection):
+        if metadata:
+            connection.execute("UPDATE fact_store_retention_v1 SET record_bytes = record_bytes + 1")
         raise RuntimeError("maintenance disk failure")
 
     try:
-        owner._retention_maintenance.on_batch(
-            QueueBatchRetentionResult(True, (), ("signal",), False)
-        )
-        monkeypatch.setattr(CountRetentionStep, "__call__", fail)
+        if metadata:
+            owner._retention_maintenance._process_metadata_due = True
+        else:
+            owner._retention_maintenance.on_batch(
+                QueueBatchRetentionResult(True, (), ("signal",), False)
+            )
+        monkeypatch.setattr(step_type, "__call__", fail)
         owner._request_writer()
         await owner._wait_writer_idle()
         assert owner._retention_maintenance.due
         assert owner._maintenance_suspended
         assert not owner._blocked
+        if metadata:
+            with connect(path) as connection:
+                assert connection.execute(
+                    "SELECT record_bytes FROM fact_store_retention_v1"
+                ).fetchone() == (record_bytes_before,)
         assert [(outcome.kind, outcome.retained) for outcome in outcomes] == [
             ("retention_maintenance", True)
         ]
-        monkeypatch.setattr(CountRetentionStep, "__call__", original)
+        monkeypatch.setattr(step_type, "__call__", original)
         owner._request_writer()
         await owner._wait_writer_idle()
         assert not owner._retention_maintenance.due

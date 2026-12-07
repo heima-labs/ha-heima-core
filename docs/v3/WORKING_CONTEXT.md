@@ -88,36 +88,35 @@ HEAD changes.
   turns run time, count and watermark steps; footprint measurement is separate.
 - FIX-HISTORY-MAINT HM-2b-fix: closed cycles cannot rearm retention; watermark
   crossing stays above until a false due report or zero-byte measurement.
-- FIX-HISTORY-MAINT HM-3a: indexed metadata discard read and one-stream and
-  process-wide steps replace the three unused prune modules. HM-3b is next.
+- FIX-HISTORY-MAINT HM-3: indexed metadata discard and runtime maintenance
+  share one `AtJob` and writer coordinator; CA4-235 S1–S8 are covered.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-3a, complete (2026-12-07)
+## Current slice — FIX-HISTORY-MAINT HM-3b, complete (2026-12-07)
 
-Base `505558bc`, planning `81ff874a`. The approved HM-3a plan split is the
-only related pre-existing edit. Added metadata discard-instant read and
-one-stream/process-wide steps; replaced three prune modules and their inventory,
-and migrated storage tests. Focused storage suite passed. Full gate:
-6,255 passed, one skipped; Ruff format/check, mypy, economy and diff check
-passed. CA4-235 S7–S8 await HM-3b. C-08: 585 killed, 85 message-only;
-nine other survivors failed targeted rechecks after test additions (see
-`testing/HM3A_MUTATION_EVIDENCE.md`). No schema or HA public contract change;
-no open spec question. Preserve unrelated audit/avatar files. Next: HM-3b
-wires the new read and steps into the retention owner.
+Base `c2a2b1ee`, planning `81ff874a`. Changed storage
+`metadata_retention.py`, `sqlite_queue_attempt_batch.py`; runtime
+`retention_maintenance_owner.py`, `active_cycle_persistence.py`; HA adapter
+`active_cycle.py`; and seven storage/HA test modules for CA4-235. Epoch order,
+one metadata job, re-arm inputs and baseline settlement are complete. The epoch
+regression failed on the old code for the expected reason. Final full gate:
+6,280 passed, one skipped; Ruff format/check, mypy, economy, diff check and
+CA4-235 coverage passed. Scoped C-08: 970 killed, two changed-line equivalent
+survivors (`False` → `None` due-flag initialization), 105 unchanged-line
+survivors excluded. No open spec question, schema change or deployment.
+Preserve unrelated audit/avatar files. Next: DIAG-3b2 in a new session.
 
-Spec digest: L0 §4.3 CA4-235: stream metadata uses its type window; process
-metadata uses the longest supplied window. Discard requires end strictly below
-retention floor; an open row has no instant. State marker waits for the oldest
-retained later record when an older predecessor remains. Epoch end is the later
-of closure and earliest subsequent seed for every supplied baseline key; an
-unseeded key blocks discard. Epochs discard oldest first with closures and
-seed rows. Current process interruption id stays. Source-age discard advances
-its pruning floor. A step is one writer transaction and decodes no fact value.
-HM-3b adds the metadata instant to the one `AtJob`, re-arms on a closure, later
-record or seed, runs metadata after record steps, and reports §10.1 failures.
+Spec digest: L0 §4.3 CA4-235: metadata discard follows record steps through
+the same writer share and `AtJob`; read and step use the same end. An epoch end
+includes every older epoch's end in invalidation order; an open older end
+blocks newer epochs. Stream metadata uses its type window; process metadata
+uses the longest supplied window. Discard requires end strictly below the
+retention floor. Baseline keys and current interruption id are read when a
+turn is built. Current interruption id stays. Committed closure, later marked
+state record, stream loss and seed re-arm. Failed metadata step stays due.
 
 ## Previous slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
 

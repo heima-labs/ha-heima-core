@@ -60,6 +60,12 @@ class ActiveCyclePersistenceOwner:
     def _schedule_retry(self) -> None: ...
     def _request_writer(self) -> None: ...
 
+    def _settle_discarded_baseline_epochs(self, epoch_ids: tuple[str, ...]) -> None:
+        if self._baseline_epoch_id in epoch_ids:
+            self._baseline_loss = None
+            self._baseline_epoch_id = None
+            self._seeded_keys.clear()
+
     def _next_baseline_target(self) -> FactIdentityKey | None:
         if self._baseline_loss is None or self._queue.pending_global_loss is not None:
             return None

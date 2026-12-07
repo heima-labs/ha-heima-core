@@ -47,15 +47,33 @@ from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
 )
 from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
     QueueAttemptBatchWrite,
+    _metadata_rearm,
     probe_queue_batch,
     probe_stream_queue_batch,
 )
 from custom_components.heima.v3.storage.sqlite_queue_loss import prepare_queue_loss_schema
+from custom_components.heima.v3.storage.sqlite_retention_markers import (
+    prepare_retention_marker_schema,
+)
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost, TransactionResult
 
 WHERE = Location("casa")
 BINDINGS = (LossStreamBinding("state.signal", "state", "signal", WHERE),)
+
+
+@pytest.mark.spec("CA4-235/S4")
+@pytest.mark.parametrize(
+    ("loss", "marked", "seed", "expected"),
+    (
+        (False, False, False, False),
+        (True, False, False, True),
+        (False, True, False, True),
+        (False, False, True, True),
+    ),
+)
+def test_metadata_batch_rearm_sources(loss, marked, seed, expected):
+    assert _metadata_rearm(loss, marked, seed) is expected
 
 
 def _item(cycle: int, ordinal: int, value: str):
@@ -76,6 +94,7 @@ def _schema(path: Path) -> None:
         connection.execute("BEGIN")
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
+        prepare_retention_marker_schema(connection)
         prepare_global_queue_loss_schema(connection)
         prepare_baseline_validity_schema(connection)
 
@@ -269,6 +288,7 @@ def test_generated_predecessor_chain_requires_each_exact_cycle(length):
         connection.execute("BEGIN")
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
+        prepare_retention_marker_schema(connection)
         prepare_global_queue_loss_schema(connection)
         prepare_baseline_validity_schema(connection)
         prior = None
@@ -423,12 +443,44 @@ def test_one_queue_lease_merges_three_completed_cycles_retention_signals(tmp_pat
         assert result.newly_evictable == (("signal", first.fact.when),)
         assert result.count_due_types == ()
         assert result.watermark_due is True
+        assert result.metadata_rearm is False
     finally:
         writer.close()
     with sqlite3.connect(path) as connection:
         assert connection.execute(
             "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
         ).fetchall() == [(1,), (2,), (3,)]
+
+
+@pytest.mark.spec("CA4-235/S4")
+@pytest.mark.parametrize(
+    ("marker_when", "expected"),
+    (
+        (None, False),
+        ("2026-10-19T10:00:01.000000+00:00", False),
+        ("2026-10-19T10:00:00.000000+00:00", True),
+    ),
+)
+def test_marked_state_later_record_rearms_metadata(tmp_path, marker_when, expected):
+    path = tmp_path / "marked-state.sqlite3"
+    _schema(path)
+    item = _item(1, 1, "later")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(item)
+    attempt = queue.lease_through(item.candidate.order)
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        if marker_when is not None:
+            writer.run(
+                lambda db: db.execute(
+                    "INSERT INTO stream_early_pruning_v1 VALUES (?, ?)",
+                    (BINDINGS[0].stream_ref, marker_when),
+                ).close()
+            )
+        result = writer.run(QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1, item),)))
+        assert result.metadata_rearm is expected
+    finally:
+        writer.close()
 
 
 @pytest.mark.parametrize("prior_durable", [False, True])
@@ -1068,7 +1120,9 @@ def test_seed_queue_batch_probe_requires_exact_validity_reference(tmp_path):
             seeds=(BaselineSeedWrite("epoch-1", marker, "run", fresh),),
         )
         assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
-        assert writer.run(write).changed is True
+        result = writer.run(write)
+        assert result.changed is True
+        assert result.metadata_rearm is True
         assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
     finally:
         writer.close()

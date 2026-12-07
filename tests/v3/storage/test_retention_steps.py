@@ -31,6 +31,12 @@ from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.storage import indexed_retention
 from custom_components.heima.v3.storage.global_retention_watermark import fact_store_bytes
 from custom_components.heima.v3.storage.history_record_selection import prepare_history_query_index
+from custom_components.heima.v3.storage.metadata_retention import (
+    MetadataStepResult,
+    ProcessMetadataStep,
+    ProcessMetadataStepResult,
+    StreamMetadataStep,
+)
 from custom_components.heima.v3.storage.retention_due import (
     RetentionDue,
     earliest_evictable_instants,
@@ -43,9 +49,22 @@ from custom_components.heima.v3.storage.retention_steps import (
     TimeRetentionStep,
     WatermarkRetentionStep,
 )
+from custom_components.heima.v3.storage.sqlite_baseline_validity import (
+    prepare_baseline_validity_schema,
+)
+from custom_components.heima.v3.storage.sqlite_clock_gaps import prepare_clock_gap_schema
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
+)
+from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
+    prepare_global_queue_closure_schema,
+)
+from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
+    prepare_global_queue_loss_schema,
+)
+from custom_components.heima.v3.storage.sqlite_process_interruption import (
+    prepare_process_interruption_schema,
 )
 from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueBatchRetentionResult
 from custom_components.heima.v3.storage.sqlite_queue_loss import (
@@ -59,6 +78,7 @@ from custom_components.heima.v3.storage.sqlite_retention_time_floors import (
     RetentionTypeWindow,
     prepare_retention_time_floor_schema,
 )
+from custom_components.heima.v3.storage.sqlite_source_age_gaps import prepare_source_age_gap_schema
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 
 START = datetime(2026, 10, 17, tzinfo=UTC)
@@ -86,6 +106,12 @@ def writer(path):
         prepare_queue_loss_schema(db)
         prepare_retention_marker_schema(db)
         prepare_retention_time_floor_schema(db)
+        prepare_global_queue_loss_schema(db)
+        prepare_global_queue_closure_schema(db)
+        prepare_baseline_validity_schema(db)
+        prepare_clock_gap_schema(db)
+        prepare_process_interruption_schema(db)
+        prepare_source_age_gap_schema(db)
         LossBindingWrite(STREAMS)(db)
 
     owner.run(stage)
@@ -950,12 +976,157 @@ def test_maintenance_owner_arms_and_walks_expired_streams(tmp_path, monkeypatch)
         measure = owner.next_turn()
         assert measure.phase == "measure"
         owner.settled(measure, store.run(lambda db: retention_transaction(measure, db)).value)
+        metadata = owner.next_turn()
+        assert metadata.phase == "stream_metadata"
+        owner.settled(metadata, store.run(lambda db: retention_transaction(metadata, db)).value)
+        process = owner.next_turn()
+        assert process.phase == "process_metadata"
+        owner.settled(process, store.run(lambda db: retention_transaction(process, db)).value)
         arm = owner.next_turn()
         assert arm.phase == "arm"
         owner.settled(arm, store.run(lambda db: retention_transaction(arm, db)).value)
         assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
     finally:
         store.close()
+
+
+@pytest.mark.spec("CA4-235/S1")
+def test_metadata_deadline_and_phase_order_read_current_inputs(monkeypatch):
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    current_keys = [("first",)]
+    interruption = [7]
+    discarded = []
+    scheduler = AtJobScheduler(Timer())
+    owner = RetentionMaintenanceOwner(
+        scheduler,
+        lambda: ExecutionClockReading(at(0), at(0)),
+        lambda: None,
+        lambda: current_keys[0],
+        lambda: interruption[0],
+        discarded.append,
+    )
+    owner.request_arm()
+    owner._settle_arm(
+        RetentionArmResult((), (("signal", at(100)),), RetentionDue((), False), at(50))
+    )
+    pending = scheduler._pending[(OWNER, JOB_ID)]
+    assert pending.job.due == at(50)
+    pending.callback(pending.job)
+    owner._count_due.add("signal")
+    owner._watermark_due = True
+    owner._measure_due = False
+    assert owner.next_turn().phase == "time"
+    owner._settle_time(RetentionStepResult(None, 0, None, False))
+    assert owner.next_turn().phase == "count"
+    owner._settle_count(RetentionStepResult(None, 0, None, False))
+    assert owner.next_turn().phase == "watermark"
+    owner._settle_watermark(RetentionStepResult(None, 0, None, False))
+    observed_cursors = []
+
+    def read_stream(step, _connection):
+        observed_cursors.append(step.after_stream_ref)
+        return MetadataStepResult("state.a" if len(observed_cursors) == 1 else None, 1)
+
+    monkeypatch.setattr(StreamMetadataStep, "__call__", read_stream)
+    first_stream = owner.next_turn()
+    assert first_stream.phase == "stream_metadata" and first_stream.write_pending
+    stream_result = retention_transaction(first_stream, object())
+    assert stream_result.mutated is True
+    stream_result.value()
+    assert owner._metadata_cursor == "state.a"
+    second_stream = owner.next_turn()
+    assert second_stream.phase == "stream_metadata"
+    retention_transaction(second_stream, object()).value()
+    assert observed_cursors == [None, "state.a"]
+    current_keys[0] = ("second",)
+    interruption[0] = 8
+    captured = []
+
+    def capture(step, _connection):
+        captured.append((step.baseline_keys, step.current_interruption_id))
+        return ProcessMetadataStepResult(1, ("epoch",))
+
+    monkeypatch.setattr(ProcessMetadataStep, "__call__", capture)
+    process = owner.next_turn()
+    assert process.phase == "process_metadata" and process.write_pending
+    current_keys[0] = ("third",)
+    interruption[0] = 9
+    result = retention_transaction(process, object())
+    assert captured == [(("second",), 8)]
+    assert result.mutated is True
+    result.value()
+    assert discarded == [("epoch",)]
+    assert owner.next_turn().phase == "arm"
+    arm_inputs = []
+
+    def read_arm(_connection, *, include_due, baseline_keys, current_interruption_id):
+        arm_inputs.append((baseline_keys, current_interruption_id))
+        return RetentionArmResult((), (), RetentionDue((), False))
+
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.retention_maintenance_owner.read_retention_arm",
+        read_arm,
+    )
+    arm = owner.next_turn()
+    current_keys[0] = ("fourth",)
+    interruption[0] = 10
+    retention_transaction(arm, object())
+    assert arm_inputs == [(("third",), 9)]
+
+
+@pytest.mark.spec("CA4-235/S1")
+@pytest.mark.spec("CA4-235/S3")
+def test_arm_read_includes_metadata_and_preserves_current_interruption(tmp_path):
+    store = writer(tmp_path / "metadata-arm.db")
+    try:
+        record(store, 1, STREAMS[2])
+
+        def stage(db):
+            db.execute("INSERT INTO stream_early_pruning_v1 VALUES (?, ?)", ("event.a", at(0)))
+            db.execute(
+                """INSERT INTO process_interruptions_v1
+                   (interruption_id, start_at, closed_at, closed_cycle_id, open_slot)
+                   VALUES (7, ?, ?, 1, NULL)""",
+                (at(0), at(1)),
+            )
+            db.execute(
+                "UPDATE fact_type_retention_counters_v1 SET record_count = 50001 WHERE fact_type = 'alarm'"
+            )
+
+        store.run(stage)
+        armed = store.run(lambda db: read_retention_arm(db, current_interruption_id=7))
+        assert armed.metadata_instant == format_instant(START + timedelta(days=14, microseconds=1))
+        assert armed.due.count_types == ("alarm",)
+        store.run(lambda db: db.execute("DELETE FROM stream_early_pruning_v1").close())
+        assert (
+            store.run(lambda db: read_retention_arm(db, current_interruption_id=7)).metadata_instant
+            is None
+        )
+        assert store.run(
+            lambda db: read_retention_arm(db, current_interruption_id=8)
+        ).metadata_instant == format_instant(START + timedelta(days=14, seconds=1, microseconds=1))
+    finally:
+        store.close()
+
+
+@pytest.mark.spec("CA4-235/S4")
+@pytest.mark.parametrize("metadata_rearm", (False, True))
+def test_batch_metadata_signal_requests_arm_only_when_needed(metadata_rearm):
+    requested = []
+    owner = RetentionMaintenanceOwner(
+        AtJobScheduler(None),
+        lambda: ExecutionClockReading(at(0), at(0)),
+        lambda: requested.append(True),
+    )
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), False, metadata_rearm))
+    assert requested == ([True] if metadata_rearm else [])
+    assert owner.due is metadata_rearm
 
 
 @pytest.mark.spec("CA4-234/S4")
@@ -1138,6 +1309,7 @@ def test_empty_store_arms_no_retention_job(tmp_path):
 
 
 @pytest.mark.spec("CA4-234/S5")
+@pytest.mark.spec("CA4-235/S1")
 def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
     cases = (
         ("arm", RetentionArmResult((), (), RetentionDue((), False)), False),
@@ -1150,6 +1322,12 @@ def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
         ("time", RetentionStepResult("event.a", 2, at(1), False), True),
         ("watermark", RetentionStepResult(None, 0, None, False), False),
         ("watermark", RetentionStepResult("event.a", 1, at(1), True), True),
+        ("stream_metadata", MetadataStepResult(None, 0), False),
+        ("stream_metadata", MetadataStepResult("state.a", 1), True),
+        ("stream_metadata", MetadataStepResult("state.a", 2), True),
+        ("process_metadata", ProcessMetadataStepResult(0, ()), False),
+        ("process_metadata", ProcessMetadataStepResult(1, ()), True),
+        ("process_metadata", ProcessMetadataStepResult(2, ()), True),
     )
     for phase, value, mutated in cases:
         instant = at(1)
@@ -1161,7 +1339,7 @@ def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
             assert owner._arm_read_due is False
             monkeypatch.setattr(
                 "custom_components.heima.v3.runtime.retention_maintenance_owner.read_retention_arm",
-                lambda _db, *, include_due: value,
+                lambda _db, *, include_due, baseline_keys, current_interruption_id: value,
             )
         elif phase == "time":
             owner._time_running = True
@@ -1169,6 +1347,12 @@ def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
         elif phase == "count":
             owner.on_batch(QueueBatchRetentionResult(True, (), ("alarm",), False))
             monkeypatch.setattr(CountRetentionStep, "__call__", lambda _step, _db: value)
+        elif phase == "stream_metadata":
+            owner._metadata_running = True
+            monkeypatch.setattr(StreamMetadataStep, "__call__", lambda _step, _db: value)
+        elif phase == "process_metadata":
+            owner._process_metadata_due = True
+            monkeypatch.setattr(ProcessMetadataStep, "__call__", lambda _step, _db: value)
         else:
             owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
             if phase == "watermark":
@@ -1178,6 +1362,7 @@ def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
                 monkeypatch.setattr(MeasureRetentionFootprint, "__call__", lambda _step, _db: value)
         turn = owner.next_turn()
         assert turn is not None and turn.phase == phase
+        assert turn.write_pending is (phase != "arm")
         connection = object()
         transaction = retention_transaction(turn, connection)
         assert transaction.mutated is mutated
@@ -1195,6 +1380,10 @@ def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
             assert owner._time_running is False
         elif phase == "watermark" and not value.limit_exceeded:
             assert owner._watermark_due is False
+        elif phase == "stream_metadata" and value.stream_ref is None:
+            assert owner._metadata_running is False
+        elif phase == "process_metadata":
+            assert owner._process_metadata_due is False
 
 
 @pytest.mark.spec("CA4-234/S9")

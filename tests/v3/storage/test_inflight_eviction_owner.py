@@ -44,6 +44,9 @@ from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
 )
 from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueAttemptBatchWrite
 from custom_components.heima.v3.storage.sqlite_queue_loss import prepare_queue_loss_schema
+from custom_components.heima.v3.storage.sqlite_retention_markers import (
+    prepare_retention_marker_schema,
+)
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
 
@@ -125,6 +128,7 @@ def _schema(path):
         connection.execute("BEGIN")
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
+        prepare_retention_marker_schema(connection)
         prepare_global_queue_loss_schema(connection)
         prepare_baseline_validity_schema(connection)
 
