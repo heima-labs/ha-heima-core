@@ -274,8 +274,8 @@ class InFlightEvictionOwner:
             ) + (AccountingResolution(self._old_marker_item, "written"),)
 
             def operation(connection):
-                changed = write(connection)
-                return TransactionResult(AccountedSQLResult(resolutions), changed)
+                result = write(connection)
+                return TransactionResult(AccountedSQLResult(resolutions), result.changed)
 
             attempt = self._inventory.dispatch(self._host, "facts", resolutions, operation)
         except Exception:
@@ -611,10 +611,10 @@ class InFlightEvictionOwner:
             forgotten_through = self._forgotten_through
 
             def operation(connection):
-                changed = write(connection)
+                result = write(connection)
                 return TransactionResult(
                     AccountedSQLResult(resolutions, forgotten_through=forgotten_through),
-                    changed,
+                    result.changed,
                 )
 
             attempt = self._inventory.dispatch(

@@ -352,8 +352,8 @@ def test_exact_queue_snapshot_replay_is_a_sql_noop(tmp_path):
     write = QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1, item),))
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
     try:
-        assert writer.run(write) is True
-        assert writer.run(write) is False
+        assert writer.run(write).changed is True
+        assert writer.run(write).changed is False
     finally:
         writer.close()
     with sqlite3.connect(path) as connection:
@@ -404,26 +404,31 @@ def test_later_cycle_can_prove_a_loss_free_predecessor(tmp_path):
         writer.close()
 
 
-def test_one_queue_lease_can_commit_two_completed_cycles(tmp_path):
-    path = tmp_path / "two-cycles.sqlite3"
+def test_one_queue_lease_merges_three_completed_cycles_retention_signals(tmp_path):
+    path = tmp_path / "three-cycles.sqlite3"
     _schema(path)
-    first, second = _item(1, 1, "first"), _item(2, 1, "second")
+    first, second, third = _item(1, 1, "first"), _item(2, 1, "second"), _item(3, 1, "third")
     queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
     queue.admit(first)
     queue.admit(second)
-    attempt = queue.lease_through(second.candidate.order)
+    queue.admit(third)
+    attempt = queue.lease_through(third.candidate.order)
     write = QueueAttemptBatchWrite(
-        attempt, BINDINGS, cycle_batches=(_cycle(1, first), _cycle(2, second))
+        attempt, BINDINGS, cycle_batches=(_cycle(1, first), _cycle(2, second), _cycle(3, third))
     )
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
     try:
-        assert writer.run(write) is True
+        result = writer.run(write)
+        assert result.changed is True
+        assert result.newly_evictable == (("signal", first.fact.when),)
+        assert result.count_due_types == ()
+        assert result.watermark_due is True
     finally:
         writer.close()
     with sqlite3.connect(path) as connection:
         assert connection.execute(
             "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-        ).fetchall() == [(1,), (2,)]
+        ).fetchall() == [(1,), (2,), (3,)]
 
 
 @pytest.mark.parametrize("prior_durable", [False, True])
@@ -941,7 +946,7 @@ def test_stream_queue_batch_probe_requires_complete_exact_commit(tmp_path):
         assert (
             writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "absent"
         )
-        assert writer.run(write) is True
+        assert writer.run(write).changed is True
         assert writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "exact"
     finally:
         writer.close()
@@ -997,7 +1002,7 @@ def test_partial_old_cycle_reconciles_without_rewriting_exact_original(tmp_path,
         assert (
             writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "absent"
         )
-        assert writer.run(write) is True
+        assert writer.run(write).changed is True
         assert writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "exact"
     finally:
         writer.close()
@@ -1018,7 +1023,9 @@ def test_global_queue_batch_probe_rejects_changed_epoch(tmp_path):
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
     try:
         assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
-        assert writer.run(write) is True
+        result = writer.run(write)
+        assert result.changed is True
+        assert result.watermark_due is False
         assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
         with pytest.raises(ValueError, match="stream loss"):
             writer.run(lambda connection: probe_stream_queue_batch(connection, write))
@@ -1061,7 +1068,7 @@ def test_seed_queue_batch_probe_requires_exact_validity_reference(tmp_path):
             seeds=(BaselineSeedWrite("epoch-1", marker, "run", fresh),),
         )
         assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
-        assert writer.run(write) is True
+        assert writer.run(write).changed is True
         assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
     finally:
         writer.close()

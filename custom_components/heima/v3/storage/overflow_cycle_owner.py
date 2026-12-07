@@ -324,10 +324,10 @@ class OverflowCycleOwner:
             forgotten = max((owner._forgotten_through or 0 for owner in owners), default=0) or None
 
             def operation(connection):
-                changed = write(connection)
+                result = write(connection)
                 return TransactionResult(
-                    AccountedSQLResult(resolutions, forgotten_through=forgotten),
-                    changed,
+                    AccountedSQLResult(resolutions, forgotten_through=forgotten, retention=result),
+                    result.changed,
                 )
 
             attempt = first._inventory.dispatch(

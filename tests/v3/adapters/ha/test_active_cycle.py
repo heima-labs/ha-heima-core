@@ -62,6 +62,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FusionRule,
 )
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
+from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
 from custom_components.heima.v3.runtime.reaction_authority import (
@@ -88,6 +89,10 @@ from custom_components.heima.v3.storage.active_cycle_queue_owner import (
 from custom_components.heima.v3.storage.read_latest_state_headers import (
     read_latest_state_headers,
 )
+from custom_components.heima.v3.storage.retention_steps import (
+    CountRetentionStep,
+    MeasureRetentionFootprint,
+)
 from custom_components.heima.v3.storage.sqlite_clock_gaps import ClockGapBoundaryWrite
 from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
     ContinuityWatermarkWrite,
@@ -97,6 +102,7 @@ from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
 )
 from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
     QueueAttemptBatchWrite,
+    QueueBatchRetentionResult,
 )
 from custom_components.heima.v3.storage.sqlite_queue_loss import LossBindingWrite
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
@@ -155,6 +161,9 @@ async def test_writer_coordinator_delivers_only_failed_uncommitted_batch(
     owner._writer_requested = True
     owner._batch_retry_failed = retry_failed
     owner._blocked = False
+    owner._closed = False
+    owner._maintenance_suspended = False
+    owner._retention_maintenance = SimpleNamespace(due=False)
     deliveries = []
     owner._health_notifications = (
         SimpleNamespace(deliver_uncommitted=lambda: deliveries.append(True))
@@ -176,6 +185,9 @@ async def test_writer_coordinator_blocks_on_unexpected_failure():
     owner = object.__new__(HAActiveCycle)
     owner._writer_requested = True
     owner._blocked = False
+    owner._closed = False
+    owner._maintenance_suspended = False
+    owner._retention_maintenance = SimpleNamespace(due=False)
     owner._flush_pending_write = AsyncMock(side_effect=RuntimeError("unexpected"))
     owner._publish_health_diagnostics = lambda: None
 
@@ -183,6 +195,67 @@ async def test_writer_coordinator_blocks_on_unexpected_failure():
 
     assert owner._blocked is True
     assert owner._writer_requested is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-234/S3")
+@pytest.mark.spec("CA4-234/S11")
+async def test_writer_alternates_pending_batches_and_maintenance_turns():
+    owner = object.__new__(HAActiveCycle)
+    owner._writer_requested = True
+    owner._blocked = False
+    owner._closed = False
+    owner._maintenance_suspended = False
+    owner._batch_retry_failed = False
+    owner._health_notifications = None
+    maintenance = SimpleNamespace(due=True)
+    owner._retention_maintenance = maintenance
+    turns = []
+
+    async def flush():
+        turns.append("facts")
+        if turns.count("facts") == 1:
+            owner._writer_requested = True
+        return True
+
+    async def step():
+        turns.append("retention_maintenance")
+        if turns.count("retention_maintenance") == 2:
+            maintenance.due = False
+
+    owner._flush_pending_write = flush
+    owner._run_maintenance_turn = step
+    owner._publish_health_diagnostics = lambda: None
+    await owner._drain_writer()
+    assert turns == ["facts", "retention_maintenance", "facts", "retention_maintenance"]
+
+
+@pytest.mark.spec("CA4-234/S7")
+def test_committed_outbox_retirement_requests_retention_rearm():
+    owner = object.__new__(HAActiveCycle)
+    requested = []
+    owner._retention_maintenance = SimpleNamespace(request_arm=lambda: requested.append(True))
+    owner._on_writer_outcome(DurableWriteOutcome("notification_outbox", "committed", False))
+    owner._on_writer_outcome(DurableWriteOutcome("notification_outbox", "failed", True))
+    owner._on_writer_outcome(DurableWriteOutcome("facts", "committed", False))
+    assert requested == [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("blocked", "closed"), [(True, False), (False, True)])
+async def test_writer_runs_no_maintenance_when_blocked_or_closed(blocked, closed):
+    owner = object.__new__(HAActiveCycle)
+    owner._writer_requested = False
+    owner._blocked = blocked
+    owner._closed = closed
+    owner._maintenance_suspended = False
+    owner._retention_maintenance = SimpleNamespace(due=True)
+
+    async def forbidden():
+        raise AssertionError("maintenance ran")
+
+    owner._run_maintenance_turn = forbidden
+    await owner._drain_writer()
 
 
 def _plan_layer2(active, candidate):
@@ -3732,6 +3805,150 @@ async def test_aclose_flushes_last_sealed_batch(tmp_path):
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (1,)
     finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-234/S9")
+async def test_failed_maintenance_step_stays_due_until_next_writer_request(tmp_path, monkeypatch):
+    path = tmp_path / "maintenance-retry.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="maintenance-retry-install",
+        change_set_fingerprint="maintenance-retry-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    outcomes = []
+    unsubscribe = runtime.writer_host.listen_outcome(outcomes.append)
+    original = CountRetentionStep.__call__
+
+    def fail(_step, _connection):
+        raise RuntimeError("maintenance disk failure")
+
+    try:
+        owner._retention_maintenance.on_batch(
+            QueueBatchRetentionResult(True, (), ("signal",), False)
+        )
+        monkeypatch.setattr(CountRetentionStep, "__call__", fail)
+        owner._request_writer()
+        await owner._wait_writer_idle()
+        assert owner._retention_maintenance.due
+        assert owner._maintenance_suspended
+        assert not owner._blocked
+        assert [(outcome.kind, outcome.retained) for outcome in outcomes] == [
+            ("retention_maintenance", True)
+        ]
+        monkeypatch.setattr(CountRetentionStep, "__call__", original)
+        owner._request_writer()
+        await owner._wait_writer_idle()
+        assert not owner._retention_maintenance.due
+        assert not owner._maintenance_retry_failed
+        assert len(outcomes) == 1
+        owner._retention_maintenance.on_batch(
+            QueueBatchRetentionResult(True, (), ("signal",), False)
+        )
+        original_wait = runtime.writer_host.wait
+        calls = 0
+
+        async def interrupted_wait(attempt):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise asyncio.CancelledError
+            return await original_wait(attempt)
+
+        monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
+        with pytest.raises(asyncio.CancelledError):
+            await owner._run_maintenance_turn()
+        assert calls == 2
+        assert runtime.writer_host.active is None
+        assert owner._retention_maintenance.next_turn().phase == "arm"
+        assert owner._retry_timer is not None
+    finally:
+        unsubscribe()
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-234/S3")
+@pytest.mark.spec("CA4-234/S11")
+async def test_cycle_does_not_wait_for_slow_maintenance_and_backlog_drains(tmp_path, monkeypatch):
+    path = tmp_path / "maintenance-slow.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = sample_states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="maintenance-slow-install",
+        change_set_fingerprint="maintenance-slow-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    entered, released = Event(), Event()
+    original = MeasureRetentionFootprint.__call__
+    outcomes = []
+    unsubscribe = None
+
+    def held_measure(self, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(self, connection)
+
+    try:
+        await run_cycle(owner)
+        unsubscribe = runtime.writer_host.listen_outcome(outcomes.append)
+        with connect(path) as connection:
+            committed_before = connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone()[0]
+        monkeypatch.setattr(MeasureRetentionFootprint, "__call__", held_measure)
+        owner._retention_maintenance.on_batch(QueueBatchRetentionResult(True, (), (), True))
+        owner._request_writer()
+        assert await asyncio.to_thread(entered.wait, 5)
+        await asyncio.wait_for(owner.run_once(), 5)
+        await asyncio.wait_for(owner.run_once(), 5)
+        assert len(owner._pending_writes) >= 2
+        released.set()
+        await owner._wait_writer_idle()
+        assert not owner._pending_writes
+        assert [outcome.kind for outcome in outcomes[:2]] == [
+            "retention_maintenance",
+            "facts",
+        ]
+        with connect(path) as connection:
+            assert (
+                connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()[0]
+                >= committed_before + 2
+            )
+    finally:
+        released.set()
+        if unsubscribe is not None:
+            unsubscribe()
         await owner.aclose()
         await runtime.aclose()
 

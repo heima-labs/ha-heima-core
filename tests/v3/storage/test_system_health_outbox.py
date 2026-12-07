@@ -34,6 +34,7 @@ from custom_components.heima.v3.storage.global_retention_watermark import (
 from custom_components.heima.v3.storage.retention_due import earliest_evictable_instants
 from custom_components.heima.v3.storage.retention_steps import (
     CountRetentionStep,
+    MeasureRetentionFootprint,
     TimeRetentionStep,
     WatermarkRetentionStep,
 )
@@ -426,7 +427,10 @@ def test_ready_fact_survives_time_pruning_until_delivery(tmp_path):
         assert db.run(transition) is True
         assert db.run(transition) is False
         assert db.run(lambda connection: earliest_evictable_instants(connection, windows)) == (
-            ("system.health", at(14 * 86400)),
+            (
+                "system.health",
+                format_instant(datetime(2026, 12, 15, tzinfo=UTC) + timedelta(microseconds=1)),
+            ),
         )
         assert db.run(prune).deleted == 1
         assert rows(path)[0] == ()
@@ -510,6 +514,7 @@ def test_global_watermark_keeps_ready_health_fact(tmp_path):
             ).fact
             item = prepare_pending_fact(fact, AppendOrder(cycle, 1), "event")
             db.run(batch((item,), cycle=cycle, completed=cycle))
+        db.run(MeasureRetentionFootprint())
         result = db.run(WatermarkRetentionStep(watermark))
         assert result.deleted > 0
         assert rows(path)[0][0] == ("run-1", 1, 1)

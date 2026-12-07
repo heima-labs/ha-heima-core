@@ -26,6 +26,25 @@ class RetentionStepResult:
     limit_exceeded: bool
 
 
+@dataclass(frozen=True, slots=True)
+class MeasureRetentionFootprint:
+    """Store one dbstat sample without evicting a record."""
+
+    def __call__(self, connection: Connection) -> bool:
+        _transaction(connection)
+        record_bytes = connection.execute(
+            "SELECT record_bytes FROM fact_store_retention_v1 WHERE id = 1"
+        ).fetchone()[0]
+        if record_bytes == 0:
+            return False
+        connection.execute(
+            """UPDATE fact_store_retention_v1
+               SET measured_footprint = ?, measured_record_bytes = ? WHERE id = 1""",
+            (fact_store_bytes(connection), record_bytes),
+        ).close()
+        return True
+
+
 def _transaction(connection: Connection) -> None:
     if not connection.in_transaction:
         raise RuntimeError("Retention step requires an explicit transaction")
@@ -111,27 +130,22 @@ class CountRetentionStep:
 @dataclass(frozen=True, slots=True)
 class WatermarkRetentionStep:
     watermark_bytes: int = DEFAULT_WATERMARK_BYTES
-    measure: bool = True
+    measure: bool = False
 
     def __call__(self, connection: Connection) -> RetentionStepResult:
         _transaction(connection)
         if not 1 <= self.watermark_bytes <= DEFAULT_WATERMARK_BYTES:
             raise ValueError("Global retention watermark must be within 512 MiB")
+        if self.measure:
+            raise ValueError("Watermark measurement requires its own maintenance turn")
         record_bytes, footprint, measured_bytes = connection.execute(
             """SELECT record_bytes, measured_footprint, measured_record_bytes
                FROM fact_store_retention_v1 WHERE id = 1"""
         ).fetchone()
         if record_bytes == 0:
             return RetentionStepResult(None, 0, None, False)
-        if self.measure or footprint is None:
-            footprint = fact_store_bytes(connection)
-            measured_bytes = record_bytes
-            connection.execute(
-                """UPDATE fact_store_retention_v1
-                   SET measured_footprint = ?, measured_record_bytes = ? WHERE id = 1""",
-                (footprint, measured_bytes),
-            ).close()
-        assert measured_bytes is not None and footprint is not None
+        if footprint is None or measured_bytes is None:
+            raise RuntimeError("Watermark measurement is missing")
 
         def exceeded() -> bool:
             current = connection.execute(

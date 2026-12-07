@@ -14,6 +14,7 @@ from .fact_retry_queue import FactRetryQueue
 from .intake_evidence import CompleteIntakeEvidence
 from .notification_pair_ingress import NotificationPairIngress
 from .queue_loss import GlobalQueueLoss
+from .retention_maintenance_owner import RetentionMaintenanceOwner
 from .state_acceptance import CompletedCycleBoundary
 from .state_buffer import StateTransitionBuffer
 from .timing_clock import TimingClock
@@ -45,6 +46,8 @@ class ActiveCyclePersistenceOwner:
     _global_closure_failed: bool
     _gap_retry_failed: bool
     _batch_retry_failed: bool
+    _maintenance_retry_failed: bool
+    _retention_maintenance: RetentionMaintenanceOwner
     _blocked: bool
     _closing_intake: CompleteIntakeEvidence | None
     _last_complete_intake: CompleteIntakeEvidence | None
@@ -120,7 +123,9 @@ class ActiveCyclePersistenceOwner:
             while True:
                 async with host.exclusive():
                     async with self._write_lock:
-                        gap_attempt = self._gaps.dispatch(retry_failed=self._gap_retry_failed)
+                        gap_attempt = self._gaps.dispatch(
+                            retry_failed=self._gap_retry_failed or self._maintenance_retry_failed
+                        )
                     if gap_attempt is None:
                         break
                     try:
@@ -147,7 +152,8 @@ class ActiveCyclePersistenceOwner:
                     pending = tuple(self._pending_writes)
                     batches = tuple(batch for batch, _, _ in pending)
                     attempt, queue_attempt = ActiveCycleQueueOwner.dispatch_backlog(
-                        batches, retry_failed=self._batch_retry_failed
+                        batches,
+                        retry_failed=self._batch_retry_failed or self._maintenance_retry_failed,
                     )
                 interrupted: BaseException | None = None
                 try:
@@ -167,6 +173,9 @@ class ActiveCyclePersistenceOwner:
                             raise interrupted
                         return False
                     self._batch_retry_failed = False
+                    assert completion.value is not None
+                    if completion.value.retention is not None:
+                        self._retention_maintenance.on_batch(completion.value.retention)
                     del self._pending_writes[: len(pending)]
                     closures = tuple(
                         self._after_committed_batch(batch, intake) for batch, _, intake in pending

@@ -5,6 +5,7 @@ from sqlite3 import Connection
 from typing import Literal
 
 from ..contracts.fact_state import fact_identity_key
+from ..contracts.instants import EvidenceInstant
 from ..contracts.location import location_key_json
 from ..runtime.fact_retry_queue import FactQueueAttempt
 from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker
@@ -14,6 +15,17 @@ from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
 from .sqlite_global_queue_loss import GlobalEpochWrite, _epoch_id
 from .sqlite_queue_loss import LossBindingWrite, StreamLossWrite
+
+
+@dataclass(frozen=True, slots=True)
+class QueueBatchRetentionResult:
+    changed: bool
+    newly_evictable: tuple[tuple[str, EvidenceInstant], ...]
+    count_due_types: tuple[str, ...]
+    watermark_due: bool
+
+    def __bool__(self) -> bool:
+        return self.changed
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +225,7 @@ class QueueAttemptBatchWrite:
             prior = prior.committed_prior
         return False
 
-    def __call__(self, connection: Connection) -> bool:
+    def __call__(self, connection: Connection) -> QueueBatchRetentionResult:
         self.__post_init__()
         if (
             self.committed_prior is not None
@@ -231,6 +243,9 @@ class QueueAttemptBatchWrite:
             changed = GlobalEpochWrite(self.epoch_id, marker)(connection) or changed
         if self.attempt.stream_losses:
             changed = StreamLossWrite(self.attempt.stream_losses)(connection) or changed
+        newly_evictable: dict[str, EvidenceInstant] = {}
+        count_due: set[str] = set()
+        watermark_due = False
         for batch in self.cycle_batches:
             if (
                 self.prior_status == "exact"
@@ -241,10 +256,19 @@ class QueueAttemptBatchWrite:
                 # The original full cycle is already durable. Retained queue
                 # refs still belong to this lease, but cannot rewrite a subset.
                 continue
-            changed = batch(connection).inserted or changed
+            result = batch(connection)
+            changed = result.inserted or changed
+            for fact_type, when in result.newly_evictable:
+                previous = newly_evictable.get(fact_type)
+                if previous is None or when < previous:
+                    newly_evictable[fact_type] = when
+            count_due.update(result.count_due_types)
+            watermark_due = watermark_due or result.watermark_due
         for seed in self.seeds:
             changed = seed(connection) or changed
-        return changed
+        return QueueBatchRetentionResult(
+            changed, tuple(sorted(newly_evictable.items())), tuple(sorted(count_due)), watermark_due
+        )
 
 
 def probe_queue_batch(

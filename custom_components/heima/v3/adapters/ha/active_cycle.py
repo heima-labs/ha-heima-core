@@ -53,6 +53,10 @@ from ...runtime.read_binding_inventory import (
     StagedSensorRead,
 )
 from ...runtime.registry_impact import Layer2CutoverPlan, plan_layer2_cutover
+from ...runtime.retention_maintenance_owner import (
+    RetentionMaintenanceOwner,
+    retention_transaction,
+)
 from ...runtime.retry_queue_policy import RetryQueueBudget
 from ...runtime.routine_apply import (
     RoutineApplyStep,
@@ -250,6 +254,12 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._initialize_cycle_execution(
             config, runtime.durable_clock_floor, runtime.durable_cycle_id_floor
         )
+        self._retention_maintenance = RetentionMaintenanceOwner(
+            self._scheduler, self._clock.read_execution, self._request_writer
+        )
+        self._retention_unsubscribe = self._writer_host.listen_outcome(self._on_writer_outcome)
+        self._maintenance_retry_failed = False
+        self._maintenance_suspended = False
         self._reader = HASensorReader(hass.states)
         self._task: asyncio.Task[None] | None = None
         self._writer_task: asyncio.Task[None] | None = None
@@ -291,27 +301,84 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             self._retry_timer = self._hass.loop.call_later(5, self._retry_due)
 
     def _request_writer(self) -> None:
+        self._maintenance_suspended = False
         self._writer_requested = True
         if self._writer_task is None or self._writer_task.done():
             self._writer_task = asyncio.create_task(self._drain_writer())
 
     async def _drain_writer(self) -> None:
-        while self._writer_requested:
-            self._writer_requested = False
+        last_turn = "maintenance"
+        while self._writer_requested or (
+            self._retention_maintenance.due
+            and not self._maintenance_suspended
+            and not self._closed
+            and not self._blocked
+        ):
             try:
-                committed = await self._flush_pending_write()
-                if (
-                    not committed
-                    and self._batch_retry_failed
-                    and self._health_notifications is not None
-                ):
-                    self._health_notifications.deliver_uncommitted()
-                self._publish_health_diagnostics()
+                maintenance_due = (
+                    self._retention_maintenance.due
+                    and not self._maintenance_suspended
+                    and not self._closed
+                    and not self._blocked
+                )
+                if self._writer_requested and (last_turn != "flush" or not maintenance_due):
+                    self._writer_requested = False
+                    committed = await self._flush_pending_write()
+                    last_turn = "flush"
+                    if (
+                        not committed
+                        and self._batch_retry_failed
+                        and self._health_notifications is not None
+                    ):
+                        self._health_notifications.deliver_uncommitted()
+                    self._publish_health_diagnostics()
+                    if not committed:
+                        return
+                elif maintenance_due:
+                    await self._run_maintenance_turn()
+                    last_turn = "maintenance"
             except Exception:
                 self._blocked = True
                 _LOGGER.exception("Heima V3 active HA writer blocked")
                 self._publish_health_diagnostics()
                 return
+
+    def _on_writer_outcome(self, outcome) -> None:
+        if outcome.kind == "notification_outbox" and outcome.outcome == "committed":
+            self._retention_maintenance.request_arm()
+
+    async def _run_maintenance_turn(self) -> None:
+        turn = self._retention_maintenance.next_turn()
+        if turn is None:
+            return
+        host = self._writer_host
+        async with host.exclusive():
+            async with self._write_lock:
+                attempt = host.dispatch(
+                    "retention_maintenance",
+                    lambda db: retention_transaction(turn, db),
+                    write_pending=turn.write_pending,
+                    retry_failed=self._maintenance_retry_failed,
+                )
+            interrupted = None
+            try:
+                completion = await host.wait(attempt)
+            except BaseException as error:
+                completion = await host.wait(attempt)
+                interrupted = error
+            async with self._write_lock:
+                host.settle(attempt, completion, retained=completion.error is not None)
+                if completion.error is None:
+                    self._maintenance_retry_failed = False
+                    assert completion.value is not None
+                    self._retention_maintenance.settled(turn, completion.value)
+                else:
+                    self._maintenance_retry_failed = True
+                    self._maintenance_suspended = True
+                    _LOGGER.error("Heima V3 retention maintenance remains pending")
+                    self._schedule_retry()
+            if interrupted is not None:
+                raise interrupted
 
     async def _wait_writer_idle(self) -> None:
         task = self._writer_task
@@ -333,6 +400,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         if self._clock_recurrence.start() is not None:
             raise RuntimeError("V3 continuity clock cannot be scheduled")
         self._subscribe_states()
+        self._retention_maintenance.request_arm(include_due=True)
         self.request_cycle()
 
     def _subscribe_states(self) -> None:
@@ -691,6 +759,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
 
     async def aclose(self) -> None:
         self._closed = True
+        self._retention_unsubscribe()
         if self._authority_unsubscribe is not None:
             self._authority_unsubscribe()
             self._authority_unsubscribe = None

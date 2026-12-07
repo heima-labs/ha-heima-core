@@ -5,6 +5,7 @@ from sqlite3 import Connection
 
 from ..contracts.deadlines import Unrepresentable, derive_instant
 from ..contracts.instants import EvidenceInstant
+from ..contracts.timing import Window
 from .indexed_retention import oldest_evictable
 from .retention_time_floors import effective_retention_window
 from .sqlite_cycle_batch import (
@@ -14,6 +15,13 @@ from .sqlite_cycle_batch import (
     watermark_due,
 )
 from .sqlite_retention_time_floors import RetentionTypeWindow
+
+
+def evictable_instant(
+    when: EvidenceInstant, requirements: tuple[Window, ...]
+) -> EvidenceInstant | Unrepresentable:
+    """First instant at which the strict time floor can evict a record."""
+    return derive_instant(when, effective_retention_window(requirements), strictly_after=True)
 
 
 def earliest_evictable_instants(
@@ -28,7 +36,7 @@ def earliest_evictable_instants(
         row = oldest_evictable(connection, item.fact_type)
         if row is None:
             continue
-        instant = derive_instant(row.when, effective_retention_window(item.requirements))
+        instant = evictable_instant(row.when, item.requirements)
         if not isinstance(instant, Unrepresentable):
             result.append((item.fact_type, instant))
     return tuple(result)

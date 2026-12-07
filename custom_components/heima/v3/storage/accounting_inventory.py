@@ -8,6 +8,7 @@ from typing import Literal
 from ..contracts.instants import EvidenceInstant, parse_instant
 from ..runtime.persistence_health import DurableWriteOutcome
 from .continuity_accounting import ContinuityAccountingBarrier, DurabilityRange
+from .sqlite_queue_attempt_batch import QueueBatchRetentionResult
 from .writer_host import (
     SQLiteWriterHost,
     TransactionResult,
@@ -46,6 +47,7 @@ class AccountedSQLResult:
 
     resolutions: tuple[AccountingResolution, ...]
     forgotten_through: int | None = None
+    retention: QueueBatchRetentionResult | None = None
 
     def __post_init__(self) -> None:
         for resolution in self.resolutions:

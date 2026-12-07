@@ -84,40 +84,43 @@ HEAD changes.
   removes the admitted-step set, and fails authority closed after reload errors.
   HM-2a-fix-2 closes an interruption once per flush and preserves fail-closed
   authority across cancelled post-commit reloads and retries.
+- FIX-HISTORY-MAINT HM-2b: one off-cycle retention job and alternating writer
+  turns run time, count and watermark steps; footprint measurement is separate.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
+## Current slice — FIX-HISTORY-MAINT HM-2b, complete (2026-12-07)
+
+Base `fbc2be03`, planning `81ff874a`. Changed the queue result, retention due
+and steps, runtime maintenance owner, HA writer coordinator, and their tests.
+No HA public contract or persisted schema changed. Time deadline regression
+failed on base and passes now. Full gate: 6,213 passed, one skipped; Ruff
+format/check, mypy, economy and diff check passed. CA4-234 S8 awaits I9.
+Focused C-08: 139 killed, 2 timeouts, 16 survivors (10 message-only, six
+equivalent); broad changed-function run and storage run are in the commit
+message. Economy `no_production_importer`: 28 to 26. No open spec question.
+Unrelated audit/avatar files remain untracked. Next: HM-3 metadata in a new
+session, beginning with `v3-slice-start`.
+
+Spec digest: L0 §4.3 time/count/watermark steps use one stream per transaction;
+earliest time job is strictly after oldest evictable when plus effective window.
+Alternate one D-FCC-1 queue flush and one maintenance turn while both have work.
+Failed steps retain due work and report §10.1 durable write failure. D-HM-4
+measurement is its own turn. D-HM-7 measures on a below-to-at/above watermark
+crossing, then uses the estimate. Ready outbox retirement re-arms the job.
+
+## Previous slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
 
 Base `905242a5`, planning `81ff874a`. A multi-batch flush now calls interruption
 closure once. Cancelled post-commit reloads mark authority dirty, complete
 composition publication or governance revision/listeners, then propagate the
 original cancellation. Retry success advances revision and listeners in its
-writer lease. Retry cadence is 5 s; later failures log without a traceback.
-Shutdown prevents concurrent reload failures from starting a retry.
-
-Changed: active cycle persistence and startup runtime, two regression test
-files, and this handoff. Focused regressions failed on the base for revision
-and cancellation behavior, and pass now. Full gate: 6,198 passed, one skipped;
-Ruff format/check, mypy, economy and diff check passed. CA4-234 coverage is
-informational; S1, S2, S3, S8 and S11 belong to HM-2b or later. Focused C-08
-mutation run: 83 killed and 37 survivors; four control-flow survivors were
-killed by added tests, seven are message-only, one changed-line survivor is a
-falsy `None` equivalent, and the rest touch unchanged lines. No open spec
-question or public HA/persisted schema change. Unrelated audit/avatar files
-remain untracked. Next: HM-2b in a new session.
-
-Spec digest: L0 §4.3 / CA4-234: admission, evaluation and HA commands never
-wait for queue batches or maintenance. L0 §4.6: freeing queue space never
-blocks those paths. L0 §4.2: failed batches retain uncommitted transitions
-for a later end-of-cycle retry. L0 §4.4: continuity watermark recurrence is
-off the evaluation and HA-command paths. Layer 5 §6.1 appends a decision phase
-once per `apply_step_id`, including already-satisfied decisions; live command
-authority is process-local. D-FCC-1 flushes the sealed backlog in one
-transaction. D-HM-5 requires atomic settlement effects under `_write_lock`;
-D-HM-6 governs dirty fail-closed authority projection and retry outside cycles.
+writer lease. Full gate: 6,198 passed, one skipped; format/check, mypy,
+economy and diff check passed. C-08: 83 killed and 37 survivors, with changed
+control-flow survivors resolved by tests. No open spec question or schema
+change. Evidence is in its signed commit.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

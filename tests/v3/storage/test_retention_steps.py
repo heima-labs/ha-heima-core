@@ -15,18 +15,32 @@ from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.clock import ExecutionClockReading
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding
+from custom_components.heima.v3.runtime.retention_maintenance_owner import (
+    JOB_ID,
+    OWNER,
+    MaintenanceTurn,
+    RetentionArmResult,
+    RetentionMaintenanceOwner,
+    read_retention_arm,
+    retention_transaction,
+)
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.storage import indexed_retention
 from custom_components.heima.v3.storage.global_retention_watermark import fact_store_bytes
 from custom_components.heima.v3.storage.history_record_selection import prepare_history_query_index
 from custom_components.heima.v3.storage.retention_due import (
+    RetentionDue,
     earliest_evictable_instants,
     read_retention_due,
 )
 from custom_components.heima.v3.storage.retention_steps import (
     CountRetentionStep,
+    MeasureRetentionFootprint,
+    RetentionStepResult,
     TimeRetentionStep,
     WatermarkRetentionStep,
 )
@@ -34,6 +48,7 @@ from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
 )
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueBatchRetentionResult
 from custom_components.heima.v3.storage.sqlite_queue_loss import (
     LossBindingWrite,
     prepare_queue_loss_schema,
@@ -121,7 +136,9 @@ def test_stable_state_does_not_set_deadline_but_event_does(tmp_path):
                 db, (RetentionTypeWindow("signal", ()), RetentionTypeWindow("alarm", ()))
             )
         )
-        assert due == (("alarm", format_instant(START + timedelta(days=14, seconds=2))),)
+        assert due == (
+            ("alarm", format_instant(START + timedelta(days=14, seconds=2, microseconds=1))),
+        )
         assert (
             owner.run(
                 TimeRetentionStep(
@@ -532,6 +549,7 @@ def test_zero_bytes_not_due_then_measure_and_keep_ratio_after_eviction(tmp_path)
         assert owner.run(lambda db: counters(db)[1]) == (0, None, None)
         record(owner, 1, STREAMS[2])
         assert owner.run(lambda db: read_retention_due(db, watermark_bytes=1)).watermark is True
+        assert owner.run(MeasureRetentionFootprint()) is True
         result = owner.run(WatermarkRetentionStep(1))
         assert result.deleted == 1
         current, footprint, measured = owner.run(lambda db: counters(db)[1])
@@ -541,12 +559,33 @@ def test_zero_bytes_not_due_then_measure_and_keep_ratio_after_eviction(tmp_path)
         owner.close()
 
 
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_eviction_cannot_take_its_own_measurement(tmp_path):
+    path = tmp_path / "history.db"
+    owner = writer(path)
+    try:
+        record(owner, 1, STREAMS[2])
+        with pytest.raises(RuntimeError, match="measurement is missing"):
+            owner.run(WatermarkRetentionStep(1))
+    finally:
+        owner.close()
+    owner = writer(path)
+    try:
+        with pytest.raises(ValueError, match="own maintenance turn"):
+            owner.run(WatermarkRetentionStep(1, measure=True))
+    finally:
+        owner.close()
+    with connect(path) as connection:
+        assert counters(connection)[1][1:] == (None, None)
+
+
 def test_stored_measurement_ratio_remains_valid_after_partial_eviction(tmp_path):
     owner = writer(tmp_path / "history.db")
     try:
         record(owner, 1, STREAMS[2])
         record(owner, 2, STREAMS[2])
         assert owner.run(lambda db: read_retention_due(db)).watermark is True
+        assert owner.run(MeasureRetentionFootprint()) is True
         assert owner.run(WatermarkRetentionStep()).deleted == 0
         before, footprint, measured = owner.run(lambda db: counters(db)[1])
         assert before == measured and footprint is not None and measured is not None
@@ -565,9 +604,11 @@ def test_new_watermark_round_refreshes_stored_measurement(tmp_path):
     owner = writer(tmp_path / "history.db")
     try:
         record(owner, 1, STREAMS[2])
+        assert owner.run(MeasureRetentionFootprint()) is True
         assert owner.run(WatermarkRetentionStep()).deleted == 0
         first = owner.run(lambda db: counters(db)[1])
         record(owner, 2, STREAMS[2])
+        assert owner.run(MeasureRetentionFootprint()) is True
         assert owner.run(WatermarkRetentionStep()).deleted == 0
         second = owner.run(lambda db: counters(db)[1])
         assert first[2] == first[0] and second[2] == second[0] and second[2] > first[2]
@@ -580,6 +621,7 @@ def test_watermark_measurement_at_exact_limit_does_not_evict(tmp_path):
     try:
         record(owner, 1, STREAMS[2])
         measured_footprint = owner.run(fact_store_bytes)
+        assert owner.run(MeasureRetentionFootprint()) is True
         result = owner.run(WatermarkRetentionStep(measured_footprint))
         assert (
             result.stream_ref,
@@ -606,6 +648,7 @@ def test_watermark_step_deletes_multiple_records_in_one_stream(tmp_path):
     try:
         for cycle in range(1, 4):
             record(owner, cycle, STREAMS[2])
+        owner.run(MeasureRetentionFootprint())
         result = owner.run(WatermarkRetentionStep(1))
         assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
             "event.a",
@@ -627,6 +670,7 @@ def test_watermark_step_bounds_stream_head_queries(tmp_path, monkeypatch):
     try:
         for cycle, stream in enumerate((STREAMS[2], STREAMS[2], STREAMS[2], STREAMS[4]), 1):
             record(owner, cycle, stream)
+        owner.run(MeasureRetentionFootprint())
         calls = 0
         original = indexed_retention._first_stream_row
 
@@ -649,6 +693,7 @@ def test_watermark_step_stops_at_other_type_competing_head(tmp_path):
     try:
         for cycle, stream in enumerate((STREAMS[2], STREAMS[2], STREAMS[4], STREAMS[2]), 1):
             record(owner, cycle, stream)
+        owner.run(MeasureRetentionFootprint())
         result = owner.run(WatermarkRetentionStep(1))
         assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
             "event.a",
@@ -667,6 +712,7 @@ def test_watermark_step_keeps_earlier_binding_as_competitor(tmp_path):
         record(owner, 1, STREAMS[4])
         record(owner, 3, STREAMS[2])
         record(owner, 4, STREAMS[4])
+        owner.run(MeasureRetentionFootprint())
         result = owner.run(WatermarkRetentionStep(1))
         assert (result.stream_ref, result.deleted, result.latest_evicted_when) == (
             "event.warning",
@@ -682,6 +728,7 @@ def test_protected_latest_state_above_watermark_stops_without_deletion(tmp_path)
     owner = writer(tmp_path / "history.db")
     try:
         record(owner, 1, STREAMS[0])
+        owner.run(MeasureRetentionFootprint())
         result = owner.run(WatermarkRetentionStep(1))
         assert (
             result.stream_ref,
@@ -704,6 +751,7 @@ def test_watermark_steps_evict_global_oldest_across_event_streams(tmp_path):
         record(owner, 1, STREAMS[2])
         record(owner, 2, STREAMS[3])
         record(owner, 3, STREAMS[0])
+        owner.run(MeasureRetentionFootprint())
         first = owner.run(WatermarkRetentionStep(1))
         assert (first.stream_ref, first.deleted, first.limit_exceeded) == ("event.a", 1, True)
         measurement = owner.run(lambda db: counters(db)[1][2])
@@ -813,10 +861,247 @@ def test_deadline_rounds_fractional_microseconds_up(tmp_path):
             ("alarm", expected),
         )
         assert owner.run(lambda db: earliest_evictable_instants(db, (whole,))) == (
-            ("alarm", expected),
+            ("alarm", format_instant(START + timedelta(days=14, seconds=1, microseconds=2))),
         )
     finally:
         owner.close()
+
+
+@pytest.mark.spec("CA4-234/S1")
+def test_time_deadline_is_first_instant_that_evicts(tmp_path):
+    owner = writer(tmp_path / "history.db")
+    try:
+        record(owner, 1, STREAMS[2])
+        types = (RetentionTypeWindow("alarm", ()),)
+        due = owner.run(lambda db: earliest_evictable_instants(db, types))[0][1]
+        assert due == format_instant(START + timedelta(days=14, seconds=1, microseconds=1))
+        assert owner.run(TimeRetentionStep(due, types)).deleted == 1
+    finally:
+        owner.close()
+
+
+@pytest.mark.spec("CA4-234/S1")
+@pytest.mark.spec("CA4-234/S2")
+@pytest.mark.spec("CA4-234/S10")
+def test_maintenance_owner_arms_and_walks_expired_streams(tmp_path):
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    store = writer(tmp_path / "history.db")
+    try:
+        record(store, 1, STREAMS[2])
+        record(store, 2, STREAMS[3])
+        assert store.run(lambda db: read_retention_arm(db, include_due=False)).due == RetentionDue(
+            (), False
+        )
+        now = [at(3)]
+        scheduler = AtJobScheduler(Timer())
+        owner = RetentionMaintenanceOwner(
+            scheduler, lambda: ExecutionClockReading(now[0], now[0]), lambda: None
+        )
+        assert not owner.due
+        owner.request_arm(include_due=True)
+        arm = owner.next_turn()
+        assert arm is not None and arm.phase == "arm" and not arm.write_pending
+        owner.settled(arm, store.run(arm.operation))
+        assert owner.next_turn().phase == "measure"
+        pending = scheduler._pending[(OWNER, JOB_ID)]
+        due = format_instant(START + timedelta(days=14, seconds=1, microseconds=1))
+        assert pending.job.due == due
+        assert pending.job.label == OWNER and pending.job.basis == "elapsed"
+        owner._schedule(None)
+        assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
+        owner._schedule(due)
+        pending = scheduler._pending[(OWNER, JOB_ID)]
+        owner.on_batch(QueueBatchRetentionResult(True, (("alarm", at(0)),), (), True))
+        earlier = scheduler._pending[(OWNER, JOB_ID)]
+        assert earlier.job.due == format_instant(START + timedelta(days=14, microseconds=1))
+        owner.on_batch(QueueBatchRetentionResult(True, (("alarm", at(100)),), (), True))
+        assert scheduler._pending[(OWNER, JOB_ID)] is earlier
+        owner._schedule(earlier.job.due)
+        same_due = scheduler._pending[(OWNER, JOB_ID)]
+        earlier.callback(earlier.job)
+        assert not owner._time_running
+        pending.callback(pending.job)
+        assert not owner._time_running
+        now[0] = due
+        same_due.callback(same_due.job)
+        assert owner._deadline is None
+        assert owner._time_cursor is None
+        assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
+        owner.on_batch(QueueBatchRetentionResult(True, (("alarm", at(0)),), (), True))
+        assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
+        first = owner.next_turn()
+        assert first is not None and first.phase == "time" and first.write_pending
+        first_result = store.run(first.operation)
+        assert first_result.stream_ref == STREAMS[2].stream_ref
+        owner.settled(first, first_result)
+        assert owner.next_turn().operation.after_stream_ref == STREAMS[2].stream_ref
+        now[0] = format_instant(START + timedelta(days=14, seconds=2, microseconds=1))
+        second = owner.next_turn()
+        second_result = store.run(second.operation)
+        assert second_result.stream_ref == STREAMS[3].stream_ref
+        owner.settled(second, second_result)
+        end = owner.next_turn()
+        end_result = store.run(end.operation)
+        assert end_result.stream_ref is None
+        owner.settled(end, end_result)
+        measure = owner.next_turn()
+        assert measure.phase == "measure"
+        owner.settled(measure, store.run(measure.operation))
+        arm = owner.next_turn()
+        assert arm.phase == "arm"
+        owner.settled(arm, store.run(arm.operation))
+        assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
+    finally:
+        store.close()
+
+
+@pytest.mark.spec("CA4-234/S4")
+def test_count_due_zero_delete_closes_until_next_batch():
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    instant = at(1)
+    owner = RetentionMaintenanceOwner(
+        AtJobScheduler(Timer()), lambda: ExecutionClockReading(instant, instant), lambda: None
+    )
+    owner.on_batch(QueueBatchRetentionResult(True, (), ("alarm",), False))
+    turn = owner.next_turn()
+    assert turn.phase == "count"
+    owner.settled(turn, RetentionStepResult(None, 0, None, True))
+    assert owner.next_turn().phase == "arm"
+    arm = owner.next_turn()
+    owner.settled(arm, RetentionArmResult((), (), RetentionDue((), True)))
+    assert not owner.due
+    owner.on_batch(QueueBatchRetentionResult(True, (), ("alarm",), False))
+    assert owner.next_turn().phase == "count"
+    owner.settled(owner.next_turn(), RetentionStepResult("event.a", 1, instant, False))
+    assert owner.next_turn().phase == "arm"
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_crossing_measures_once_and_zero_bytes_do_not_store(tmp_path):
+    store = writer(tmp_path / "history.db")
+    try:
+        assert store.run(MeasureRetentionFootprint()) is False
+        assert store.run(counters)[1] == (0, None, None)
+    finally:
+        store.close()
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_crossing_has_one_measurement_turn_until_it_falls_below():
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    instant = at(1)
+    owner = RetentionMaintenanceOwner(
+        AtJobScheduler(Timer()), lambda: ExecutionClockReading(instant, instant), lambda: None
+    )
+    above = QueueBatchRetentionResult(True, (), (), True)
+    owner.on_batch(above)
+    turn = owner.next_turn()
+    assert turn.phase == "measure" and turn.write_pending
+    owner.settled(turn, True)
+    assert owner.next_turn().phase == "watermark"
+    assert owner.next_turn().write_pending
+    assert owner.next_turn().operation.measure is False
+    owner.settled(owner.next_turn(), RetentionStepResult("event.a", 1, instant, True))
+    owner.on_batch(above)
+    assert owner.next_turn().phase == "watermark"
+    owner.settled(owner.next_turn(), RetentionStepResult(None, 0, None, True))
+    assert owner.next_turn().phase == "arm"
+    owner.on_batch(above)
+    assert owner.next_turn().phase == "watermark"
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), False))
+    assert owner.next_turn().phase == "arm"
+    owner.on_batch(above)
+    assert owner.next_turn().phase == "measure"
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_watermark_limit_clear_rearms_and_next_crossing_measures_again():
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    instant = at(1)
+    owner = RetentionMaintenanceOwner(
+        AtJobScheduler(Timer()), lambda: ExecutionClockReading(instant, instant), lambda: None
+    )
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
+    owner.settled(owner.next_turn(), True)
+    owner.settled(owner.next_turn(), RetentionStepResult("event.a", 1, instant, False))
+    assert owner.next_turn().phase == "arm"
+    owner.settled(owner.next_turn(), RetentionArmResult((), (), RetentionDue((), True)))
+    assert not owner.due
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
+    assert owner.next_turn().phase == "measure"
+
+
+@pytest.mark.spec("CA4-234/S1")
+def test_empty_store_arms_no_retention_job(tmp_path):
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    store = writer(tmp_path / "empty.db")
+    try:
+        instant = at(0)
+        scheduler = AtJobScheduler(Timer())
+        owner = RetentionMaintenanceOwner(
+            scheduler, lambda: ExecutionClockReading(instant, instant), lambda: None
+        )
+        owner.request_arm(include_due=True)
+        turn = owner.next_turn()
+        owner.settled(turn, store.run(turn.operation))
+        assert not owner.due
+        assert scheduler.pending_jobs == ()
+    finally:
+        store.close()
+
+
+@pytest.mark.spec("CA4-234/S5")
+def test_maintenance_turn_reports_only_actual_mutations():
+    cases = (
+        ("arm", RetentionArmResult((), (), RetentionDue((), False)), False),
+        ("measure", False, False),
+        ("measure", True, True),
+        ("count", RetentionStepResult(None, 0, None, True), False),
+        ("count", RetentionStepResult("event.a", 1, at(1), True), True),
+        ("time", RetentionStepResult("event.a", 2, at(1), False), True),
+        ("watermark", RetentionStepResult(None, 0, None, False), False),
+    )
+    for phase, value, mutated in cases:
+        connection = object()
+
+        def operation(actual, item=value):
+            assert actual is connection
+            return item
+
+        turn = MaintenanceTurn(phase, operation, phase != "arm")
+        transaction = retention_transaction(turn, connection)
+        assert transaction.mutated is mutated
+        assert transaction.value is value
 
 
 @pytest.mark.spec("CA4-234/S9")
