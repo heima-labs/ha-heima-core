@@ -672,7 +672,12 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
 
 
 @pytest.mark.asyncio
-async def test_committed_revoke_with_failed_reload_blocks_next_cycle(tmp_path, monkeypatch):
+async def test_committed_revoke_with_failed_reload_blocks_next_cycle(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.startup_runtime.AUTHORITY_RELOAD_RETRY_SECONDS",
+        0,
+        raising=False,
+    )
     runtime = await start_ha_runtime(tmp_path / "reload-revoke.sqlite3")
     states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
@@ -764,7 +769,22 @@ async def test_committed_revoke_with_failed_reload_blocks_next_cycle(tmp_path, m
         assert runtime._authority_reload_task is not None
         await asyncio.wait_for(runtime._authority_reload_task, 3)
         assert failures == 3
-        assert not runtime._reaction_authority_dirty
+        assert runtime._reaction_authority_dirty is False
+        assert runtime.reaction_authority_revision == revision + 2
+        assert len(notified) == 2
+        initial_logs = [
+            record
+            for record in caplog.records
+            if record.message == "Reaction authority projection unavailable after commit"
+        ]
+        retry_logs = [
+            record
+            for record in caplog.records
+            if record.message == "Reaction authority projection reload remains pending"
+        ]
+        assert len(initial_logs) == len(retry_logs) == 1
+        assert initial_logs[0].exc_info is not None
+        assert retry_logs[0].exc_info is None
         assert (await runtime.frozen_reaction_authority()).active_modes[0][2] != "automatic"
     finally:
         await owner.aclose()
@@ -775,6 +795,11 @@ async def test_committed_revoke_with_failed_reload_blocks_next_cycle(tmp_path, m
 async def test_committed_composition_publishes_fail_closed_after_reload_error(
     tmp_path, monkeypatch
 ):
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.startup_runtime.AUTHORITY_RELOAD_RETRY_SECONDS",
+        0,
+        raising=False,
+    )
     runtime = await start_ha_runtime(tmp_path / "reload-composition.sqlite3")
     states = sample_states()
     change_set = routine_change_set(power=True)
@@ -818,8 +843,217 @@ async def test_committed_composition_publishes_fail_closed_after_reload_error(
         assert runtime._authority_reload_task is not None
         await asyncio.wait_for(runtime._authority_reload_task, 3)
         assert reads == 2
-        assert not runtime._reaction_authority_dirty
+        assert runtime._reaction_authority_dirty is False
     finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_revoke_reload_keeps_committed_authority_fail_closed(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "cancel-revoke.sqlite3")
+    states = sample_states()
+    change_set = routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="cancel-install",
+        change_set_fingerprint="cancel-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    reaction_id, generation_id, _ = (await runtime.frozen_reaction_authority()).active_modes[0]
+    promotion = await runtime.command_reaction_authority(
+        ReactionAuthorityRequest(
+            "promote", "cancel-promote", "promotion", "admin", reaction_id, generation_id, None
+        ),
+        is_admin=True,
+    )
+    assert promotion.outcome == "applied"
+    original_reload = runtime._reload_reaction_authorities_locked
+    reads = 0
+
+    async def cancel_once():
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise asyncio.CancelledError()
+        await original_reload()
+
+    monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", cancel_once)
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.startup_runtime.AUTHORITY_RELOAD_RETRY_SECONDS",
+        0,
+        raising=False,
+    )
+    revision = runtime.reaction_authority_revision
+    notified = []
+    runtime.listen_reaction_authority(lambda: notified.append(True))
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await runtime.command_reaction_authority(
+                ReactionAuthorityRequest(
+                    "disable",
+                    "cancel-disable",
+                    "revocation",
+                    "admin",
+                    reaction_id,
+                    generation_id,
+                    promotion.resulting_ref,
+                ),
+                is_admin=True,
+            )
+        assert runtime._reaction_authority_dirty
+        assert runtime.reaction_authority_revision == revision + 1
+        assert len(notified) == 1
+        assert (await runtime.frozen_reaction_authority()).active_modes == (
+            (reaction_id, generation_id, "notification_only"),
+        )
+        assert runtime._authority_reload_task is not None
+        await asyncio.wait_for(runtime._authority_reload_task, 3)
+        assert reads == 2
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_composition_reload_publishes_committed_image(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "cancel-composition.sqlite3")
+    states = sample_states()
+    change_set = routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    original_reload = runtime._reload_reaction_authorities_locked
+    reads = 0
+
+    async def cancel_once():
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise asyncio.CancelledError()
+        await original_reload()
+
+    monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", cancel_once)
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.startup_runtime.AUTHORITY_RELOAD_RETRY_SECONDS",
+        0,
+        raising=False,
+    )
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await runtime.commit_first_start(
+                preview,
+                actor_ref="admin",
+                operation_id="cancel-composition-install",
+                change_set_fingerprint="cancel-composition-edit",
+                reviewed_fingerprint=preview.impact.fingerprint,
+            )
+        assert runtime.active_composition is not None
+        assert runtime.active_composition.registry == preview.registry
+        assert runtime._reaction_authority_dirty
+        assert all(
+            mode == "notification_only"
+            for _, _, mode in (await runtime.frozen_reaction_authority()).active_modes
+        )
+        assert runtime._authority_reload_task is not None
+        await asyncio.wait_for(runtime._authority_reload_task, 3)
+        assert reads == 2
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_prevents_concurrent_failed_reload_retry(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "close-reload.sqlite3")
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_failure():
+        entered.set()
+        await release.wait()
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", delayed_failure)
+    reload_task = asyncio.create_task(runtime._reload_after_commit())
+    try:
+        await entered.wait()
+        close_task = asyncio.create_task(runtime.aclose())
+        await asyncio.sleep(0)
+        release.set()
+        assert isinstance(await reload_task, asyncio.CancelledError)
+        await close_task
+        assert runtime._reaction_authority_dirty
+        assert runtime._authority_reload_task is None
+    finally:
+        release.set()
+        if not close_task.done():
+            await close_task
+
+
+@pytest.mark.asyncio
+async def test_authority_retry_stops_after_success(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "retry-stop.sqlite3")
+    runtime._reaction_authority_dirty = True
+    sleeps = []
+    original_sleep = asyncio.sleep
+
+    async def tracked_sleep(seconds):
+        sleeps.append(seconds)
+        await original_sleep(0)
+
+    async def successful_reload():
+        return None
+
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.startup_runtime.asyncio.sleep", tracked_sleep
+    )
+    monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", successful_reload)
+    try:
+        await runtime._retry_authority_reload()
+        assert sleeps == [5]
+        assert runtime._reaction_authority_dirty is False
+        assert await runtime._reload_after_commit() is None
+        assert runtime._reaction_authority_dirty is False
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_authority_retry_skips_projection_cleared_by_another_writer(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "retry-cleared.sqlite3")
+    runtime._reaction_authority_dirty = True
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    reads = 0
+
+    async def paused_sleep(_seconds):
+        entered.set()
+        await release.wait()
+
+    async def unexpected_reload():
+        nonlocal reads
+        reads += 1
+
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.startup_runtime.asyncio.sleep", paused_sleep
+    )
+    monkeypatch.setattr(runtime, "_reload_reaction_authorities_locked", unexpected_reload)
+    retry = asyncio.create_task(runtime._retry_authority_reload())
+    try:
+        await entered.wait()
+        runtime._reaction_authority_dirty = False
+        release.set()
+        await retry
+        assert reads == 0
+        assert runtime.reaction_authority_revision == 0
+    finally:
+        release.set()
         await runtime.aclose()
 
 

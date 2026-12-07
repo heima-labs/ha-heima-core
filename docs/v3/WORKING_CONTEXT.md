@@ -82,38 +82,32 @@ HEAD changes.
 - FIX-HISTORY-MAINT HM-2a: active cycles seal queue batches and signal one writer
   coordinator. HM-2a-fix makes settlement effects atomic under `_write_lock`,
   removes the admitted-step set, and fails authority closed after reload errors.
+  HM-2a-fix-2 closes an interruption once per flush and preserves fail-closed
+  authority across cancelled post-commit reloads and retries.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2a-fix, complete (2026-12-07)
+## Current slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
 
-Base `12ca92a0`, planning `81ff874a`. Settled backlog deletion, notification
-and baseline/intake/closure state now share one `_write_lock` section, including
-the interrupted-wait path. Awaited closure writes follow it. A queued-cycle
-seed regression failed on the base and passes now. With a 20 ms worker delay,
-extra scheduled Fusion seeds explain the former six-seed mutmut baseline; the
-Sensor and channel receipts are checked by identity.
+Base `905242a5`, planning `81ff874a`. A multi-batch flush now calls interruption
+closure once. Cancelled post-commit reloads mark authority dirty, complete
+composition publication or governance revision/listeners, then propagate the
+original cancellation. Retry success advances revision and listeners in its
+writer lease. Retry cadence is 5 s; later failures log without a traceback.
+Shutdown prevents concurrent reload failures from starting a retry.
 
-Governance and composition commits fail closed if authority reload fails:
-cycles freeze a notification-only view for every active Reaction, revision and
-listeners still advance, and a separate writer-lease task retries. Revoke and
-first-start composition regressions pass; the revoke test failed on the base.
-The unbounded admitted-step set was removed. Its repeating-id test failures
-came from a delay stub returning the same consumed action on later cycles;
-the real delay owner marks the occurrence executed. No guard remains, so the
-skipped-path finding does not apply. D-HM-6 was amended in
-`IMPLEMENTATION_DECISIONS.md`.
-
-Changed: active cycle persistence/execution, startup authority, reaction
-configuration generation helper, two test files, implementation decisions,
-mutation evidence and this handoff. Full gate: 6,193 passed, one skipped;
+Changed: active cycle persistence and startup runtime, two regression test
+files, and this handoff. Focused regressions failed on the base for revision
+and cancellation behavior, and pass now. Full gate: 6,198 passed, one skipped;
 Ruff format/check, mypy, economy and diff check passed. CA4-234 coverage is
 informational; S1, S2, S3, S8 and S11 belong to HM-2b or later. Focused C-08
-counts and survivors are in `testing/HM2A_MUTATION_EVIDENCE.md`. No open spec
-question, deployment or public HA/persisted schema change. Unrelated audit/avatar
-files remain untracked. Next: HM-2b in a new session.
+mutation run: 83 killed and 37 survivors; four control-flow survivors were
+killed by added tests, seven are message-only, one changed-line survivor is a
+falsy `None` equivalent, and the rest touch unchanged lines. No open spec
+question or public HA/persisted schema change. Unrelated audit/avatar files
+remain untracked. Next: HM-2b in a new session.
 
 Spec digest: L0 §4.3 / CA4-234: admission, evaluation and HA commands never
 wait for queue batches or maintenance. L0 §4.6: freeing queue space never

@@ -171,7 +171,13 @@ class ActiveCyclePersistenceOwner:
                     closures = tuple(
                         self._after_committed_batch(batch, intake) for batch, _, intake in pending
                     )
+            interruption_attempted = False
             for close_intake, close_global in closures:
+                if close_intake is not None:
+                    if interruption_attempted:
+                        close_intake = None
+                    else:
+                        interruption_attempted = True
                 await self._finish_committed_batch(close_intake, close_global)
             if interrupted is not None:
                 raise interrupted

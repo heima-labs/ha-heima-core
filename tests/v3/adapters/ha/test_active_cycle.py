@@ -3026,7 +3026,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
 
 
 @pytest.mark.asyncio
-async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, monkeypatch):
+async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, monkeypatch, caplog):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = sample_states()
@@ -3052,6 +3052,15 @@ async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, mon
         on_batch_committed=committed_cycles.append,
     )
     original = QueueAttemptBatchWrite.__call__
+    original_close = owner._close_interruption
+    close_calls = 0
+
+    async def counted_close(intake):
+        nonlocal close_calls
+        close_calls += 1
+        await original_close(intake)
+
+    owner._close_interruption = counted_close
     calls = 0
 
     def fail_twice(self, connection):
@@ -3084,6 +3093,8 @@ async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, mon
         assert not owner._queue.pending_orders
         assert calls == 3
         assert committed_cycles == [1, 2, 3]
+        assert close_calls == 1
+        assert "already dispatched" not in caplog.text
         assert owner._accounting._first_loss_declared_sequence is None
         with connect(path) as connection:
             assert connection.execute(

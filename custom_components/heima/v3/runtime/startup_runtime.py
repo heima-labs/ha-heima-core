@@ -69,6 +69,7 @@ from .routine_decision import load_routine_plans
 from .successor_change_set import consent_authority_person_failure
 
 _LOGGER = logging.getLogger(__name__)
+AUTHORITY_RELOAD_RETRY_SECONDS = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +131,7 @@ class StartupRuntimeCore:
         self._reaction_authority_revision = 0
         self._reaction_authority_dirty = False
         self._authority_reload_task: asyncio.Task[None] | None = None
+        self._closing = False
         self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
@@ -382,7 +384,7 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                     self._composition_writer.settle(attempt, completion)
                     if completion.error is None:
-                        await self._reload_after_commit()
+                        reload_error = await self._reload_after_commit()
                         self._publish_active(committed)
                         self._successor_operations[operation_id] = (
                             change_set_fingerprint,
@@ -390,13 +392,15 @@ class StartupRuntimeCore:
                             reviewed_fingerprint,
                             manifest,
                         )
+                        if reload_error is not None:
+                            raise reload_error
                     raise
                 self._composition_writer.settle(attempt, completion)
                 if completion.error is not None:
                     raise RuntimeError(
                         "V3 successor composed generation commit failed"
                     ) from completion.error
-                await self._reload_after_commit()
+                reload_error = await self._reload_after_commit()
                 self._publish_active(committed)
                 self._successor_operations[operation_id] = (
                     change_set_fingerprint,
@@ -404,6 +408,8 @@ class StartupRuntimeCore:
                     reviewed_fingerprint,
                     manifest,
                 )
+                if reload_error is not None:
+                    raise reload_error
                 return manifest
 
     def install_restaged_composition(self, preview: ChangeSetPreview) -> None:
@@ -472,16 +478,22 @@ class StartupRuntimeCore:
                         completion = await self._host.wait(attempt)
                         self._composition_writer.settle(attempt, completion)
                         if completion.error is not None:
-                            await self._reload_after_commit()
+                            reload_error = await self._reload_after_commit()
                             self._publish_active(preview)
+                            if reload_error is not None:
+                                raise reload_error
                         raise
                     self._composition_writer.settle(attempt, completion)
                     if completion.error is None:
-                        await self._reload_after_commit()
+                        reload_error = await self._reload_after_commit()
                         self._publish_active(preview)
+                        if reload_error is not None:
+                            raise reload_error
                         return
-                    await self._reload_after_commit()
+                    reload_error = await self._reload_after_commit()
                     self._publish_active(preview)
+                    if reload_error is not None:
+                        raise reload_error
                 raise RuntimeError(
                     "V3 bootstrap composed generation commit failed"
                 ) from completion.error
@@ -576,7 +588,7 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                     self._composition_writer.settle(attempt, completion)
                     if completion.error is None:
-                        await self._reload_after_commit()
+                        reload_error = await self._reload_after_commit()
                         self._publish_active(committed)
                         self._first_start_operation = (
                             operation_id,
@@ -585,11 +597,13 @@ class StartupRuntimeCore:
                             reviewed_fingerprint,
                             manifest,
                         )
+                        if reload_error is not None:
+                            raise reload_error
                     raise
                 self._composition_writer.settle(attempt, completion)
                 if completion.error is not None:
                     raise RuntimeError("V3 composed generation commit failed") from completion.error
-                await self._reload_after_commit()
+                reload_error = await self._reload_after_commit()
                 self._publish_active(committed)
                 self._first_start_operation = (
                     operation_id,
@@ -598,6 +612,8 @@ class StartupRuntimeCore:
                     reviewed_fingerprint,
                     manifest,
                 )
+                if reload_error is not None:
+                    raise reload_error
                 return manifest
 
     def _resident_links(self) -> tuple[tuple[str, str], ...]:
@@ -638,7 +654,7 @@ class StartupRuntimeCore:
                         "Reaction governance transaction failed"
                     ) from completion.error
                 if completion.value.outcome == "applied":
-                    await self._reload_after_commit()
+                    reload_error = await self._reload_after_commit()
                     self._reaction_authority_revision += 1
                     for listener in tuple(self._authority_listeners):
                         listener()
@@ -648,6 +664,8 @@ class StartupRuntimeCore:
                 ):
                     self._consent_authority_person_ids = consent_authority_person_ids
                     self._consent_authority_generation_id = completion.value.resulting_ref
+                if completion.value.outcome == "applied" and reload_error is not None:
+                    raise reload_error
                 return completion.value
 
     @property
@@ -678,26 +696,38 @@ class StartupRuntimeCore:
         async with self._host.exclusive(), self._composition_lock:
             await self._reload_reaction_authorities_locked()
 
-    async def _reload_after_commit(self) -> None:
+    async def _reload_after_commit(self) -> BaseException | None:
         try:
             await self._reload_reaction_authorities_locked()
-        except Exception:
+        except BaseException as error:
+            if not self._reaction_authority_dirty:
+                _LOGGER.exception("Reaction authority projection unavailable after commit")
             self._reaction_authority_dirty = True
-            _LOGGER.exception("Reaction authority projection unavailable after commit")
-            if self._authority_reload_task is None or self._authority_reload_task.done():
+            if not self._closing and (
+                self._authority_reload_task is None or self._authority_reload_task.done()
+            ):
                 self._authority_reload_task = asyncio.create_task(self._retry_authority_reload())
+            return error if not isinstance(error, Exception) else None
         else:
             self._reaction_authority_dirty = False
+            return None
 
     async def _retry_authority_reload(self) -> None:
-        while self._reaction_authority_dirty:
-            await asyncio.sleep(1)
+        while self._reaction_authority_dirty and not self._closing:
+            await asyncio.sleep(AUTHORITY_RELOAD_RETRY_SECONDS)
+            if self._closing:
+                return
             try:
                 async with self._host.exclusive(), self._composition_lock:
+                    if self._closing or not self._reaction_authority_dirty:
+                        return
                     await self._reload_reaction_authorities_locked()
                     self._reaction_authority_dirty = False
+                    self._reaction_authority_revision += 1
+                    for listener in tuple(self._authority_listeners):
+                        listener()
             except Exception:
-                _LOGGER.exception("Reaction authority projection reload remains pending")
+                _LOGGER.error("Reaction authority projection reload remains pending")
                 continue
 
     def _panel_governance_locked(self) -> PanelGovernanceSnapshot:
@@ -878,6 +908,7 @@ class StartupRuntimeCore:
             self._closure_failed = False
 
     async def aclose(self) -> None:
+        self._closing = True
         if self._authority_reload_task is not None:
             self._authority_reload_task.cancel()
             await asyncio.gather(self._authority_reload_task, return_exceptions=True)
