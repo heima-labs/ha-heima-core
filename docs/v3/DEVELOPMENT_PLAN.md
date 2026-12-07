@@ -874,7 +874,9 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      staleness) reaches the Layer 8 health projection (Layer 8 §10.3). Developer decision
      2026-12-05: a plan item. The preflight lists every §9/§10 degradation diagnostic and its
      owner, and checks whether the spec gives `clock_regression` a channel and a duration; if
-     not, a CA4 issue comes first.
+     not, a CA4 issue comes first. Also (developer decision 2026-12-07): the §4.3 count-ceiling
+     warning and `storage_pressure`, from the HM-2b maintenance step results; and
+     `SQLiteWriterHost.listen_outcome` outcomes reaching `PersistenceHealth`.
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
    Map check (CA4-114, Layer 8 §11) is out of B0 (developer decision 2026-12-03): it needs the
