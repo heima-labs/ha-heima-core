@@ -8,7 +8,7 @@ A gap's end rule is fixed by its own correction: forward or backward ahead of th
 floor ends at the first post-detection cycle, even if frozen; backward behind waits
 for wall strictly above the floor. Detection point does not change the rule; gaps
 remain independent. Implemented and tested in runtime/clock.py; evidence in
-../testing/CYCLE_CLOCK.md and CYCLE_CLOCK_CA4102_MUTANT_REVIEW.md. An end remains an
+../testing/CYCLE_CLOCK.md and ../archive/mutants/CYCLE_CLOCK_CA4102_MUTANT_REVIEW.md. An end remains an
 intent, not durable acknowledgement (§4.4).
 
 The original prompt below is historical and must not be treated as an open question.

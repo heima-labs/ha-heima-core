@@ -17,8 +17,11 @@ artificially.
    a method `...<module>.xǁ<Class>ǁ<method>*`, a whole module `...<module>.*`.
 3. Run in the background with the output redirected to a file; never print the progress
    output (its counters include cached results of the whole project).
-4. Triage with `.venv-v3/bin/python scripts/v3_mutmut_triage.py <module-or-function>`: true
-   status counts, message-only survivors counted, every other survivor printed.
+4. Triage with `.venv-v3/bin/python scripts/v3_mutmut_triage.py --base <slice base>
+   <module-or-function>`. Use `HEAD` for uncommitted work, or the commit before the slice. The
+   script prints true status counts, counts message-only survivors and survivors on lines the
+   slice did not change, and prints every other survivor. Triage only the printed survivors.
+   Do not inspect `unchanged-line` survivors, and do not write tests for them.
 5. Usual equivalents: `cast(None, …)` and `cast` type arguments (runtime no-op), a label
    used only in the message, `None` for a falsy default. Explain each in the commit message.
 6. To check one mutant by hand: `cd mutants && MUTANT_UNDER_TEST=<full mutant name>
@@ -31,3 +34,4 @@ artificially.
   and fuzz guards).
 - Adding an artificial test to kill an unreachable survivor instead of removing the code.
 - Reading the mutmut progress counters as the slice result.
+- Running the triage without `--base`, or reviewing survivors on lines the slice did not change.

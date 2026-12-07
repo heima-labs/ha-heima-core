@@ -8,7 +8,7 @@ At the start of a resumed session, load the `v3-slice-start` skill (`.agents/ski
 
 For implemented behavior, look up contract ids in the planning worktree's `docs/specs/v3/contract_registry.json` and read the owning sections and direct dependencies that define the behavior. Planning commit `6726a51d` re-anchored large Layer-5 contracts to subsections. When an owning section is over about 15 KB, list its subsection headings and read only the subsections that define the behavior. Go deeper into dependencies only when their behavior is in question. Keep a `Spec digest` of references and key rules, at most about 15 lines, in the Current slice of `docs/v3/WORKING_CONTEXT.md` and use it on resume. If a needed rule is unmapped, record that fact there.
 
-`docs/v3/DEVELOPMENT_PLAN.md` holds phases and acceptance criteria; read the section for the current phase. `docs/v3/archive/` holds the full history up to 2026-10-27; read it only to answer a specific historical question.
+`docs/v3/DEVELOPMENT_PLAN.md` holds phases and acceptance criteria; read the section for the current phase. `docs/v3/archive/` holds the full history up to 2026-10-27 and the per-slice mutant reports (`archive/mutants/`, superseded by C-06); read it only to answer a specific historical question.
 
 The V3-planning section of this checkout's `CLAUDE.md` predates the authoritative Layer 0–6 specs and describes historical drafts. Use the current planning worktree for V3 decisions; retain `CLAUDE.md` and `CONTRIBUTING.md` only for applicable repository conventions.
 
