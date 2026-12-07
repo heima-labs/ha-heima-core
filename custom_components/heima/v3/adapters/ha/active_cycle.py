@@ -46,6 +46,7 @@ from ...runtime.health_projection import HealthProjection
 from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.layer5_invalidations import layer5_invalidations
 from ...runtime.manual_origin_classifier import Power, classify_manual_origin
+from ...runtime.persistence_health import DurableWriteOutcome
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.queue_loss import GlobalQueueLoss
 from ...runtime.read_binding_inventory import (
@@ -343,7 +344,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 self._publish_health_diagnostics()
                 return
 
-    def _on_writer_outcome(self, outcome) -> None:
+    def _on_writer_outcome(self, outcome: DurableWriteOutcome) -> None:
         if outcome.kind == "notification_outbox" and outcome.outcome == "committed":
             self._retention_maintenance.request_arm()
 
@@ -760,6 +761,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     async def aclose(self) -> None:
         self._closed = True
         self._retention_unsubscribe()
+        self._retention_maintenance.close()
         if self._authority_unsubscribe is not None:
             self._authority_unsubscribe()
             self._authority_unsubscribe = None

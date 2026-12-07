@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from sqlite3 import Connection
-from typing import Literal, cast
+from typing import Literal, TypeVar
 
 from ..contracts.deadlines import Unrepresentable
 from ..contracts.instants import EvidenceInstant
@@ -55,22 +55,32 @@ def read_retention_arm(connection: Connection, *, include_due: bool = True) -> R
 @dataclass(frozen=True, slots=True)
 class MaintenanceTurn:
     phase: Literal["arm", "time", "count", "measure", "watermark"]
-    operation: Callable[[Connection], RetentionArmResult | RetentionStepResult | bool]
     write_pending: bool
+    transaction: Callable[[Connection], TransactionResult[Callable[[], None]]]
+
+
+_Result = TypeVar("_Result", RetentionArmResult, RetentionStepResult, bool)
+
+
+def _turn(
+    phase: Literal["arm", "time", "count", "measure", "watermark"],
+    operation: Callable[[Connection], _Result],
+    write_pending: bool,
+    settle: Callable[[_Result], None],
+    mutated: Callable[[_Result], bool],
+) -> MaintenanceTurn:
+    def transaction(connection: Connection) -> TransactionResult[Callable[[], None]]:
+        result = operation(connection)
+        return TransactionResult(lambda: settle(result), mutated(result))
+
+    return MaintenanceTurn(phase, write_pending, transaction)
 
 
 def retention_transaction(
     turn: MaintenanceTurn, connection: Connection
-) -> TransactionResult[RetentionArmResult | RetentionStepResult | bool]:
+) -> TransactionResult[Callable[[], None]]:
     """Report mutation of this one turn to the writer host."""
-    result = turn.operation(connection)
-    if turn.phase == "arm":
-        changed = False
-    elif turn.phase == "measure":
-        changed = bool(result)
-    else:
-        changed = cast(RetentionStepResult, result).deleted > 0
-    return TransactionResult(result, changed)
+    return turn.transaction(connection)
 
 
 class RetentionMaintenanceOwner:
@@ -96,12 +106,19 @@ class RetentionMaintenanceOwner:
         self._watermark_due = False
         self._watermark_above = False
         self._measure_due = False
+        self._closed = False
+
+    def close(self) -> None:
+        self._closed = True
+        self._scheduler.cancel(OWNER, JOB_ID)
 
     @property
     def due(self) -> bool:
         return bool(self._arm_due or self._time_running or self._count_due or self._watermark_due)
 
     def request_arm(self, *, include_due: bool = False) -> None:
+        if self._closed:
+            return
         self._arm_due = True
         self._arm_read_due = self._arm_read_due or include_due
         self._request_writer()
@@ -125,6 +142,8 @@ class RetentionMaintenanceOwner:
             self._measure_due = False
 
     def _schedule(self, instant: EvidenceInstant | None) -> None:
+        if self._closed:
+            return
         self._arm_revision += 1
         self._deadline = instant
         if instant is None:
@@ -137,6 +156,8 @@ class RetentionMaintenanceOwner:
         )
 
     def _time_due(self, job: AtJob, revision: int) -> None:
+        if self._closed:
+            return
         if revision != self._arm_revision or job.due != self._deadline:
             return
         self._scheduler.cancel(OWNER, JOB_ID)
@@ -147,59 +168,75 @@ class RetentionMaintenanceOwner:
 
     def next_turn(self) -> MaintenanceTurn | None:
         if self._time_running:
-            return MaintenanceTurn(
+            return _turn(
                 "time",
                 TimeRetentionStep(
                     self._read_execution().cycle_instant, self._types, self._time_cursor
                 ),
                 True,
+                self._settle_time,
+                lambda result: result.deleted > 0,
             )
         if self._count_due:
-            return MaintenanceTurn("count", CountRetentionStep(), True)
+            return _turn(
+                "count",
+                CountRetentionStep(),
+                True,
+                self._settle_count,
+                lambda result: result.deleted > 0,
+            )
         if self._watermark_due:
             if self._measure_due:
-                return MaintenanceTurn("measure", MeasureRetentionFootprint(), True)
-            return MaintenanceTurn("watermark", WatermarkRetentionStep(measure=False), True)
+                return _turn(
+                    "measure", MeasureRetentionFootprint(), True, self._settle_measure, bool
+                )
+            return _turn(
+                "watermark",
+                WatermarkRetentionStep(),
+                True,
+                self._settle_watermark,
+                lambda result: result.deleted > 0,
+            )
         if self._arm_due:
-            return MaintenanceTurn(
+            return _turn(
                 "arm",
                 lambda connection: read_retention_arm(connection, include_due=self._arm_read_due),
                 False,
+                self._settle_arm,
+                lambda _result: False,
             )
         return None
 
-    def settled(
-        self, turn: MaintenanceTurn, result: RetentionArmResult | RetentionStepResult | bool
-    ) -> None:
-        if turn.phase == "arm":
-            assert isinstance(result, RetentionArmResult)
-            self._types = result.types
-            self._arm_due = False
-            if self._arm_read_due:
-                self._count_due.update(result.due.count_types)
-                self._report_watermark(result.due.watermark)
-            self._arm_read_due = False
-            self._schedule(min((instant for _, instant in result.instants), default=None))
-            return
-        if turn.phase == "measure":
-            self._measure_due = False
-            if not result:
-                self._watermark_due = False
-                self._watermark_above = False
-            return
-        assert isinstance(result, RetentionStepResult)
-        if turn.phase == "time":
-            self._time_cursor = result.stream_ref
-            if result.stream_ref is None:
-                self._time_running = False
-                self._arm_due = True
-        elif turn.phase == "count":
-            if result.deleted == 0 or not result.limit_exceeded:
-                self._count_due.clear()
-                self._arm_due = True
-        elif turn.phase == "watermark":
-            if result.deleted == 0 or not result.limit_exceeded:
-                self._watermark_due = False
-                self._arm_due = True
-            if not result.limit_exceeded:
-                self._watermark_above = False
+    def settled(self, turn: MaintenanceTurn, settle: Callable[[], None]) -> None:
+        settle()
+
+    def _settle_arm(self, result: RetentionArmResult) -> None:
+        self._types = result.types
+        self._arm_due = False
+        if self._arm_read_due:
+            self._count_due.update(result.due.count_types)
+            self._report_watermark(result.due.watermark)
+        self._arm_read_due = False
+        self._schedule(min((instant for _, instant in result.instants), default=None))
+
+    def _settle_measure(self, result: bool) -> None:
+        self._measure_due = False
+        if not result:
+            self._watermark_due = False
+            self._watermark_above = False
+
+    def _settle_time(self, result: RetentionStepResult) -> None:
+        self._time_cursor = result.stream_ref
+        if result.stream_ref is None:
+            self._time_running = False
+            self._arm_due = True
+
+    def _settle_count(self, result: RetentionStepResult) -> None:
+        if result.deleted == 0 or not result.limit_exceeded:
+            self._count_due.clear()
+            self._arm_due = True
+
+    def _settle_watermark(self, result: RetentionStepResult) -> None:
+        if result.deleted == 0 or not result.limit_exceeded:
+            self._watermark_due = False
+            self._arm_due = True

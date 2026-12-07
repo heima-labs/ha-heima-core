@@ -130,14 +130,11 @@ class CountRetentionStep:
 @dataclass(frozen=True, slots=True)
 class WatermarkRetentionStep:
     watermark_bytes: int = DEFAULT_WATERMARK_BYTES
-    measure: bool = False
 
     def __call__(self, connection: Connection) -> RetentionStepResult:
         _transaction(connection)
         if not 1 <= self.watermark_bytes <= DEFAULT_WATERMARK_BYTES:
             raise ValueError("Global retention watermark must be within 512 MiB")
-        if self.measure:
-            raise ValueError("Watermark measurement requires its own maintenance turn")
         record_bytes, footprint, measured_bytes = connection.execute(
             """SELECT record_bytes, measured_footprint, measured_record_bytes
                FROM fact_store_retention_v1 WHERE id = 1"""

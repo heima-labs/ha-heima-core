@@ -86,23 +86,23 @@ HEAD changes.
   authority across cancelled post-commit reloads and retries.
 - FIX-HISTORY-MAINT HM-2b: one off-cycle retention job and alternating writer
   turns run time, count and watermark steps; footprint measurement is separate.
+- FIX-HISTORY-MAINT HM-2b-fix: closed cycles cannot rearm retention; watermark
+  crossing stays above until a false due report or zero-byte measurement.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-2b, complete (2026-12-07)
+## Current slice — FIX-HISTORY-MAINT HM-2b-fix, complete (2026-12-07)
 
-Base `fbc2be03`, planning `81ff874a`. Changed the queue result, retention due
-and steps, runtime maintenance owner, HA writer coordinator, and their tests.
-No HA public contract or persisted schema changed. Time deadline regression
-failed on base and passes now. Full gate: 6,213 passed, one skipped; Ruff
-format/check, mypy, economy and diff check passed. CA4-234 S8 awaits I9.
-Focused C-08: 139 killed, 2 timeouts, 16 survivors (10 message-only, six
-equivalent); broad changed-function run and storage run are in the commit
-message. Economy `no_production_importer`: 28 to 26. No open spec question.
-Unrelated audit/avatar files remain untracked. Next: HM-3 metadata in a new
-session, beginning with `v3-slice-start`.
+Base `d9039c9b`, planning `81ff874a`. Changed the runtime maintenance owner,
+HA close path, retention step and queue result shapes, and focused tests. No HA
+public contract or persisted schema changed. Full gate: 6,215 passed, one
+skipped; Ruff format/check, mypy, economy and diff check passed. CA4-234 S8
+awaits I9. C-08 with retention-focused tests: 204 killed, two equivalent
+revision-counter survivors. The unrestricted mutmut baseline failed on an
+unrelated recovery test. No open spec question. Unrelated audit/avatar files
+remain untracked. Next: HM-3 in a new session, beginning with `v3-slice-start`.
 
 Spec digest: L0 §4.3 time/count/watermark steps use one stream per transaction;
 earliest time job is strictly after oldest evictable when plus effective window.

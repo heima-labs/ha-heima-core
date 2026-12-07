@@ -24,9 +24,6 @@ class QueueBatchRetentionResult:
     count_due_types: tuple[str, ...]
     watermark_due: bool
 
-    def __bool__(self) -> bool:
-        return self.changed
-
 
 @dataclass(frozen=True, slots=True)
 class QueueAttemptBatchWrite:

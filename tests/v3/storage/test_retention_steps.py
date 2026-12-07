@@ -21,7 +21,6 @@ from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding
 from custom_components.heima.v3.runtime.retention_maintenance_owner import (
     JOB_ID,
     OWNER,
-    MaintenanceTurn,
     RetentionArmResult,
     RetentionMaintenanceOwner,
     read_retention_arm,
@@ -569,12 +568,6 @@ def test_watermark_eviction_cannot_take_its_own_measurement(tmp_path):
             owner.run(WatermarkRetentionStep(1))
     finally:
         owner.close()
-    owner = writer(path)
-    try:
-        with pytest.raises(ValueError, match="own maintenance turn"):
-            owner.run(WatermarkRetentionStep(1, measure=True))
-    finally:
-        owner.close()
     with connect(path) as connection:
         assert counters(connection)[1][1:] == (None, None)
 
@@ -755,10 +748,10 @@ def test_watermark_steps_evict_global_oldest_across_event_streams(tmp_path):
         first = owner.run(WatermarkRetentionStep(1))
         assert (first.stream_ref, first.deleted, first.limit_exceeded) == ("event.a", 1, True)
         measurement = owner.run(lambda db: counters(db)[1][2])
-        second = owner.run(WatermarkRetentionStep(1, measure=False))
+        second = owner.run(WatermarkRetentionStep(1))
         assert (second.stream_ref, second.deleted, second.limit_exceeded) == ("event.b", 1, True)
         assert owner.run(lambda db: counters(db)[1][2]) == measurement
-        third = owner.run(WatermarkRetentionStep(1, measure=False))
+        third = owner.run(WatermarkRetentionStep(1))
         assert third.deleted == 0 and third.limit_exceeded
         assert (
             owner.run(lambda db: db.execute("SELECT count(*) FROM cycle_facts_v1").fetchone()[0])
@@ -883,7 +876,7 @@ def test_time_deadline_is_first_instant_that_evicts(tmp_path):
 @pytest.mark.spec("CA4-234/S1")
 @pytest.mark.spec("CA4-234/S2")
 @pytest.mark.spec("CA4-234/S10")
-def test_maintenance_owner_arms_and_walks_expired_streams(tmp_path):
+def test_maintenance_owner_arms_and_walks_expired_streams(tmp_path, monkeypatch):
     class Timer:
         def call_later(self, _seconds, _callback):
             return self
@@ -906,8 +899,8 @@ def test_maintenance_owner_arms_and_walks_expired_streams(tmp_path):
         assert not owner.due
         owner.request_arm(include_due=True)
         arm = owner.next_turn()
-        assert arm is not None and arm.phase == "arm" and not arm.write_pending
-        owner.settled(arm, store.run(arm.operation))
+        assert arm is not None and arm.phase == "arm" and arm.write_pending is False
+        owner.settled(arm, store.run(lambda db: retention_transaction(arm, db)).value)
         assert owner.next_turn().phase == "measure"
         pending = scheduler._pending[(OWNER, JOB_ID)]
         due = format_instant(START + timedelta(days=14, seconds=1, microseconds=1))
@@ -937,25 +930,29 @@ def test_maintenance_owner_arms_and_walks_expired_streams(tmp_path):
         assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
         first = owner.next_turn()
         assert first is not None and first.phase == "time" and first.write_pending
-        first_result = store.run(first.operation)
-        assert first_result.stream_ref == STREAMS[2].stream_ref
-        owner.settled(first, first_result)
-        assert owner.next_turn().operation.after_stream_ref == STREAMS[2].stream_ref
+        owner.settled(first, store.run(lambda db: retention_transaction(first, db)).value)
+        assert owner._time_cursor == STREAMS[2].stream_ref
         now[0] = format_instant(START + timedelta(days=14, seconds=2, microseconds=1))
         second = owner.next_turn()
-        second_result = store.run(second.operation)
-        assert second_result.stream_ref == STREAMS[3].stream_ref
-        owner.settled(second, second_result)
+        original_time_step = TimeRetentionStep.__call__
+
+        def verify_cursor(step, connection):
+            assert step.after_stream_ref == STREAMS[2].stream_ref
+            return original_time_step(step, connection)
+
+        monkeypatch.setattr(TimeRetentionStep, "__call__", verify_cursor)
+        owner.settled(second, store.run(lambda db: retention_transaction(second, db)).value)
+        monkeypatch.setattr(TimeRetentionStep, "__call__", original_time_step)
+        assert owner._time_cursor == STREAMS[3].stream_ref
         end = owner.next_turn()
-        end_result = store.run(end.operation)
-        assert end_result.stream_ref is None
-        owner.settled(end, end_result)
+        owner.settled(end, store.run(lambda db: retention_transaction(end, db)).value)
+        assert owner._time_cursor is None
         measure = owner.next_turn()
         assert measure.phase == "measure"
-        owner.settled(measure, store.run(measure.operation))
+        owner.settled(measure, store.run(lambda db: retention_transaction(measure, db)).value)
         arm = owner.next_turn()
         assert arm.phase == "arm"
-        owner.settled(arm, store.run(arm.operation))
+        owner.settled(arm, store.run(lambda db: retention_transaction(arm, db)).value)
         assert not any(job.owner == OWNER for job in scheduler.pending_jobs)
     finally:
         store.close()
@@ -977,15 +974,54 @@ def test_count_due_zero_delete_closes_until_next_batch():
     owner.on_batch(QueueBatchRetentionResult(True, (), ("alarm",), False))
     turn = owner.next_turn()
     assert turn.phase == "count"
-    owner.settled(turn, RetentionStepResult(None, 0, None, True))
+    owner.settled(turn, lambda: owner._settle_count(RetentionStepResult(None, 0, None, True)))
     assert owner.next_turn().phase == "arm"
     arm = owner.next_turn()
-    owner.settled(arm, RetentionArmResult((), (), RetentionDue((), True)))
+    owner.settled(
+        arm, lambda: owner._settle_arm(RetentionArmResult((), (), RetentionDue((), True)))
+    )
     assert not owner.due
     owner.on_batch(QueueBatchRetentionResult(True, (), ("alarm",), False))
     assert owner.next_turn().phase == "count"
-    owner.settled(owner.next_turn(), RetentionStepResult("event.a", 1, instant, False))
+    owner.settled(
+        owner.next_turn(),
+        lambda: owner._settle_count(RetentionStepResult("event.a", 1, instant, False)),
+    )
     assert owner.next_turn().phase == "arm"
+
+
+@pytest.mark.spec("CA4-234/S1")
+def test_closed_maintenance_owner_cannot_rearm_or_deliver_timer():
+    class Timer:
+        def call_later(self, _seconds, _callback):
+            return self
+
+        def cancel(self):
+            pass
+
+    instant = at(1)
+    scheduler = AtJobScheduler(Timer())
+    requested = []
+    owner = RetentionMaintenanceOwner(
+        scheduler, lambda: ExecutionClockReading(instant, instant), lambda: requested.append(True)
+    )
+    owner._schedule(instant)
+    pending = scheduler._pending[(OWNER, JOB_ID)]
+    owner.request_arm()
+    arm = owner.next_turn()
+    requested.clear()
+    owner.close()
+    owner.on_batch(QueueBatchRetentionResult(True, (("alarm", at(0)),), (), False))
+    owner.settled(
+        arm,
+        lambda: owner._settle_arm(
+            RetentionArmResult((), (("alarm", instant),), RetentionDue((), False))
+        ),
+    )
+    owner.request_arm()
+    pending.callback(pending.job)
+    assert scheduler.pending_jobs == ()
+    assert requested == []
 
 
 @pytest.mark.spec("CA4-234/S5")
@@ -1015,25 +1051,30 @@ def test_watermark_crossing_has_one_measurement_turn_until_it_falls_below():
     owner.on_batch(above)
     turn = owner.next_turn()
     assert turn.phase == "measure" and turn.write_pending
-    owner.settled(turn, True)
+    owner.settled(turn, lambda: owner._settle_measure(True))
     assert owner.next_turn().phase == "watermark"
     assert owner.next_turn().write_pending
-    assert owner.next_turn().operation.measure is False
-    owner.settled(owner.next_turn(), RetentionStepResult("event.a", 1, instant, True))
+    owner.settled(
+        owner.next_turn(),
+        lambda: owner._settle_watermark(RetentionStepResult("event.a", 1, instant, True)),
+    )
     owner.on_batch(above)
     assert owner.next_turn().phase == "watermark"
-    owner.settled(owner.next_turn(), RetentionStepResult(None, 0, None, True))
+    owner.settled(
+        owner.next_turn(), lambda: owner._settle_watermark(RetentionStepResult(None, 0, None, True))
+    )
     assert owner.next_turn().phase == "arm"
     owner.on_batch(above)
     assert owner.next_turn().phase == "watermark"
     owner.on_batch(QueueBatchRetentionResult(True, (), (), False))
+    assert owner._measure_due is False
     assert owner.next_turn().phase == "arm"
     owner.on_batch(above)
     assert owner.next_turn().phase == "measure"
 
 
 @pytest.mark.spec("CA4-234/S5")
-def test_watermark_limit_clear_rearms_and_next_crossing_measures_again():
+def test_watermark_due_reports_control_next_crossing_measurement():
     class Timer:
         def call_later(self, _seconds, _callback):
             return self
@@ -1046,11 +1087,27 @@ def test_watermark_limit_clear_rearms_and_next_crossing_measures_again():
         AtJobScheduler(Timer()), lambda: ExecutionClockReading(instant, instant), lambda: None
     )
     owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
-    owner.settled(owner.next_turn(), True)
-    owner.settled(owner.next_turn(), RetentionStepResult("event.a", 1, instant, False))
+    owner.settled(owner.next_turn(), lambda: owner._settle_measure(True))
+    owner.settled(
+        owner.next_turn(),
+        lambda: owner._settle_watermark(RetentionStepResult("event.a", 1, instant, False)),
+    )
     assert owner.next_turn().phase == "arm"
-    owner.settled(owner.next_turn(), RetentionArmResult((), (), RetentionDue((), True)))
+    owner.settled(
+        owner.next_turn(),
+        lambda: owner._settle_arm(RetentionArmResult((), (), RetentionDue((), True))),
+    )
     assert not owner.due
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
+    assert owner.next_turn().phase == "watermark"
+    owner.settled(
+        owner.next_turn(),
+        lambda: owner._settle_watermark(RetentionStepResult(None, 0, None, False)),
+    )
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
+    assert owner.next_turn().phase == "watermark"
+    owner.on_batch(QueueBatchRetentionResult(True, (), (), False))
+    assert owner._measure_due is False
     owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
     assert owner.next_turn().phase == "measure"
 
@@ -1073,7 +1130,7 @@ def test_empty_store_arms_no_retention_job(tmp_path):
         )
         owner.request_arm(include_due=True)
         turn = owner.next_turn()
-        owner.settled(turn, store.run(turn.operation))
+        owner.settled(turn, store.run(lambda db: retention_transaction(turn, db)).value)
         assert not owner.due
         assert scheduler.pending_jobs == ()
     finally:
@@ -1081,27 +1138,63 @@ def test_empty_store_arms_no_retention_job(tmp_path):
 
 
 @pytest.mark.spec("CA4-234/S5")
-def test_maintenance_turn_reports_only_actual_mutations():
+def test_maintenance_turn_reports_only_actual_mutations(monkeypatch):
     cases = (
         ("arm", RetentionArmResult((), (), RetentionDue((), False)), False),
         ("measure", False, False),
         ("measure", True, True),
         ("count", RetentionStepResult(None, 0, None, True), False),
         ("count", RetentionStepResult("event.a", 1, at(1), True), True),
+        ("time", RetentionStepResult(None, 0, None, False), False),
+        ("time", RetentionStepResult("event.a", 1, at(1), False), True),
         ("time", RetentionStepResult("event.a", 2, at(1), False), True),
         ("watermark", RetentionStepResult(None, 0, None, False), False),
+        ("watermark", RetentionStepResult("event.a", 1, at(1), True), True),
     )
     for phase, value, mutated in cases:
+        instant = at(1)
+        owner = RetentionMaintenanceOwner(
+            AtJobScheduler(None), lambda: ExecutionClockReading(instant, instant), lambda: None
+        )
+        if phase == "arm":
+            owner.request_arm()
+            assert owner._arm_read_due is False
+            monkeypatch.setattr(
+                "custom_components.heima.v3.runtime.retention_maintenance_owner.read_retention_arm",
+                lambda _db, *, include_due: value,
+            )
+        elif phase == "time":
+            owner._time_running = True
+            monkeypatch.setattr(TimeRetentionStep, "__call__", lambda _step, _db: value)
+        elif phase == "count":
+            owner.on_batch(QueueBatchRetentionResult(True, (), ("alarm",), False))
+            monkeypatch.setattr(CountRetentionStep, "__call__", lambda _step, _db: value)
+        else:
+            owner.on_batch(QueueBatchRetentionResult(True, (), (), True))
+            if phase == "watermark":
+                owner._measure_due = False
+                monkeypatch.setattr(WatermarkRetentionStep, "__call__", lambda _step, _db: value)
+            else:
+                monkeypatch.setattr(MeasureRetentionFootprint, "__call__", lambda _step, _db: value)
+        turn = owner.next_turn()
+        assert turn is not None and turn.phase == phase
         connection = object()
-
-        def operation(actual, item=value):
-            assert actual is connection
-            return item
-
-        turn = MaintenanceTurn(phase, operation, phase != "arm")
         transaction = retention_transaction(turn, connection)
         assert transaction.mutated is mutated
-        assert transaction.value is value
+        assert callable(transaction.value)
+        transaction.value()
+        if phase == "arm":
+            assert owner._arm_due is False
+            assert owner._arm_read_due is False
+        elif phase == "measure":
+            assert owner._measure_due is False
+            if not value:
+                assert owner._watermark_due is False
+                assert owner._watermark_above is False
+        elif phase == "time" and value.stream_ref is None:
+            assert owner._time_running is False
+        elif phase == "watermark" and not value.limit_exceeded:
+            assert owner._watermark_due is False
 
 
 @pytest.mark.spec("CA4-234/S9")

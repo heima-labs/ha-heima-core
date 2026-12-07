@@ -1055,7 +1055,7 @@ def test_seed_queue_batch_probe_requires_exact_validity_reference(tmp_path):
     opening = queue.lease_through(lost.candidate.order)
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
     try:
-        assert writer.run(QueueAttemptBatchWrite(opening, BINDINGS, (), epoch_id="epoch-1"))
+        assert writer.run(QueueAttemptBatchWrite(opening, BINDINGS, (), epoch_id="epoch-1")).changed
         queue.acknowledge(opening)
         queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 100_000)
         fresh = _item(2, 1, "fresh")

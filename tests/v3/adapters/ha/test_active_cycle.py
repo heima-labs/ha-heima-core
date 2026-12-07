@@ -3810,6 +3810,43 @@ async def test_aclose_flushes_last_sealed_batch(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.spec("CA4-234/S1")
+async def test_closed_active_cycle_does_not_arm_retention_job(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "closed-retention.sqlite3")
+    states = sample_states()
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="closed-retention-install",
+        change_set_fingerprint="closed-retention-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.aclose()
+        owner._retention_maintenance.on_batch(
+            QueueBatchRetentionResult(
+                True, (("signal", owner._clock.read_execution().cycle_instant),), (), False
+            )
+        )
+        assert not any(
+            job.owner == "retention_maintenance" for job in owner._scheduler.pending_jobs
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.spec("CA4-234/S9")
 async def test_failed_maintenance_step_stays_due_until_next_writer_request(tmp_path, monkeypatch):
     path = tmp_path / "maintenance-retry.sqlite3"
@@ -3927,6 +3964,7 @@ async def test_cycle_does_not_wait_for_slow_maintenance_and_backlog_drains(tmp_p
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone()[0]
         monkeypatch.setattr(MeasureRetentionFootprint, "__call__", held_measure)
+        owner._retention_maintenance.on_batch(QueueBatchRetentionResult(True, (), (), False))
         owner._retention_maintenance.on_batch(QueueBatchRetentionResult(True, (), (), True))
         owner._request_writer()
         assert await asyncio.to_thread(entered.wait, 5)
