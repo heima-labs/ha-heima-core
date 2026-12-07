@@ -22,6 +22,8 @@ artificially.
    script prints true status counts, counts message-only survivors and survivors on lines the
    slice did not change, and prints every other survivor. Triage only the printed survivors.
    Do not inspect `unchanged-line` survivors, and do not write tests for them.
+   If no non-equivalent survivor remains on a changed compound decision, the mutmut line in
+   the commit message is also its MC/DC evidence (C-09). Do not record condition/outcome pairs.
 5. Usual equivalents: `cast(None, …)` and `cast` type arguments (runtime no-op), a label
    used only in the message, `None` for a falsy default. Explain each in the commit message.
 6. To check one mutant by hand: `cd mutants && MUTANT_UNDER_TEST=<full mutant name>
