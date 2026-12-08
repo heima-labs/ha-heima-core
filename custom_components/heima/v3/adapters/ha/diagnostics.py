@@ -297,6 +297,15 @@ def _health(hass: _Hass) -> dict[str, object]:
     }
 
 
+def _write_outcomes(hass: _Hass, kinds: tuple[str, ...]) -> dict[str, object]:
+    """L0 §10 write-outcome records of one section's own write kinds."""
+    projection = hass.data.get("heima_health")
+    if projection is None:
+        raise LookupError("Health projection is unavailable")
+    records = cast(HealthProjection, projection).persistence.records
+    return {kind: asdict(records[kind]) if kind in records else None for kind in kinds}
+
+
 def _active_cycle(hass: _Hass) -> _ActiveCycleReadPort:
     owner = hass.data.get("heima_active_cycle")
     if owner is None:
@@ -488,6 +497,7 @@ def _notification_outbox(
         "counts": counts,
         "oldest_ready_age_seconds": ages,
         "delivery_counters": delivery,
+        "write_outcomes": _write_outcomes(hass, ("notification_outbox",)),
     }
 
 
@@ -573,6 +583,9 @@ def _observation_continuity(hass: _Hass, durable: DurableDiagnosticsRead) -> dic
         "live_streams_error": live_streams_error,
         "open_global_epoch": asdict(open_epoch) if open_epoch is not None else None,
         "streams": streams,
+        "write_outcomes": _write_outcomes(
+            hass, ("process_interruption", "clock_boundary", "continuity_watermark")
+        ),
     }
 
 

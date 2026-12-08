@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `81ff874a`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `9f48f028`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -98,27 +98,35 @@ HEAD changes.
 - DIAG-4: administrator System offers a 24 h / 7 d diagnostics download,
   independent of Info. The panel saves compact builder JSON and retries query
   failures; the backend contract is unchanged.
+- FIX-L0-DIAG-EMIT (CA4-236): closed `DegradationCode` set published from owner
+  state; `clock_regression` producer diagnostic; per-kind write-outcome records
+  in `PersistenceHealth`, shown in the continuity and outbox sections.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-4, complete (2026-12-08)
+## Current slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
 
-Base `5d0cfaf6`, planning `81ff874a`. Changed panel source, English/Italian
-locales, Node tests, generated bundle and build record. Six CA4-115 Node tests
-cover default and selected windows, compact file and name, failure/retry,
-Info failure and non-admin visibility. `npm test`: 184 passed. `npm run build`:
-passed. Full V3 gate: 6,290 passed, one skipped; format/check, mypy, economy,
-diff and compound-decision checks passed. CA4-115 has no scenario-id coverage
-table. C-08 mutmut does not apply: no production Python lines changed. No open
-spec question or new decision. Next: FIX-L0-DIAG-EMIT in a new session.
+Base `821ee448`, planning `9f48f028` (CA4-236 `bca2f035`, CA4-237 `9f48f028`).
+Codex stopped at its usage limit; Claude rewrote the partial work. Changed
+`contracts/runtime_health.py`, `runtime/persistence_health.py`,
+`runtime/health_projection.py`, `runtime/retention_maintenance_owner.py`, HA
+`active_cycle.py` and `diagnostics.py`, their tests, `pyproject.toml` (mutmut
+`also_copy`), plan (block RH), reconciliation rows CA4-236/237. Full gate: 6,320
+passed, one skipped; format/check, mypy, economy and diff check passed. CA4-236
+covered except S11 (no probe refresh: plan block RH) and S14 (no Layer 5
+follow-up producer). C-08 mutmut did not run: stats collection fails on
+active-cycle integration tests inside `mutants/` (`testing/FIX_L0_DIAG_EMIT_MUTMUT.md`);
+MC/DC rows cover the three compound decisions. No open spec question.
+Next: developer chooses the next B0 item; RH (CA4-237) is planned before I9.
 
-Spec digest: L8 §14.1 CA4-115: System Download and HA standard diagnostics
-share the builder; panel queries `diagnostics` with `window` (`24h` default,
-`7d` choice). Admin only. File remains available with health `error`, in
-recovery and without a manifest. File keys are stable. L8 §13: the query is
-admin only and returns the §14.1 file. L8 §5.3: labelled native controls.
+Spec digest: L0 §9 CA4-236: seven `DegradationCode`s, each open/closed only by
+owner events; recovery, count ceiling and `clock_regression` are not codes. L0
+§9 CA4-237: probe refresh at owner bootstrap and per §4.4 60 s tick, off-loop,
+one in flight; in-flight at next tick = failed; publish after every refresh;
+stale = `probe_stale`. L0 §10: per-kind write-outcome records. L3 §5.3: stale
+snapshot gives `capacity_unknown`.
 
 ## Previous slice — DIAG-3b2, complete (2026-12-08)
 
@@ -152,25 +160,6 @@ writer lease. Full gate: 6,198 passed, one skipped; format/check, mypy,
 economy and diff check passed. C-08: 83 killed and 37 survivors, with changed
 control-flow survivors resolved by tests. No open spec question or schema
 change. Evidence is in its signed commit.
-
-## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
-
-Base `f18bcc32`; planning `04f751d1`. Deleted the redundant bootstrap test,
-restored the Layer-6-only name and empty-recipient assertion. Moved five
-successor builders to `tests/v3/support/successor_builders.py` and updated
-five importers. CA4-187 checks each orphan terminal, latest state and source,
-then confirms no second-restart fact. No production change.
-Spec digest: CODE_RULES C-04 keeps shared test builders in `tests/v3/support/`
-with public names. L0 §4.7 terminates each available unclaimed latest state
-once, preserving its FactSource. `read_latest_state_headers` orders by `when`.
-Focused bootstrap tests: 3 passed. Focused CA4-187 test: 1 passed normally
-and 1 passed with a temporary 200 ms delay after the first `owner.run_once()`;
-`expected_orphans` had size 1 without the delay and size 3 with it (room
-`occupancy`, `occupancy.physical`, motion evidence; review re-run at `47603999`,
-correcting the commit message). Temporary code removed.
-Full gate: 6,045 passed, one skipped; Ruff format/check, mypy, economy,
-diff check and CA4-187 coverage passed. Mutmut does not apply under C-08.
-No open spec question. Next: start the next approved slice in a new session.
 
 ## Relevant decisions and limits
 

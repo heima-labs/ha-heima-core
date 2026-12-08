@@ -1,5 +1,5 @@
 [tool.mutmut]
 source_paths = ["custom_components/heima/v3", "scripts/v3_audit_offline.py"]
-also_copy = ["pytest-v3.ini", "scripts", "custom_components/heima/__init__.py", "custom_components/heima/sensor.py", "custom_components/heima/binary_sensor.py", "custom_components/heima/frontend", "custom_components/heima/config_flow.py", "custom_components/heima/manifest.json", "custom_components/heima/strings.json", "custom_components/heima/translations", "frontend"]
+also_copy = ["pytest-v3.ini", "scripts", "custom_components/heima/__init__.py", "custom_components/heima/sensor.py", "custom_components/heima/binary_sensor.py", "custom_components/heima/frontend", "custom_components/heima/config_flow.py", "custom_components/heima/diagnostics.py", "custom_components/heima/manifest.json", "custom_components/heima/strings.json", "custom_components/heima/translations", "frontend"]
 pytest_add_cli_args = ["-c", "pytest-v3.ini", "--hypothesis-seed=3145"]
 pytest_add_cli_args_test_selection = ["tests/v3"]

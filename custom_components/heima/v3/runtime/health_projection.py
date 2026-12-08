@@ -1,11 +1,11 @@
 """Read-only Layer-8 health projection from Layer-0 owner changes."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from ..contracts.instants import EvidenceInstant
-from ..contracts.runtime_health import RuntimeHealthConsumer
+from ..contracts.runtime_health import DegradationCode, RuntimeHealthConsumer
 from .persistence_health import DurableWriteOutcome, PersistenceHealth
 from .runtime_health import RuntimeHealthTracker
 
@@ -19,7 +19,7 @@ class HealthProjection:
         self.state: str | None = None
         self._manifest_active = False
         self._restage_mismatch = False
-        self._degradations: set[str] = set()
+        self._degradations: set[DegradationCode] = set()
         self._listeners: set[Callable[[], None]] = set()
         self._consumer = consumer
 
@@ -33,11 +33,10 @@ class HealthProjection:
         *,
         manifest_active: bool,
         restage_mismatch: bool = False,
-        degradations: Iterable[str] = (),
     ) -> None:
+        """Degradation codes follow only their owner events (L0 §9); rebuild keeps them."""
         self._manifest_active = manifest_active
         self._restage_mismatch = restage_mismatch
-        self._degradations = set(degradations)
         self._refresh()
 
     def set_manifest_active(self, active: bool) -> None:
@@ -54,7 +53,7 @@ class HealthProjection:
         self.persistence.record(outcome)
         self._refresh()
 
-    def set_degradation(self, code: str, active: bool) -> None:
+    def set_degradation(self, code: DegradationCode, active: bool) -> None:
         if active:
             self._degradations.add(code)
         else:
@@ -62,7 +61,7 @@ class HealthProjection:
         self._refresh()
 
     @property
-    def degradation_codes(self) -> tuple[str, ...]:
+    def degradation_codes(self) -> tuple[DegradationCode, ...]:
         """Current degradation codes in stable order."""
         return tuple(sorted(self._degradations))
 

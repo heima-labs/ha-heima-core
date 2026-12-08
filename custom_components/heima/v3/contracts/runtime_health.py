@@ -10,6 +10,15 @@ from .instants import EvidenceInstant, parse_instant
 type RuntimeErrorCause = Literal[
     "no_active_manifest", "persistence_write_failing", "stored_composition_restage_mismatch"
 ]
+type DegradationCode = Literal[
+    "clock_discontinuity",
+    "continuity_metadata_unknown",
+    "follow_up_durability_degraded",
+    "probe_stale",
+    "process_interruption",
+    "queue_overflow",
+    "storage_pressure",
+]
 type RuntimeHealthPhase = Literal["error_opened", "causes_changed", "restored"]
 _CAUSES = get_args(RuntimeErrorCause.__value__)
 _PHASES = get_args(RuntimeHealthPhase.__value__)

@@ -938,6 +938,30 @@ finalization at restart. Spec and acceptance to be broken down at the start of t
 Also from I8 (re-slice 2026-12-02): `residents` audience resolution (L6 §5.2) and the L6 §6.1
 family tables with their bootstrap check, whose first consumer is this kind.
 
+### RH. Runtime resource health in the live runtime (after FIX-L0-DIAG-EMIT, before I9; decision 2026-12-08)
+
+Goal: a live `RuntimeHealthSnapshot` (L0 §9) with its three consumers: the retry-queue budget
+(L0 §4.6), the `probe_stale` degradation code (L0 §9, CA4-236 S11) and the §10 Runtime health
+telemetry section. Layer 3 admission (L3 §5.3) is its later consumer in I9.
+
+At `821ee448` the pieces exist but have no production instance: `RuntimeResourceHealthOwner`
+(`runtime/resource_health.py`), `refresh_resource_health` and the cgroup v2/portable probe
+(`adapters/ha/resource_probe.py`), `HACycleResourceTiming` (`adapters/ha/cycle_resource_timing.py`)
+and `RuntimeResourceHealthPublisher` (`runtime/resource_health_publication.py`). The live queue
+capacity comes from `retry_queue_budget(None)`, the floor (`active_cycle_execution.py:407`).
+
+Trigger decided by CA4-237 (planning `9f48f028`, L0 §9 "Refresh trigger"): one refresh at the
+owner's bootstrap, then one per tick of the §4.4 60-second recurrence, off the event loop, one in
+flight; a tick that finds one in flight counts as a failed refresh; publication after every
+refresh; stale means `probe_stale`. Scenarios CA4-237 S1–S8.
+
+Slices (to be broken down at the start of the step):
+1. One process-scoped owner instance; cycle timing at the meaningful-intake and result-commit
+   boundaries (one O(1) sample per cycle, L0 §9 and §13).
+2. Refresh on the CA4-237 trigger, off-loop; publication recomputes the retry-queue budget.
+3. `probe_stale` open/close per L0 §9 (CA4-236 S11) and the §10 Runtime health telemetry
+   section in diagnostics.
+
 ### I9. First learned proposal end to end
 
 `ActuationRoutinePatternModel-v1` on the data collected since I7 → proposal → review in the

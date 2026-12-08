@@ -184,6 +184,25 @@ def test_stable_state_does_not_set_deadline_but_event_does(tmp_path):
         owner.close()
 
 
+@pytest.mark.spec("CA4-236/S10")
+def test_storage_pressure_follows_watermark_owner_settlements():
+    instant = at(1)
+    owner = RetentionMaintenanceOwner(
+        AtJobScheduler(None), lambda: ExecutionClockReading(instant, instant), lambda: None
+    )
+    assert not owner.storage_pressure
+    owner._settle_watermark(RetentionStepResult(None, 0, None, True))
+    assert owner.storage_pressure
+    owner._settle_watermark(RetentionStepResult(None, 1, None, False))
+    assert not owner.storage_pressure
+    owner._settle_watermark(RetentionStepResult(None, 0, None, True))
+    owner._settle_measure(False)
+    assert not owner.storage_pressure
+    owner._settle_watermark(RetentionStepResult(None, 0, None, True))
+    owner._report_watermark(False)
+    assert not owner.storage_pressure
+
+
 @pytest.mark.spec("CA4-234/S4")
 def test_count_step_deletes_oldest_one_stream_and_updates_marker(tmp_path):
     owner = writer(tmp_path / "history.db")

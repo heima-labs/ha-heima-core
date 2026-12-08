@@ -46,6 +46,7 @@ from custom_components.heima.v3.runtime.event_claim_admission import ProducerDia
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
 from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
 from custom_components.heima.v3.runtime.layer6_recipient_staging import NotificationRecipient
+from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.queue_loss import GlobalQueueLoss
@@ -605,9 +606,9 @@ def test_builder_caps_redacted_records(setup, monkeypatch):
         }
 
     runtime.read_diagnostics_records = windowed
-    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", 2500)
+    monkeypatch.setattr(diagnostics, "DIAGNOSTICS_MAX_BYTES", 3000)
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
-    assert _encoded_size(result) <= 2500
+    assert _encoded_size(result) <= 3000
     kept = result["decisions"]["records"]
     assert 0 < len(kept) < 10
     assert [record["n"] for record in kept] == list(range(10 - len(kept), 10))
@@ -1119,6 +1120,8 @@ def test_pseudonym_map_failure_suppresses_all_private_sections(setup, monkeypatc
 
 
 @pytest.mark.spec("CA4-232/S1")
+@pytest.mark.spec("CA4-236/S8")
+@pytest.mark.spec("CA4-236/S9")
 def test_durable_sections_and_person_stream_redaction(setup, monkeypatch):
     api, hass, runtime = setup
     from custom_components.heima.v3.adapters.ha import diagnostics
@@ -1160,8 +1163,17 @@ def test_durable_sections_and_person_stream_redaction(setup, monkeypatch):
         unseeded_baseline_keys=frozenset({state_identity_key(fact_type, Location("casa"))}),
     )
     hass.data["heima_system_health_notifications"].diagnostics = {"delivery_retries": 3}
+    hass.data["heima_health"].record_write_outcome(
+        DurableWriteOutcome("continuity_watermark", "failed", True)
+    )
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
     outbox = result["notification_outbox"]
+    assert outbox["write_outcomes"] == {"notification_outbox": None}
+    watermark = result["observation_continuity"]["write_outcomes"]
+    assert watermark["process_interruption"] is None and watermark["clock_boundary"] is None
+    assert watermark["continuity_watermark"]["failure_count"] == 1
+    assert watermark["continuity_watermark"]["last_failure_outcome"] == "failed"
+    assert watermark["continuity_watermark"]["retained_failed_work"] is True
     assert outbox["counts"] == {
         "system.health": {"ready": 2, "prepared": 1},
         "person.notice": {"prepared": 1},

@@ -141,12 +141,18 @@ class RetentionMaintenanceOwner:
         self._count_due: set[str] = set()
         self._watermark_due = False
         self._watermark_above = False
+        self._storage_pressure = False
         self._measure_due = False
         self._closed = False
 
     def close(self) -> None:
         self._closed = True
         self._scheduler.cancel(OWNER, JOB_ID)
+
+    @property
+    def storage_pressure(self) -> bool:
+        """L0 §9: a watermark step found nothing evictable above the watermark."""
+        return self._storage_pressure
 
     @property
     def due(self) -> bool:
@@ -185,6 +191,7 @@ class RetentionMaintenanceOwner:
         self._watermark_due = due
         if not due:
             self._measure_due = False
+            self._storage_pressure = False
 
     def _schedule(self, instant: EvidenceInstant | None) -> None:
         if self._closed:
@@ -302,6 +309,7 @@ class RetentionMaintenanceOwner:
         if not result:
             self._watermark_due = False
             self._watermark_above = False
+            self._storage_pressure = False
 
     def _settle_time(self, result: RetentionStepResult) -> None:
         self._time_cursor = result.stream_ref
@@ -326,6 +334,10 @@ class RetentionMaintenanceOwner:
             self._arm_due = True
 
     def _settle_watermark(self, result: RetentionStepResult) -> None:
+        if not result.limit_exceeded:
+            self._storage_pressure = False
+        elif result.deleted == 0:
+            self._storage_pressure = True
         if result.deleted == 0 or not result.limit_exceeded:
             self._watermark_due = False
             self._arm_due = True

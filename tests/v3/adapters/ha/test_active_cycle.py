@@ -55,6 +55,8 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     fingerprint_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.clock import ClockComparison
+from custom_components.heima.v3.runtime.event_claim_admission import ProducerDiagnosticLedger
 from custom_components.heima.v3.runtime.fusion_stability import FusionDeadline
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
@@ -249,6 +251,7 @@ async def test_writer_alternates_pending_batches_and_maintenance_turns():
 def test_committed_outbox_retirement_requests_retention_rearm(kind, outcome, expected):
     owner = object.__new__(HAActiveCycle)
     requested = []
+    owner._hass = SimpleNamespace(loop=SimpleNamespace(call_soon=lambda _callback: None))
     owner._retention_maintenance = SimpleNamespace(request_arm=lambda: requested.append(True))
     owner._on_writer_outcome(DurableWriteOutcome(kind, outcome, outcome == "failed"))
     assert requested == ([True] if expected else [])
@@ -1722,6 +1725,36 @@ async def test_successor_commit_and_swap_wait_for_cycle_boundary(tmp_path, monke
         await runtime.aclose()
 
 
+@pytest.mark.spec("CA4-236/S1")
+@pytest.mark.spec("CA4-236/S2")
+@pytest.mark.spec("CA4-236/S3")
+def test_clock_regression_records_one_event_per_comparison_without_health_change():
+    owner = object.__new__(HAActiveCycle)
+    owner._event_diagnostics = ProducerDiagnosticLedger()
+    owner._gaps = SimpleNamespace(observe=lambda _comparison: None)
+    instant = EvidenceInstant("2026-12-08T10:00:00.000000+00:00")
+    later = EvidenceInstant("2026-12-08T10:00:01.000000+00:00")
+    small = ClockComparison(
+        instant, -500_000_000, None, detection_point="cycle_start", wall_behind_floor=True
+    )
+    owner._observe_clock(small)
+    entry = owner.producer_diagnostics[0]
+    assert (entry.producer_id, entry.code, entry.count, entry.last_at) == (
+        "layer0.clock",
+        "clock_regression",
+        1,
+        instant,
+    )
+    assert entry.offending_ref == "500000000ns:cycle_start:behind"
+    backward = ClockComparison(later, -2_000_000_000, "backward", detection_point="periodic_check")
+    for _ in range(3):
+        owner._observe_clock(backward)
+    entry = owner.producer_diagnostics[0]
+    assert (entry.count, entry.last_at) == (4, later)
+    assert entry.offending_ref == "2000000000ns:periodic_check:ahead"
+    assert len(owner.producer_diagnostics) == 1
+
+
 @pytest.mark.asyncio
 async def test_active_owner_publishes_diagnostics_after_loop_turn():
     health = HealthProjection()
@@ -1730,8 +1763,14 @@ async def test_active_owner_publishes_diagnostics_after_loop_turn():
     owner._hass = SimpleNamespace(data={"heima_health": health}, loop=asyncio.get_running_loop())
     owner._interruption_closed = False
     owner._baseline_loss = None
-    owner._queue = SimpleNamespace(pending_global_loss=None)
+    owner._queue = SimpleNamespace(
+        stream_losses=(),
+        global_loss=None,
+        closing_global_loss=None,
+        pending_global_loss=None,
+    )
     owner._gaps = SimpleNamespace(durabilities=())
+    owner._retention_maintenance = SimpleNamespace(storage_pressure=False)
     owner._gap_retry_failed = False
     owner._batch_retry_failed = False
     owner._global_closure_failed = False
@@ -1743,6 +1782,175 @@ async def test_active_owner_publishes_diagnostics_after_loop_turn():
     owner._publish_health_diagnostics()
     await asyncio.sleep(0)
     assert health.state == "ok"
+
+
+@pytest.mark.spec("CA4-236/S6")
+@pytest.mark.asyncio
+async def test_unseeded_baseline_does_not_keep_queue_overflow_active():
+    health = HealthProjection()
+    health.rebuild(manifest_active=True)
+    owner = object.__new__(HAActiveCycle)
+    owner._hass = SimpleNamespace(data={"heima_health": health}, loop=asyncio.get_running_loop())
+    owner._interruption_closed = True
+    owner._baseline_loss = object()
+    owner._queue = SimpleNamespace(
+        stream_losses=(),
+        global_loss=None,
+        closing_global_loss=None,
+        pending_global_loss=None,
+    )
+    owner._gaps = SimpleNamespace(durabilities=())
+    owner._retention_maintenance = SimpleNamespace(storage_pressure=False)
+    owner._publish_health_diagnostics()
+    await asyncio.sleep(0)
+    assert health.degradation_codes == ()
+    assert health.state == "ok"
+
+
+async def _published_codes(health, **state):
+    owner = object.__new__(HAActiveCycle)
+    owner._hass = SimpleNamespace(data={"heima_health": health}, loop=asyncio.get_running_loop())
+    owner._interruption_closed = state.get("interruption_closed", True)
+    owner._queue = SimpleNamespace(
+        stream_losses=state.get("stream_losses", ()),
+        global_loss=state.get("global_loss"),
+        closing_global_loss=state.get("closing_global_loss"),
+        pending_global_loss=state.get("pending_global_loss"),
+    )
+    owner._gaps = SimpleNamespace(durabilities=state.get("gaps", ()))
+    owner._retention_maintenance = SimpleNamespace(storage_pressure=False)
+    owner._publish_health_diagnostics()
+    await asyncio.sleep(0)
+    return health.degradation_codes
+
+
+def _healthy():
+    health = HealthProjection()
+    health.rebuild(manifest_active=True)
+    return health
+
+
+@pytest.mark.spec("CA4-236/S2")
+@pytest.mark.spec("CA4-236/S3")
+@pytest.mark.asyncio
+async def test_clock_discontinuity_is_active_until_every_closing_receipt():
+    health = _healthy()
+    open_gap = SimpleNamespace(closing_receipt=None)
+    closed_gap = SimpleNamespace(closing_receipt=object())
+    gaps = (closed_gap, open_gap)
+    assert await _published_codes(health, gaps=gaps) == ("clock_discontinuity",)
+    assert health.state == "degraded"
+    assert await _published_codes(health, gaps=(closed_gap, closed_gap)) == ()
+    assert health.state == "ok"
+
+
+@pytest.mark.spec("CA4-236/S4")
+@pytest.mark.asyncio
+async def test_process_interruption_is_active_until_closure_is_durable():
+    health = _healthy()
+    assert await _published_codes(health, interruption_closed=False) == ("process_interruption",)
+    assert await _published_codes(health, interruption_closed=True) == ()
+
+
+@pytest.mark.spec("CA4-236/S5")
+@pytest.mark.asyncio
+async def test_queue_overflow_follows_pending_stream_losses_and_global_epoch():
+    health = _healthy()
+    loss = object()
+    assert await _published_codes(health, stream_losses=(loss,)) == ("queue_overflow",)
+    assert await _published_codes(health, global_loss=loss) == ("queue_overflow",)
+    assert await _published_codes(health, closing_global_loss=loss) == ("queue_overflow",)
+    assert await _published_codes(health) == ()
+
+
+@pytest.mark.spec("CA4-236/S7")
+@pytest.mark.spec("CA4-236/S8")
+@pytest.mark.parametrize("kind", ["clock_boundary", "continuity_watermark", "global_closure"])
+@pytest.mark.asyncio
+async def test_failed_continuity_metadata_write_is_error_and_unknown_until_commit(kind):
+    health = _healthy()
+    health.record_write_outcome(DurableWriteOutcome(kind, "failed", True))
+    assert await _published_codes(health) == ("continuity_metadata_unknown",)
+    assert health.state == "error"
+    assert health.runtime.causes == ("persistence_write_failing",)
+    health.record_write_outcome(DurableWriteOutcome(kind, "committed", False))
+    assert await _published_codes(health) == ()
+    assert health.state == "ok"
+
+
+@pytest.mark.spec("CA4-236/S7")
+@pytest.mark.asyncio
+async def test_failed_facts_write_is_continuity_unknown_only_with_loss_markers():
+    health = _healthy()
+    health.record_write_outcome(DurableWriteOutcome("facts", "failed", True))
+    assert await _published_codes(health) == ()
+    marker = object()
+    assert await _published_codes(health, stream_losses=(marker,)) == (
+        "continuity_metadata_unknown",
+        "queue_overflow",
+    )
+    assert await _published_codes(health, pending_global_loss=marker) == (
+        "continuity_metadata_unknown",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind_retained", "facts_retained", "stream_loss", "global_pending", "expected"),
+    [
+        (False, False, False, False, False),
+        (True, False, False, False, True),  # continuity kind alone
+        (False, True, True, False, True),
+        (False, False, True, False, False),  # facts flips
+        (False, True, False, False, False),  # stream loss flips
+        (False, True, False, True, True),  # global pending flips
+    ],
+)
+@pytest.mark.asyncio
+async def test_continuity_metadata_unknown_mcdc(
+    kind_retained, facts_retained, stream_loss, global_pending, expected
+):
+    health = _healthy()
+    if kind_retained:
+        health.record_write_outcome(DurableWriteOutcome("continuity_watermark", "failed", True))
+    if facts_retained:
+        health.record_write_outcome(DurableWriteOutcome("facts", "failed", True))
+    codes = await _published_codes(
+        health,
+        stream_losses=(object(),) if stream_loss else (),
+        pending_global_loss=object() if global_pending else None,
+    )
+    assert ("continuity_metadata_unknown" in codes) is expected
+
+
+@pytest.mark.parametrize(
+    ("stream_loss", "global_loss", "closing", "expected"),
+    [
+        (False, False, False, False),
+        (True, False, False, True),
+        (False, True, False, True),
+        (False, False, True, True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_queue_overflow_mcdc(stream_loss, global_loss, closing, expected):
+    codes = await _published_codes(
+        _healthy(),
+        stream_losses=(object(),) if stream_loss else (),
+        global_loss=object() if global_loss else None,
+        closing_global_loss=object() if closing else None,
+    )
+    assert ("queue_overflow" in codes) is expected
+
+
+@pytest.mark.spec("CA4-236/S9")
+@pytest.mark.asyncio
+async def test_outbox_write_failure_is_recorded_without_degradation_code():
+    health = _healthy()
+    health.record_write_outcome(DurableWriteOutcome("notification_outbox", "failed", True))
+    assert await _published_codes(health) == ()
+    assert health.state == "error"
+    record = health.persistence.records["notification_outbox"]
+    assert record.failure_count == 1 and record.retained_failed_work
 
 
 @pytest.mark.asyncio

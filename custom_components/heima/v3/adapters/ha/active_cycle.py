@@ -12,6 +12,7 @@ from ...contracts.fact_sources import FactSource, UserActor
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
 from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
+from ...contracts.runtime_health import DegradationCode
 from ...contracts.timing import AtJob, CronEntry
 from ...runtime.active_cycle_configuration import (
     build_active_cycle_configuration,
@@ -90,6 +91,16 @@ from .startup import HAStartupRuntime
 from .system_health_notifications import HASystemHealthNotifications
 
 _LOGGER = logging.getLogger(__name__)
+# L0 §9: continuity-metadata write kinds; the facts kind counts only with pending loss markers.
+_CONTINUITY_METADATA_KINDS = frozenset(
+    {
+        "process_interruption",
+        "clock_boundary",
+        "global_opening",
+        "global_closure",
+        "continuity_watermark",
+    }
+)
 
 
 class HAActiveCycle(ActiveCycleExecutionOwner):
@@ -295,6 +306,18 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     def _observe_clock(self, comparison: ClockComparison) -> None:
         self._last_clock_comparison = comparison
         self._gaps.observe(comparison)
+        if comparison.requires_clock_regression:
+            size = comparison.adjustment_ns
+            if size is None:
+                size = comparison.bootstrap_offset_ns
+            assert size is not None
+            behind = "behind" if comparison.wall_behind_floor else "ahead"
+            self._event_diagnostics.record(
+                producer_id="layer0.clock",
+                code="clock_regression",
+                offending_ref=f"{abs(size)}ns:{comparison.detection_point}:{behind}",
+                when=comparison.wall,
+            )
 
     def _finish_clock(self, tick) -> None:
         self._gaps.finish_at_cycle(tick)
@@ -358,6 +381,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 return
 
     def _on_writer_outcome(self, outcome: DurableWriteOutcome) -> None:
+        # After every listener ran, so the health projection already holds this outcome.
+        self._hass.loop.call_soon(self._publish_health_diagnostics)
         if outcome.outcome == "committed" and outcome.kind in (
             "notification_outbox",
             "process_interruption",
@@ -396,6 +421,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                     self._maintenance_suspended = True
                     _LOGGER.error("Heima V3 retention maintenance remains pending")
                     self._schedule_retry()
+            self._publish_health_diagnostics()
             if interrupted is not None:
                 raise interrupted
 
@@ -648,20 +674,32 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         health = getattr(self._hass, "data", {}).get("heima_health")
         if not isinstance(health, HealthProjection):
             return
-        diagnostics = (
+        records = health.persistence.records
+        queue = self._queue
+        loss_pending = bool(queue.stream_losses) or queue.pending_global_loss is not None
+        facts = records.get("facts")
+        diagnostics: tuple[tuple[DegradationCode, bool], ...] = (
             ("process_interruption", not self._interruption_closed),
             (
                 "queue_overflow",
-                self._baseline_loss is not None or self._queue.pending_global_loss is not None,
+                bool(queue.stream_losses)
+                or queue.global_loss is not None
+                or queue.closing_global_loss is not None,
             ),
             (
-                "clock_gap",
+                "clock_discontinuity",
                 any(item.closing_receipt is None for item in self._gaps.durabilities),
             ),
             (
-                "follow_up_durability",
-                self._gap_retry_failed or self._batch_retry_failed or self._global_closure_failed,
+                "continuity_metadata_unknown",
+                any(
+                    record.retained_failed_work
+                    for kind, record in records.items()
+                    if kind in _CONTINUITY_METADATA_KINDS
+                )
+                or (facts is not None and facts.retained_failed_work and loss_pending),
             ),
+            ("storage_pressure", self._retention_maintenance.storage_pressure),
         )
         for code, active in diagnostics:
             self._hass.loop.call_soon(health.set_degradation, code, active)
