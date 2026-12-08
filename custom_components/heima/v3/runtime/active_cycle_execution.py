@@ -224,6 +224,14 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _active_state_horizons: dict[FactIdentityKey, Window]
     _closed: bool
 
+    @property
+    def hold_audit_blocked_at(self) -> EvidenceInstant | None:
+        return self._hold_audit_blocked_at
+
+    @property
+    def hold_audit_gap_streams(self) -> frozenset[EventBufferStream]:
+        return frozenset(self._hold_audit_gap_streams)
+
     @staticmethod
     def _state_horizons(
         config: ActiveCycleConfiguration,

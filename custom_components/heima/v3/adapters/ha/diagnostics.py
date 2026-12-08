@@ -7,7 +7,9 @@ from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Literal, Protocol, TypedDict, cast
 
+from ...contracts.fact_state import FactIdentityKey
 from ...contracts.instants import EvidenceInstant, format_instant, parse_instant
+from ...contracts.location import location_key_json
 from ...contracts.timing import AtJob, CronEntry
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.clock import ClockComparison
@@ -17,11 +19,13 @@ from ...runtime.event_claim_admission import ProducerDiagnostic
 from ...runtime.fact_retry_queue import FactRetryQueue
 from ...runtime.form_schema import plain
 from ...runtime.health_projection import HealthProjection
+from ...runtime.history_view_requirement_staging import EventBufferStream
 from ...runtime.queue_loss import GlobalQueueLoss
 from ...runtime.retry_queue_policy import RetryQueueBudget
 from ...storage.clock_gap_owner import ClockGapDiagnostic
 from ...storage.clock_gaps import ClockGapDurability
 from ...storage.read_diagnostics_records import WINDOWED_SECTIONS
+from ...storage.read_durable_diagnostics import DurableDiagnosticsRead
 from .build_info import BuildIdentity
 from .info_websocket import build_versions, process_start
 from .startup import HAStartupRuntime
@@ -88,10 +92,22 @@ class _ActiveCycleReadPort(Protocol):
     @property
     def recovery_key_counts(self) -> tuple[int, int]: ...
 
+    @property
+    def hold_audit_blocked_at(self) -> EvidenceInstant | None: ...
+
+    @property
+    def hold_audit_gap_streams(self) -> frozenset[EventBufferStream]: ...
+
+    @property
+    def unseeded_baseline_keys(self) -> frozenset[FactIdentityKey]: ...
+
 
 class _SystemHealthNotificationsReadPort(Protocol):
     @property
     def pending_jobs(self) -> tuple[AtJob, ...]: ...
+
+    @property
+    def diagnostics(self) -> Mapping[str, int]: ...
 
 
 class _User(Protocol):
@@ -108,6 +124,12 @@ class _Connection(Protocol):
 class _Message(TypedDict):
     id: int
     window: Literal["24h", "7d"]
+
+
+class _StreamReason(TypedDict):
+    reason: str
+    start: str
+    source: str
 
 
 DIAGNOSTICS_MAX_BYTES = 5_000_000
@@ -448,6 +470,109 @@ def _retry_queue(hass: _Hass) -> dict[str, object]:
     }
 
 
+def _notification_outbox(
+    hass: _Hass, durable: DurableDiagnosticsRead, generated_at: datetime
+) -> dict[str, object]:
+    counts: dict[str, dict[str, int]] = {}
+    ages: dict[str, float | None] = {}
+    for row in durable.outbox:
+        counts.setdefault(row.kind, {})[row.phase] = row.count
+        ages.setdefault(row.kind, None)
+        if row.oldest_ready_at is not None:
+            ages[row.kind] = (generated_at - parse_instant(row.oldest_ready_at)).total_seconds()
+    try:
+        delivery: object = dict(_system_health_notifications(hass).diagnostics)
+    except Exception as error:
+        delivery = {"section_error": type(error).__name__}
+    return {
+        "counts": counts,
+        "oldest_ready_age_seconds": ages,
+        "delivery_counters": delivery,
+    }
+
+
+def _observation_continuity(hass: _Hass, durable: DurableDiagnosticsRead) -> dict[str, object]:
+    owner = _active_cycle(hass)
+    blocked_at = owner.hold_audit_blocked_at
+    open_epoch = next((epoch for epoch in durable.global_epochs if epoch.open), None)
+    newest_epoch = durable.global_epochs[-1] if durable.global_epochs else None
+    baseline_epoch = open_epoch or newest_epoch
+    reasons: dict[tuple[str, str, str], list[_StreamReason]] = {}
+
+    def add(
+        kind: str, fact_type: str, where_key: str, reason: str, start: str, source: str
+    ) -> None:
+        reasons.setdefault((kind, fact_type, where_key), []).append(
+            {"reason": reason, "start": start, "source": source}
+        )
+
+    for gap in durable.open_source_age_gaps:
+        add(
+            gap.kind,
+            gap.fact_type,
+            gap.where_key,
+            "required_stream_unavailable",
+            gap.when_utc,
+            "source_age",
+        )
+    for stream in owner.hold_audit_gap_streams:
+        if blocked_at is None:
+            raise ValueError("Hold-audit gap has no blocker instant")
+        add(
+            "event",
+            stream.fact_type,
+            location_key_json(stream.where),
+            "required_stream_unavailable",
+            blocked_at,
+            "hold_audit",
+        )
+    for key in owner.unseeded_baseline_keys:
+        if baseline_epoch is None:
+            raise ValueError("Unseeded baseline has no global loss epoch")
+        add(
+            "state",
+            key.fact_type,
+            location_key_json(key.where),
+            "queue_overflow",
+            baseline_epoch.invalidated_at,
+            "unseeded_baseline",
+        )
+
+    def reason_order(item: _StreamReason) -> tuple[str, str, str]:
+        return (item["reason"], item["start"], item["source"])
+
+    streams = []
+    for kind, fact_type, where_key in sorted(reasons):
+        entries = reasons[(kind, fact_type, where_key)]
+        entries.sort(key=reason_order)
+        streams.append(
+            {
+                "kind": kind,
+                "fact_type": fact_type,
+                "where_key": where_key,
+                "reasons": entries,
+            }
+        )
+    return {
+        "watermark": durable.watermark,
+        "process_interruption": (
+            asdict(durable.process_interruption)
+            if durable.process_interruption is not None
+            else None
+        ),
+        "producer_blocked_at": blocked_at,
+        "open_global_epoch": asdict(open_epoch) if open_epoch is not None else None,
+        "streams": streams,
+    }
+
+
+def _durable_queue_losses(durable: DurableDiagnosticsRead) -> dict[str, object]:
+    return {
+        "streams": [asdict(row) for row in durable.stream_losses],
+        "global_epochs": [asdict(row) for row in durable.global_epochs],
+    }
+
+
 async def build_diagnostics(
     hass: _Hass,
     runtime: HAStartupRuntime,
@@ -493,6 +618,21 @@ async def build_diagnostics(
         for name in WINDOWED_SECTIONS:
             result[name] = {"section_error": type(error).__name__}
     try:
+        durable = await runtime.read_durable_diagnostics()
+    except Exception as error:
+        for name in ("notification_outbox", "observation_continuity", "durable_queue_losses"):
+            result[name] = {"section_error": type(error).__name__}
+    else:
+        for name, builder in (
+            ("notification_outbox", lambda: _notification_outbox(hass, durable, generated_at)),
+            ("observation_continuity", lambda: _observation_continuity(hass, durable)),
+            ("durable_queue_losses", lambda: _durable_queue_losses(durable)),
+        ):
+            try:
+                result[name] = builder()
+            except Exception as error:
+                result[name] = {"section_error": type(error).__name__}
+    try:
         mapping, person_ids = _pseudonyms(active)
     except Exception as error:
         for name in (
@@ -503,6 +643,9 @@ async def build_diagnostics(
             "clock",
             "committed_state_observers",
             "retry_queue",
+            "notification_outbox",
+            "observation_continuity",
+            "durable_queue_losses",
             *WINDOWED_SECTIONS,
         ):
             result[name] = {"section_error": type(error).__name__}

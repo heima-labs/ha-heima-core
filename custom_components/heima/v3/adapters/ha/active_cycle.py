@@ -173,6 +173,12 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             sum(key in self._seeded_keys for key in self._baseline_keys),
         )
 
+    @property
+    def unseeded_baseline_keys(self) -> frozenset[FactIdentityKey]:
+        if self._baseline_loss is None:
+            return frozenset()
+        return frozenset(key for key in self._baseline_keys if key not in self._seeded_keys)
+
     def __init__(
         self,
         hass: Any,

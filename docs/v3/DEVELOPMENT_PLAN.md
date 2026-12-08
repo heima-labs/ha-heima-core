@@ -886,6 +886,8 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      not, a CA4 issue comes first. Also (developer decision 2026-12-07): the §4.3 count-ceiling
      warning and `storage_pressure`, from the HM-2b maintenance step results; and
      `SQLiteWriterHost.listen_outcome` outcomes reaching `PersistenceHealth`.
+     This also owns the §10 write failures of the notification outbox, process interruption
+     and continuity watermark from `listen_outcome` (developer decision 2026-12-08, moved from DIAG-3b2).
    - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
      rendering (§14).
    Map check (CA4-114, Layer 8 §11) is out of B0 (developer decision 2026-12-03): it needs the

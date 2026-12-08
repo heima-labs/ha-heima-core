@@ -13,6 +13,7 @@ from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.diagnostics import async_get_config_entry_diagnostics
+from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
 from custom_components.heima.v3.adapters.ha.build_info import load_build_identity
 from custom_components.heima.v3.adapters.ha.diagnostics import (
     _bound_lists,
@@ -26,7 +27,7 @@ from custom_components.heima.v3.adapters.ha.info_websocket import (
     register_info_websocket,
 )
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
-from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.location import Location, location_key_json
 from custom_components.heima.v3.contracts.timing import AtJob, CronEntry, IntervalRecurrence, Window
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
     NormalizedActuatorObservationEdge,
@@ -43,6 +44,7 @@ from custom_components.heima.v3.runtime.divergence_hold import (
 )
 from custom_components.heima.v3.runtime.event_claim_admission import ProducerDiagnostic
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
+from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
 from custom_components.heima.v3.runtime.layer6_recipient_staging import NotificationRecipient
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
@@ -51,6 +53,14 @@ from custom_components.heima.v3.runtime.retry_queue_policy import retry_queue_bu
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 from custom_components.heima.v3.storage.clock_gap_owner import ClockGapDiagnostic
 from custom_components.heima.v3.storage.clock_gaps import ClockGapDurability
+from custom_components.heima.v3.storage.read_durable_diagnostics import (
+    BoundStreamLoss,
+    DurableDiagnosticsRead,
+    GlobalLossEpoch,
+    OpenSourceAgeGap,
+    OutboxCount,
+    ProcessInterruption,
+)
 from tests.v3.support.recipient_builders import recipient_candidate
 
 
@@ -138,17 +148,23 @@ def setup(monkeypatch, tmp_path: Path):
     async def windowed(_start, _end):
         return {name: [] for name in ("decisions", "apply_outcomes", "holds", "runtime_errors")}
 
+    async def durable():
+        return DurableDiagnosticsRead((), None, None, (), (), ())
+
     health = HealthProjection()
     health.rebuild(manifest_active=False)
     runtime = SimpleNamespace(
-        active_composition=None, read_info_records=records, read_diagnostics_records=windowed
+        active_composition=None,
+        read_info_records=records,
+        read_diagnostics_records=windowed,
+        read_durable_diagnostics=durable,
     )
     hass = SimpleNamespace(
         data={
             "heima": runtime,
             "heima_build_identity": identity,
             "heima_health": health,
-            "heima_system_health_notifications": SimpleNamespace(pending_jobs=()),
+            "heima_system_health_notifications": SimpleNamespace(pending_jobs=(), diagnostics={}),
         },
         async_add_executor_job=executor,
     )
@@ -192,6 +208,9 @@ def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup)
             "clock",
             "committed_state_observers",
             "retry_queue",
+            "notification_outbox",
+            "observation_continuity",
+            "durable_queue_losses",
             "decisions",
             "apply_outcomes",
             "holds",
@@ -1084,6 +1103,9 @@ def test_pseudonym_map_failure_suppresses_all_private_sections(setup, monkeypatc
         "clock",
         "committed_state_observers",
         "retry_queue",
+        "notification_outbox",
+        "observation_continuity",
+        "durable_queue_losses",
         "decisions",
         "apply_outcomes",
         "holds",
@@ -1093,3 +1115,161 @@ def test_pseudonym_map_failure_suppresses_all_private_sections(setup, monkeypatc
     assert result["versions"]["core_version"] == "3.0.0-dev"
     assert result["health"]["state"] == "error"
     assert "private personal detail" not in str(result)
+
+
+@pytest.mark.spec("CA4-232/S1")
+def test_durable_sections_and_person_stream_redaction(setup, monkeypatch):
+    api, hass, runtime = setup
+    from custom_components.heima.v3.adapters.ha import diagnostics
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 3, 11, tzinfo=tz)
+
+    monkeypatch.setattr(diagnostics, "datetime", FrozenDateTime)
+    runtime.active_composition = _preview(person=True)
+    start = "2026-12-03T10:59:50.000000+00:00"
+    blocked = "2026-12-03T10:59:55.000000+00:00"
+    epoch = GlobalLossEpoch("epoch", start, blocked, blocked, True, None)
+    fact_type = "occupancy.evidence.person.p"
+    where_key = location_key_json(Location("casa"))
+
+    async def durable():
+        return DurableDiagnosticsRead(
+            (
+                OutboxCount("system.health", "ready", 2, start),
+                OutboxCount("system.health", "prepared", 1, None),
+                OutboxCount("person.notice", "prepared", 1, None),
+            ),
+            blocked,
+            ProcessInterruption(9, None, None, None, True),
+            (BoundStreamLoss("state", fact_type, where_key, start, blocked),),
+            (epoch,),
+            (OpenSourceAgeGap("state", fact_type, where_key, "gap", start),),
+        )
+
+    runtime.read_durable_diagnostics = durable
+    hass.data["heima_active_cycle"] = SimpleNamespace(
+        hold_audit_blocked_at=blocked,
+        hold_audit_gap_streams=frozenset(
+            {EventBufferStream("manual_hold.lifecycle", Location("casa"))}
+        ),
+        unseeded_baseline_keys=frozenset({state_identity_key(fact_type, Location("casa"))}),
+    )
+    hass.data["heima_system_health_notifications"].diagnostics = {"delivery_retries": 3}
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    outbox = result["notification_outbox"]
+    assert outbox["counts"] == {
+        "system.health": {"ready": 2, "prepared": 1},
+        "person.notice": {"prepared": 1},
+    }
+    assert outbox["oldest_ready_age_seconds"] == {"system.health": 10.0, "person.notice": None}
+    assert outbox["delivery_counters"] == {"delivery_retries": 3}
+    continuity = result["observation_continuity"]
+    assert continuity["watermark"] == blocked
+    assert continuity["process_interruption"] == {
+        "interruption_id": 9,
+        "start_at": None,
+        "closed_at": None,
+        "closed_cycle_id": None,
+        "open": True,
+    }
+    assert continuity["producer_blocked_at"] == blocked
+    assert continuity["open_global_epoch"]["epoch_id"] == "epoch"
+    assert continuity["streams"] == [
+        {
+            "kind": "event",
+            "fact_type": "manual_hold.lifecycle",
+            "where_key": where_key,
+            "reasons": [
+                {"reason": "required_stream_unavailable", "start": blocked, "source": "hold_audit"}
+            ],
+        },
+        {
+            "kind": "state",
+            "fact_type": "occupancy.evidence.person.person_1",
+            "where_key": where_key,
+            "reasons": [
+                {"reason": "queue_overflow", "start": blocked, "source": "unseeded_baseline"},
+                {"reason": "required_stream_unavailable", "start": start, "source": "source_age"},
+            ],
+        },
+    ]
+    assert result["durable_queue_losses"]["streams"] == [
+        {
+            "kind": "state",
+            "fact_type": "occupancy.evidence.person.person_1",
+            "where_key": where_key,
+            "first_lost_at": start,
+            "last_lost_at": blocked,
+        }
+    ]
+
+
+def test_unseeded_baseline_uses_newest_closed_epoch(setup):
+    api, hass, runtime = setup
+    at = "2026-12-03T10:59:55.000000+00:00"
+    epoch = GlobalLossEpoch("closed", at, at, at, False, at)
+
+    async def durable():
+        return DurableDiagnosticsRead((), None, None, (), (epoch,), ())
+
+    runtime.read_durable_diagnostics = durable
+    hass.data["heima_active_cycle"] = SimpleNamespace(
+        hold_audit_blocked_at=None,
+        hold_audit_gap_streams=frozenset(),
+        unseeded_baseline_keys=frozenset({state_identity_key("room.signal", Location("casa"))}),
+    )
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert result["observation_continuity"]["open_global_epoch"] is None
+    assert result["observation_continuity"]["streams"][0]["reasons"] == [
+        {"reason": "queue_overflow", "start": at, "source": "unseeded_baseline"}
+    ]
+
+
+def test_durable_and_live_failures_are_isolated(setup):
+    api, hass, runtime = setup
+
+    async def broken():
+        raise OSError("private durable path")
+
+    runtime.read_durable_diagnostics = broken
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    for name in ("notification_outbox", "observation_continuity", "durable_queue_losses"):
+        assert result[name] == {"section_error": "OSError"}
+    assert result["decisions"] == {"records": []}
+
+    async def durable():
+        return DurableDiagnosticsRead((), None, None, (), (), ())
+
+    runtime.read_durable_diagnostics = durable
+    hass.data["heima_active_cycle"] = SimpleNamespace(
+        hold_audit_blocked_at=None,
+        hold_audit_gap_streams=frozenset(),
+        unseeded_baseline_keys=frozenset(),
+    )
+    del hass.data["heima_system_health_notifications"]
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert result["notification_outbox"]["delivery_counters"] == {"section_error": "LookupError"}
+    assert result["observation_continuity"]["streams"] == []
+    assert result["durable_queue_losses"] == {"streams": [], "global_epochs": []}
+    hass.data["heima_active_cycle"].hold_audit_gap_streams = None
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert result["observation_continuity"] == {"section_error": "TypeError"}
+    assert result["notification_outbox"]["counts"] == {}
+    assert result["durable_queue_losses"] == {"streams": [], "global_epochs": []}
+
+
+def test_unseeded_baseline_keys_exist_only_during_baseline_loss():
+    owner = object.__new__(HAActiveCycle)
+    key = state_identity_key("room.signal", Location("casa"))
+    owner._baseline_keys = (key,)
+    owner._seeded_keys = set()
+    owner._baseline_loss = None
+    assert owner.unseeded_baseline_keys == frozenset()
+    when = "2026-12-03T11:00:00.000000+00:00"
+    owner._baseline_loss = GlobalQueueLoss(when, when, when, AppendOrder(1, 1))
+    assert owner.unseeded_baseline_keys == frozenset({key})
+    owner._seeded_keys.add(key)
+    assert owner.unseeded_baseline_keys == frozenset()

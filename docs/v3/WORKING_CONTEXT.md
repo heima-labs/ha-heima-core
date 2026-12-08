@@ -90,33 +90,34 @@ HEAD changes.
   crossing stays above until a false due report or zero-byte measurement.
 - FIX-HISTORY-MAINT HM-3: indexed metadata discard and runtime maintenance
   share one `AtJob` and writer coordinator; CA4-235 S1–S8 are covered.
+- DIAG-3b2: durable outbox, continuity and queue-loss sections read one SQLite
+  snapshot with live hold-audit and unseeded-baseline state; CA4-232/233 pass.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-HISTORY-MAINT HM-3b, complete (2026-12-07)
+## Current slice — DIAG-3b2, complete (2026-12-08)
 
-Base `c2a2b1ee`, planning `81ff874a`. Changed storage
-`metadata_retention.py`, `sqlite_queue_attempt_batch.py`; runtime
-`retention_maintenance_owner.py`, `active_cycle_persistence.py`; HA adapter
-`active_cycle.py`; and seven storage/HA test modules for CA4-235. Epoch order,
-one metadata job, re-arm inputs and baseline settlement are complete. The epoch
-regression failed on the old code for the expected reason. Final full gate:
-6,280 passed, one skipped; Ruff format/check, mypy, economy, diff check and
-CA4-235 coverage passed. Scoped C-08: 970 killed, two changed-line equivalent
-survivors (`False` → `None` due-flag initialization), 105 unchanged-line
-survivors excluded. No open spec question, schema change or deployment.
-Preserve unrelated audit/avatar files. Next: DIAG-3b2 in a new session.
+Base `da5a5620`, planning `81ff874a`. Changed
+`storage/read_durable_diagnostics.py`, HA `startup.py`, `diagnostics.py`,
+`active_cycle.py`, runtime `active_cycle_execution.py`, storage/HA diagnostics
+tests, plan, decisions and mutation evidence. One worker read supplies three durable sections;
+live hold-audit and unseeded keys supply current incomplete streams. The plan
+places §10 write failures in FIX-L0-DIAG-EMIT. Focused: 39 passed. Full gate:
+6,285 passed, one skipped; Ruff format/check, mypy, economy, diff check and
+CA4-232/233 coverage passed. C-08: storage 82 killed, two message-only survivors;
+diagnostics 151 killed, eight message-only and one equivalent `setdefault`
+survivor. No open spec question, schema change or deployment. Preserve unrelated
+audit/avatar files. Next: DIAG-4 in a new session.
 
-Spec digest: L0 §4.3 CA4-235: metadata discard follows record steps through
-the same writer share and `AtJob`; read and step use the same end. An epoch end
-includes every older epoch's end in invalidation order; an open older end
-blocks newer epochs. Stream metadata uses its type window; process metadata
-uses the longest supplied window. Discard requires end strictly below the
-retention floor. Baseline keys and current interruption id are read when a
-turn is built. Current interruption id stays. Committed closure, later marked
-state record, stream loss and seed re-arm. Failed metadata step stays due.
+Spec digest: L0 §10: outbox kind/phase counts, oldest `ready` age and delivery
+retries; continuity watermark, process interruption, per-stream availability;
+retry queue losses and global epochs. L0 §4.4: failed hold audit blocks that
+stream from the transition instant. L8 §14.1 CA4-232/233: person suffixes use
+pseudonyms; non-windowed sections stay complete; mapping failure suppresses
+private sections. Diagnostics run off-cycle. Write failures are deferred to
+FIX-L0-DIAG-EMIT by developer decision 2026-12-08.
 
 ## Previous slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
 

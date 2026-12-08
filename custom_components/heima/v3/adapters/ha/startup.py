@@ -24,6 +24,7 @@ from ...storage.read_durable_clock_floor import (
     read_durable_clock_floor,
     read_durable_cycle_id_floor,
 )
+from ...storage.read_durable_diagnostics import DurableDiagnosticsRead, read_durable_diagnostics
 from ...storage.read_historical_result import ReadHistoricalResult
 from ...storage.read_latest_state_headers import read_latest_state_headers
 from ...storage.sqlite_baseline_validity import (
@@ -200,6 +201,25 @@ class HAStartupRuntime(StartupRuntimeCore):
             if completion.error is not None:
                 raise RuntimeError("V3 diagnostics records could not be read") from completion.error
             return cast(dict[str, list[dict[str, object]]], completion.value)
+
+    async def read_durable_diagnostics(self) -> DurableDiagnosticsRead:
+        """Read all durable diagnostics metadata in one SQLite worker request."""
+        async with self._host.exclusive():
+            attempt = self._host.dispatch(
+                "configuration_read",
+                lambda connection: TransactionResult(read_durable_diagnostics(connection), False),
+                write_pending=False,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
+            self._host.settle(attempt, completion, retained=False)
+            if completion.error is not None:
+                raise RuntimeError("V3 durable diagnostics could not be read") from completion.error
+            return cast(DurableDiagnosticsRead, completion.value)
 
     def orderly_stop(
         self,
