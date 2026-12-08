@@ -492,11 +492,7 @@ def _notification_outbox(
 
 
 def _observation_continuity(hass: _Hass, durable: DurableDiagnosticsRead) -> dict[str, object]:
-    owner = _active_cycle(hass)
-    blocked_at = owner.hold_audit_blocked_at
     open_epoch = next((epoch for epoch in durable.global_epochs if epoch.open), None)
-    newest_epoch = durable.global_epochs[-1] if durable.global_epochs else None
-    baseline_epoch = open_epoch or newest_epoch
     reasons: dict[tuple[str, str, str], list[_StreamReason]] = {}
 
     def add(
@@ -515,28 +511,41 @@ def _observation_continuity(hass: _Hass, durable: DurableDiagnosticsRead) -> dic
             gap.when_utc,
             "source_age",
         )
-    for stream in owner.hold_audit_gap_streams:
-        if blocked_at is None:
-            raise ValueError("Hold-audit gap has no blocker instant")
-        add(
-            "event",
-            stream.fact_type,
-            location_key_json(stream.where),
-            "required_stream_unavailable",
-            blocked_at,
-            "hold_audit",
-        )
-    for key in owner.unseeded_baseline_keys:
-        if baseline_epoch is None:
-            raise ValueError("Unseeded baseline has no global loss epoch")
-        add(
-            "state",
-            key.fact_type,
-            location_key_json(key.where),
-            "queue_overflow",
-            baseline_epoch.invalidated_at,
-            "unseeded_baseline",
-        )
+    live_entries: list[tuple[str, str, str, str, str, str]] = []
+    try:
+        owner = _active_cycle(hass)
+        blocked_at: object = owner.hold_audit_blocked_at
+        for stream in owner.hold_audit_gap_streams:
+            live_entries.append(
+                (
+                    "event",
+                    stream.fact_type,
+                    location_key_json(stream.where),
+                    "required_stream_unavailable",
+                    cast(EvidenceInstant, blocked_at),
+                    "hold_audit",
+                )
+            )
+        baseline_loss = owner.baseline_loss
+        if baseline_loss is not None:
+            for key in owner.unseeded_baseline_keys:
+                live_entries.append(
+                    (
+                        "state",
+                        key.fact_type,
+                        location_key_json(key.where),
+                        "queue_overflow",
+                        baseline_loss.invalidated_at,
+                        "unseeded_baseline",
+                    )
+                )
+        live_streams_error: object = None
+    except Exception as error:
+        blocked_at = {"section_error": type(error).__name__}
+        live_streams_error = {"section_error": type(error).__name__}
+    else:
+        for entry in live_entries:
+            add(*entry)
 
     def reason_order(item: _StreamReason) -> tuple[str, str, str]:
         return (item["reason"], item["start"], item["source"])
@@ -561,6 +570,7 @@ def _observation_continuity(hass: _Hass, durable: DurableDiagnosticsRead) -> dic
             else None
         ),
         "producer_blocked_at": blocked_at,
+        "live_streams_error": live_streams_error,
         "open_global_epoch": asdict(open_epoch) if open_epoch is not None else None,
         "streams": streams,
     }

@@ -60,6 +60,7 @@ from custom_components.heima.v3.storage.read_durable_diagnostics import (
     OpenSourceAgeGap,
     OutboxCount,
     ProcessInterruption,
+    read_durable_diagnostics,
 )
 from tests.v3.support.recipient_builders import recipient_candidate
 
@@ -1155,6 +1156,7 @@ def test_durable_sections_and_person_stream_redaction(setup, monkeypatch):
         hold_audit_gap_streams=frozenset(
             {EventBufferStream("manual_hold.lifecycle", Location("casa"))}
         ),
+        baseline_loss=GlobalQueueLoss(start, blocked, blocked, AppendOrder(1, 1)),
         unseeded_baseline_keys=frozenset({state_identity_key(fact_type, Location("casa"))}),
     )
     hass.data["heima_system_health_notifications"].diagnostics = {"delivery_retries": 3}
@@ -1176,6 +1178,7 @@ def test_durable_sections_and_person_stream_redaction(setup, monkeypatch):
         "open": True,
     }
     assert continuity["producer_blocked_at"] == blocked
+    assert continuity["live_streams_error"] is None
     assert continuity["open_global_epoch"]["epoch_id"] == "epoch"
     assert continuity["streams"] == [
         {
@@ -1207,18 +1210,53 @@ def test_durable_sections_and_person_stream_redaction(setup, monkeypatch):
     ]
 
 
-def test_unseeded_baseline_uses_newest_closed_epoch(setup):
+def test_continuity_keeps_durable_values_without_active_cycle(setup):
     api, hass, runtime = setup
     at = "2026-12-03T10:59:55.000000+00:00"
-    epoch = GlobalLossEpoch("closed", at, at, at, False, at)
+    where_key = location_key_json(Location("casa"))
 
     async def durable():
-        return DurableDiagnosticsRead((), None, None, (), (epoch,), ())
+        return DurableDiagnosticsRead(
+            (),
+            at,
+            ProcessInterruption(9, at, None, None, True),
+            (),
+            (GlobalLossEpoch("open", at, at, at, True, None),),
+            (OpenSourceAgeGap("state", "room.signal", where_key, "gap", at),),
+        )
+
+    runtime.read_durable_diagnostics = durable
+    assert "heima_active_cycle" not in hass.data
+    continuity = _query(api, hass, "heima/v3/diagnostics").results[0][1]["observation_continuity"]
+    assert continuity["watermark"] == at
+    assert continuity["process_interruption"]["interruption_id"] == 9
+    assert continuity["open_global_epoch"]["epoch_id"] == "open"
+    assert continuity["producer_blocked_at"] == {"section_error": "LookupError"}
+    assert continuity["live_streams_error"] == {"section_error": "LookupError"}
+    assert continuity["streams"] == [
+        {
+            "kind": "state",
+            "fact_type": "room.signal",
+            "where_key": where_key,
+            "reasons": [
+                {"reason": "required_stream_unavailable", "start": at, "source": "source_age"}
+            ],
+        }
+    ]
+
+
+def test_unseeded_baseline_uses_live_loss_without_durable_epoch(setup):
+    api, hass, runtime = setup
+    at = "2026-12-03T10:59:55.000000+00:00"
+
+    async def durable():
+        return DurableDiagnosticsRead((), None, None, (), (), ())
 
     runtime.read_durable_diagnostics = durable
     hass.data["heima_active_cycle"] = SimpleNamespace(
         hold_audit_blocked_at=None,
         hold_audit_gap_streams=frozenset(),
+        baseline_loss=GlobalQueueLoss(at, at, at, AppendOrder(1, 1)),
         unseeded_baseline_keys=frozenset({state_identity_key("room.signal", Location("casa"))}),
     )
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
@@ -1247,16 +1285,20 @@ def test_durable_and_live_failures_are_isolated(setup):
     hass.data["heima_active_cycle"] = SimpleNamespace(
         hold_audit_blocked_at=None,
         hold_audit_gap_streams=frozenset(),
+        baseline_loss=None,
         unseeded_baseline_keys=frozenset(),
     )
     del hass.data["heima_system_health_notifications"]
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
     assert result["notification_outbox"]["delivery_counters"] == {"section_error": "LookupError"}
     assert result["observation_continuity"]["streams"] == []
+    assert result["observation_continuity"]["live_streams_error"] is None
     assert result["durable_queue_losses"] == {"streams": [], "global_epochs": []}
     hass.data["heima_active_cycle"].hold_audit_gap_streams = None
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
-    assert result["observation_continuity"] == {"section_error": "TypeError"}
+    assert result["observation_continuity"]["live_streams_error"] == {"section_error": "TypeError"}
+    assert result["observation_continuity"]["producer_blocked_at"] == {"section_error": "TypeError"}
+    assert result["observation_continuity"]["streams"] == []
     assert result["notification_outbox"]["counts"] == {}
     assert result["durable_queue_losses"] == {"streams": [], "global_epochs": []}
 
@@ -1273,3 +1315,86 @@ def test_unseeded_baseline_keys_exist_only_during_baseline_loss():
     assert owner.unseeded_baseline_keys == frozenset({key})
     owner._seeded_keys.add(key)
     assert owner.unseeded_baseline_keys == frozenset()
+
+
+def test_durable_diagnostics_closes_all_six_cursors():
+    cursors = []
+
+    class Cursor:
+        closed = False
+
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return None
+
+        def close(self):
+            self.closed = True
+
+    class Connection:
+        def execute(self, _sql):
+            cursor = Cursor()
+            cursors.append(cursor)
+            return cursor
+
+    result = read_durable_diagnostics(Connection())
+    assert result == DurableDiagnosticsRead((), None, None, (), (), ())
+    assert len(cursors) == 6
+    assert all(cursor.closed for cursor in cursors)
+
+
+def test_durable_diagnostics_reads_open_interruption_from_sql():
+    at = "2026-12-03T10:59:55.000000+00:00"
+
+    class Cursor:
+        def __init__(self, sql):
+            self.sql = sql
+
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            if "FROM process_interruptions_v1" in self.sql:
+                return (9, at, None, None, 1)
+            return None
+
+        def close(self):
+            pass
+
+    class Connection:
+        def execute(self, sql):
+            assert isinstance(sql, str)
+            return Cursor(sql)
+
+    result = read_durable_diagnostics(Connection())
+    assert result.process_interruption == ProcessInterruption(9, at, None, None, True)
+
+
+@pytest.mark.parametrize("fail_on", ("fetchall", "fetchone"))
+def test_durable_diagnostics_closes_cursor_after_read_failure(fail_on):
+    cursors = []
+
+    class Cursor:
+        closed = False
+
+        def fetchall(self):
+            if fail_on == "fetchall":
+                raise OSError("read failed")
+            return []
+
+        def fetchone(self):
+            raise OSError("read failed")
+
+        def close(self):
+            self.closed = True
+
+    class Connection:
+        def execute(self, _sql):
+            cursor = Cursor()
+            cursors.append(cursor)
+            return cursor
+
+    with pytest.raises(OSError, match="read failed"):
+        read_durable_diagnostics(Connection())
+    assert cursors[-1].closed

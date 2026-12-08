@@ -92,12 +92,33 @@ HEAD changes.
   share one `AtJob` and writer coordinator; CA4-235 S1–S8 are covered.
 - DIAG-3b2: durable outbox, continuity and queue-loss sections read one SQLite
   snapshot with live hold-audit and unseeded-baseline state; CA4-232/233 pass.
+- FIX-DIAG-3b2-1: continuity keeps durable values without an active cycle,
+  live baseline loss supplies the unseeded start, and all six durable-read
+  cursors close. No schema or other public contract changed.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-3b2, complete (2026-12-08)
+## Current slice — FIX-DIAG-3b2-1, complete (2026-12-08)
+
+Base `e59ea065`, planning `81ff874a`. Fix continuity without an active cycle,
+pair live unseeded keys with the live baseline-loss instant, remove unreachable
+hold-audit guard, and close every durable-read cursor. Scope: diagnostics.py,
+read_durable_diagnostics.py, test_diagnostics.py. Both continuity regressions
+failed on base. Focused diagnostics: 43 passed. Full gate: 6,290 passed,
+one skipped; format/check, mypy, economy, diff and CA4 coverage passed. C-08:
+diagnostics 105 killed, one equivalent cast survivor; storage 69 killed, three
+message-only and 34 unchanged-line survivors. No open spec question or new
+decision. Next: DIAG-4 in a new session.
+
+Spec digest: L8 §14.1 availability/bounds: diagnostics run without a manifest;
+section builder failure reports `section_error` while the file remains available.
+L0 §10: continuity shows last durable watermark, open process interruption and
+per-stream incomplete reasons. D-DIAG-3b2-1 remains unchanged. Live baseline
+loss supplies both unseeded keys and their start instant.
+
+## Previous slice — DIAG-3b2, complete (2026-12-08)
 
 Base `da5a5620`, planning `81ff874a`. Changed
 `storage/read_durable_diagnostics.py`, HA `startup.py`, `diagnostics.py`,
@@ -148,48 +169,6 @@ correcting the commit message). Temporary code removed.
 Full gate: 6,045 passed, one skipped; Ruff format/check, mypy, economy,
 diff check and CA4-187 coverage passed. Mutmut does not apply under C-08.
 No open spec question. Next: start the next approved slice in a new session.
-
-## Previous slice — I8 N1 lab acceptance, complete (2026-12-02)
-
-Planning HEAD `edbaa17d`; implementation `9721b3b8` (production code equal to
-`011bb1ab`). Isolated HA lab (port 18823), fresh database through
-`lab_session`, first start with the `i3_prepare_composition` change set. No
-deployment to production. Results:
-- No manifest: one `persistent_notification`, id
-  `heima:system.health:4f53cda18c2baa0c0354bb5f9a3ecbe5`, core text plus the
-  `/heima/system/health` link, no title; one delivery from memory in the log.
-- First-start apply: `restored` replaced it (same id, new `created_at`, 20 ms
-  after detection); no second delivery from memory, so it followed the commit.
-- After restart: `cycle_facts_v1` holds `error_opened` (ordinal 1) then
-  `restored` (ordinal 2) in cycle 1; both outbox records are `delivered` with
-  the correct `notification_key`; no new occurrence or fallback; no Heima
-  exception.
-- Not exercised live: restart redelivery of a `ready` record (CA4-224/S10),
-  covered by unit tests only. Host-side SQLite reads while HA ran returned no
-  rows (WAL across the Docker Desktop mount, not verified); the post-restart
-  read is the evidence.
-Next: I8 N2 (L6 generation and recipients) in a new session with
-`v3-slice-start`. N1 carry-over is listed in `DEVELOPMENT_PLAN.md` § I8.
-
-## Previous slice — I8 N1-FIX2 ready-commit race test, complete (2026-12-02)
-
-Planning HEAD `edbaa17d`; implementation base `6c03eebc`. Production
-logic is unchanged; no deployment. Spec digest: L0 §4.5 / CA4-224:
-when the pair batch fails, Layer 6 may deliver once from memory; a later
-batch inserts `ready`, and an accepted delivery transitions it to
-`delivered`. An exact retry returns the existing transition record.
-L6 §4.3 / CA4-226: the context carries operation id, transition sequence,
-phase, canonical causes JSON, and detected time as fact `when`.
-
-Added the ordering-B test in `test_system_health_notifications.py`: commit
-`ready` and run `after_batch_committed` while the memory fallback is paused,
-then require one fallback call, `delivered`, and one delivered record. Shared
-`PausingServices` moved to module scope. Focused pair: 2 passed. Full gate:
-6,007 passed, one skipped; Ruff format/check, mypy (343 files), economy and
-diff check passed. Spec coverage informational: CA4-224 S1/S7, CA4-225
-S2–S5, CA4-226 S3–S6 uncovered. C-08 focused mutmut killed both named
-mutants; function counts and survivors are in `testing/i8_n1_mutmut.md`.
-Open spec questions: none.
 
 ## Relevant decisions and limits
 
