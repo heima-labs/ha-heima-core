@@ -95,28 +95,30 @@ HEAD changes.
 - FIX-DIAG-3b2-1: continuity keeps durable values without an active cycle,
   live baseline loss supplies the unseeded start, and all six durable-read
   cursors close. No schema or other public contract changed.
+- DIAG-4: administrator System offers a 24 h / 7 d diagnostics download,
+  independent of Info. The panel saves compact builder JSON and retries query
+  failures; the backend contract is unchanged.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-DIAG-3b2-1, complete (2026-12-08)
+## Current slice — DIAG-4, complete (2026-12-08)
 
-Base `e59ea065`, planning `81ff874a`. Fix continuity without an active cycle,
-pair live unseeded keys with the live baseline-loss instant, remove unreachable
-hold-audit guard, and close every durable-read cursor. Scope: diagnostics.py,
-read_durable_diagnostics.py, test_diagnostics.py. Both continuity regressions
-failed on base. Focused diagnostics: 43 passed. Full gate: 6,290 passed,
-one skipped; format/check, mypy, economy, diff and CA4 coverage passed. C-08:
-diagnostics 105 killed, one equivalent cast survivor; storage 69 killed, three
-message-only and 34 unchanged-line survivors. No open spec question or new
-decision. Next: DIAG-4 in a new session.
+Base `5d0cfaf6`, planning `81ff874a`. Changed panel source, English/Italian
+locales, Node tests, generated bundle and build record. Six CA4-115 Node tests
+cover default and selected windows, compact file and name, failure/retry,
+Info failure and non-admin visibility. `npm test`: 184 passed. `npm run build`:
+passed. Full V3 gate: 6,290 passed, one skipped; format/check, mypy, economy,
+diff and compound-decision checks passed. CA4-115 has no scenario-id coverage
+table. C-08 mutmut does not apply: no production Python lines changed. No open
+spec question or new decision. Next: FIX-L0-DIAG-EMIT in a new session.
 
-Spec digest: L8 §14.1 availability/bounds: diagnostics run without a manifest;
-section builder failure reports `section_error` while the file remains available.
-L0 §10: continuity shows last durable watermark, open process interruption and
-per-stream incomplete reasons. D-DIAG-3b2-1 remains unchanged. Live baseline
-loss supplies both unseeded keys and their start instant.
+Spec digest: L8 §14.1 CA4-115: System Download and HA standard diagnostics
+share the builder; panel queries `diagnostics` with `window` (`24h` default,
+`7d` choice). Admin only. File remains available with health `error`, in
+recovery and without a manifest. File keys are stable. L8 §13: the query is
+admin only and returns the §14.1 file. L8 §5.3: labelled native controls.
 
 ## Previous slice — DIAG-3b2, complete (2026-12-08)
 

@@ -523,5 +523,10 @@
   "sensor_batch_title": "Aggiungi i sensori selezionati",
   "sensor_batch.environmental": "Sensori ambientali",
   "sensor_batch.evidence": "Sensori di evidenza di occupazione",
-  "sensor_batch.kind": "Tipo di evidenza"
+  "sensor_batch.kind": "Tipo di evidenza",
+  "diagnostics_window": "Intervallo della diagnostica",
+  "diagnostics_24h": "24 ore",
+  "diagnostics_7d": "7 giorni",
+  "diagnostics_download": "Scarica",
+  "diagnostics_error": "Impossibile scaricare la diagnostica."
 }

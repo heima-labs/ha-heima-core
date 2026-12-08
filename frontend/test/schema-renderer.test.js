@@ -54,6 +54,109 @@ function panelWith(payload) {
   return panel;
 }
 
+function diagnosticsPanel(callWS) {
+  const panel = panelWith({});
+  panel._diagnosticsWindow = '24h';
+  panel._diagnosticsBusy = false;
+  panel._diagnosticsError = false;
+  panel.hass = {callWS};
+  panel._showToast = () => {};
+  return panel;
+}
+
+test('CA4-115: default download requests 24h diagnostics', async () => {
+  const requests = [];
+  const panel = diagnosticsPanel(request => {
+    requests.push(request);
+    return Promise.reject(new Error('offline'));
+  });
+  await handler(panel._renderDiagnosticsDownload(), '@click')();
+  assert.deepEqual(requests, [{type: 'heima/v3/diagnostics', window: '24h'}]);
+});
+
+test('CA4-115: selected 7d window reaches diagnostics query', async () => {
+  const requests = [];
+  const panel = diagnosticsPanel(request => {
+    requests.push(request);
+    return Promise.reject(new Error('offline'));
+  });
+  handler(panel._renderDiagnosticsDownload(), '@change')({target: {value: '7d'}});
+  await panel._downloadDiagnostics();
+  assert.deepEqual(requests, [{type: 'heima/v3/diagnostics', window: '7d'}]);
+});
+
+test('CA4-115: download saves compact JSON with window and timestamp filename', async () => {
+  const result = {schema: 'heima_diagnostics_v1', generated_at: '2026-12-08T10:20:30+00:00',
+    health: {state: 'error'}};
+  const panel = diagnosticsPanel(async () => result);
+  let blob;
+  let revoked;
+  let saved;
+  const create = URL.createObjectURL;
+  const revoke = URL.revokeObjectURL;
+  const documentBefore = globalThis.document;
+  URL.createObjectURL = value => { blob = value; return 'blob:diagnostics'; };
+  URL.revokeObjectURL = value => { revoked = value; };
+  globalThis.document = {body: {appendChild: anchor => { saved = anchor; }},
+    createElement: tag => {
+      assert.equal(tag, 'a');
+      return {click() { this.clicked = true; }, remove() { this.removed = true; }};
+    }};
+  try {
+    await panel._downloadDiagnostics();
+    assert.equal(await blob.text(), JSON.stringify(result));
+    assert.equal(blob.type, 'application/json');
+    assert.equal(saved.download, 'heima-diagnostics-24h-2026-12-08T10-20-30+00-00.json');
+    assert.equal(saved.href, 'blob:diagnostics');
+    assert.equal(saved.clicked, true);
+    assert.equal(saved.removed, true);
+    assert.equal(revoked, 'blob:diagnostics');
+    assert.equal(panel._diagnosticsError, false);
+  } finally {
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+    globalThis.document = documentBefore;
+  }
+});
+
+test('CA4-115: rejected query shows alert and retry after busy clears', async () => {
+  let reject;
+  const panel = diagnosticsPanel(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const pending = panel._downloadDiagnostics();
+  assert.equal(panel._diagnosticsBusy, true);
+  assert.equal(templates(panel._renderDiagnosticsDownload()).some(item =>
+    item.strings.join('').includes('?disabled=') && item.values.includes(true)), true);
+  reject(new Error('offline'));
+  await pending;
+  assert.equal(panel._diagnosticsBusy, false);
+  assert.equal(panel._diagnosticsError, true);
+  const rendered = panel._renderDiagnosticsDownload();
+  const alert = templates(rendered).find(item => item.strings.join('').includes('role="alert"'));
+  assert.ok(alert.values.includes('diagnostics_error'));
+  assert.ok(handler(alert, '@click'));
+});
+
+test('CA4-115: System download remains when Info fails', () => {
+  const panel = diagnosticsPanel(() => {});
+  panel._session = {roles: ['administrator'], composed_generation_id: 'generation'};
+  panel._reachable = true;
+  panel._address = {section: 'system'};
+  panel._infoError = true;
+  panel._renderChanges = () => '';
+  panel._renderActionDialog = () => '';
+  assert.ok(templates(panel.render()).some(item => item.values.includes('diagnostics_download')));
+});
+
+test('CA4-115: non-admin System has no download control', () => {
+  const panel = diagnosticsPanel(() => {});
+  panel._session = {roles: ['resident'], composed_generation_id: 'generation'};
+  panel._reachable = true;
+  panel._address = {section: 'system'};
+  panel._renderAutomations = () => '';
+  panel._renderActionDialog = () => '';
+  assert.ok(!templates(panel.render()).some(item => item.values.includes('diagnostics_download')));
+});
+
 test('CA4-231/S2: Reaction member renders one paired channel choice', () => {
   const panel = panelWith({subject: {scope: 'room', room_id: 'cucina'},
     canonical_descriptor_configuration: {bundle: [{actuator_id: '', controlled_channel: '',

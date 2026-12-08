@@ -85,6 +85,9 @@ class HeimaV3Panel extends LitElement {
     _toast: {state: true},
     _info: {state: true},
     _infoError: {state: true},
+    _diagnosticsWindow: {state: true},
+    _diagnosticsBusy: {state: true},
+    _diagnosticsError: {state: true},
   };
 
   constructor() {
@@ -92,6 +95,9 @@ class HeimaV3Panel extends LitElement {
     this._session = null;
     this._info = null;
     this._infoError = false;
+    this._diagnosticsWindow = '24h';
+    this._diagnosticsBusy = false;
+    this._diagnosticsError = false;
     this._reachable = false;
     this._address = parseAddress(window.location.href);
     this._loading = false;
@@ -245,6 +251,27 @@ class HeimaV3Panel extends LitElement {
       this._info = (await this.hass.callWS({type: 'heima/v3/system/info'})).versions;
       this._infoError = false;
     } catch { this._infoError = true; }
+  }
+
+  async _downloadDiagnostics() {
+    if (this._diagnosticsBusy) return;
+    this._diagnosticsBusy = true;
+    this._diagnosticsError = false;
+    try {
+      const window = this._diagnosticsWindow;
+      const result = await this.hass.callWS({type: 'heima/v3/diagnostics', window});
+      const blob = new Blob([JSON.stringify(result)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      try {
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `heima-diagnostics-${window}-${result.generated_at.replaceAll(':', '-')}.json`;
+        document.body.appendChild(anchor);
+        try { anchor.click(); } finally { anchor.remove(); }
+      } finally { URL.revokeObjectURL(url); }
+      this._showToast();
+    } catch { this._diagnosticsError = true; }
+    finally { this._diagnosticsBusy = false; }
   }
 
   async _loadSetupProgress() {
@@ -2305,6 +2332,21 @@ class HeimaV3Panel extends LitElement {
     </div>`;
   }
 
+  _renderDiagnosticsDownload() {
+    return html`<section class="object-list">
+      <label>${this._t('diagnostics_window')}
+        <select .value=${this._diagnosticsWindow}
+          @change=${event => { this._diagnosticsWindow = event.target.value; }}>
+          <option value="24h">${this._t('diagnostics_24h')}</option>
+          <option value="7d">${this._t('diagnostics_7d')}</option>
+        </select></label>
+      <button ?disabled=${this._diagnosticsBusy}
+        @click=${() => this._downloadDiagnostics()}>${this._t('diagnostics_download')}</button>
+      ${this._diagnosticsError ? html`<p role="alert">${this._t('diagnostics_error')}
+        <button @click=${() => this._downloadDiagnostics()}>${this._t('retry')}</button></p>` : ''}
+    </section>`;
+  }
+
   _renderAdmin(section) {
     const kinds = formKinds[section];
     if (!kinds) return html`<div class="empty"><p>${this._t('section_later')}</p></div>`;
@@ -2669,7 +2711,7 @@ class HeimaV3Panel extends LitElement {
             {step: this._t(section), order: setupSections.indexOf(section) + 1})}</div>` : ''}
         ${section !== 'system' && this._readError ? html`<p role="alert">${this._t('load_error')}
           <button @click=${() => this._loadPanelReads()}>${this._t('retry')}</button></p>` : ''}
-        ${isAdmin && section === 'system' ? this._renderInfo()
+        ${isAdmin && section === 'system' ? html`${this._renderInfo()}${this._renderDiagnosticsDownload()}`
           : !isAdmin && state === 'unconfigured' ? html`<div class="empty"><p>${this._t('unconfigured_public')}</p></div>`
           : section === 'overview' ? html`
             ${isAdmin && this._setupStep ? html`<div class="empty"><p>${this._t('setup_intro')}</p>

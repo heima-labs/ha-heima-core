@@ -523,5 +523,10 @@
   "sensor_batch_title": "Add selected sensors",
   "sensor_batch.environmental": "Environmental sensors",
   "sensor_batch.evidence": "Occupancy evidence sensors",
-  "sensor_batch.kind": "Evidence kind"
+  "sensor_batch.kind": "Evidence kind",
+  "diagnostics_window": "Diagnostics window",
+  "diagnostics_24h": "24 hours",
+  "diagnostics_7d": "7 days",
+  "diagnostics_download": "Download",
+  "diagnostics_error": "Could not download diagnostics."
 }
