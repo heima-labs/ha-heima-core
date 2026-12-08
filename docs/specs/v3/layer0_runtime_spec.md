@@ -544,6 +544,12 @@ comparison. A difference greater than **1 second** in either direction is a cloc
   wall clock behind the floor, the cycle-instant rule absorbs it and Layer 0 emits
   `clock_regression` alone; otherwise nothing is emitted.
 
+`clock_regression` is the §10 producer diagnostic
+`(producer_id="layer0.clock", code="clock_regression")` (CA4-236). Its bounded reference is the
+correction size, the detection point and whether the wall clock fell behind the cycle floor. It is
+an event: it has no duration and does not change Heima health (Layer 8 §10.3). A regression over
+1 second is also a discontinuity, and its `clock_discontinuity` gap carries the duration (§9).
+
 **Corrections while the floor holds.** Each discontinuity opens its own gap, whose bounds depend
 only on that correction: its direction and, for a backward correction, whether it leaves the wall
 clock behind the floor. An earlier gap still waiting for the wall clock to exceed the frozen floor
@@ -2123,7 +2129,7 @@ Actuator channel exactly when all of these are true:
 4. the context is not one Heima created: every Heima `ApplyCall` passes its own `Context`, recorded
    for positive exclusion in addition to the pending-apply match;
 5. the ingress self-check holds: every Heima `ApplyCall` must be observed as its own `call_service`
-   event. If one is not, manual-control ingress is disabled for the process and a degradation
+   event. If one is not, manual-control ingress is disabled for the process and a producer
    diagnostic is raised, so a Home Assistant change that stops emitting the event fails closed.
    The check runs when the `ApplyCall` returns without error (HA fires `call_service` after schema
    validation and before execution, so a completed call was fired). The diagnostic is the §10
@@ -3245,7 +3251,7 @@ Silent failure is not acceptable anywhere in this section.
   out-of-vocabulary or unauthorized response reaches no owner and is a diagnostic.
 - **Follow-up outbox preparation/finalization failure** (§4.5): surface `follow_up_durability_degraded` when preparation fails or misses its finite acknowledgement deadline; do not indefinitely block a scheduled step or immediate revocation. Reconcile an uncertain write under the same operation id, and keep a prepared or ready intent for the prescribed recovery and delivery retry. A failed finalization must not claim that the event fact was committed.
 - **Hold-audit validation or durable write failure** (§6.1/§6.4): a violated staged depth/size bound is a producer-contract diagnostic and blocks the continuity watermark, never a truncated fact or permission to bypass the live hold. An already valid fact whose durable write fails remains queued with `durability_pending`, subject to the §4.6 budget and overflow rule. A crash can leave an audit gap bounded by §4.4; restart never restores the hold from audit.
-- **Observation-continuity metadata failure** (§4.4): do not acknowledge a historical watermark or report complete coverage across an uncommitted interruption boundary. Surface degraded continuity and use the conservative incomplete/unknown coverage result for affected historical reads; current-cycle action admission still uses fresh inputs.
+- **Observation-continuity metadata failure** (§4.4): do not acknowledge a historical watermark or report complete coverage across an uncommitted interruption boundary. Surface the `continuity_metadata_unknown` degradation diagnostic (§9) and use the conservative incomplete/unknown coverage result for affected historical reads; current-cycle action admission still uses fresh inputs.
 
 ---
 
@@ -3284,11 +3290,48 @@ integration's required dependency surface.
 The probe is refreshed asynchronously/background outside a cycle and must be bounded, allocation-light,
 and failure-contained. Layer 0 exposes its last complete snapshot even if a refresh fails, marking the
 staleness/failure capability; it never blocks an event cycle, applies a threshold, schedules a learner,
-or changes a learning profile. Each published snapshot, and each change of a degradation
-diagnostic of §10 (process interruption, storage or queue-overflow state, follow-up durability,
-recovery state, probe staleness), is also handed read-only to Layer 8's health projection (Layer 8
-§10.3), outside any cycle. Thus it supplies the measurement contract while Layer 3 owns every
-admission, capacity, and degradation decision.
+or changes a learning profile. Each published snapshot, each change of a degradation diagnostic
+and each change of the recovery state (§7.1) is also handed read-only to Layer 8's health
+projection (Layer 8 §10.3), outside any cycle. Thus it supplies the measurement contract while
+Layer 3 owns every admission, capacity, and degradation decision.
+
+**Degradation diagnostics (CA4-236).** A degradation diagnostic is a Layer-0 runtime condition
+that makes Heima health `degraded` (Layer 8 §10.3). The set is closed:
+
+```python
+DegradationCode = Literal[
+    "clock_discontinuity",            # §3.5
+    "continuity_metadata_unknown",    # §4.4
+    "follow_up_durability_degraded",  # §4.5.1
+    "probe_stale",                    # §9
+    "process_interruption",           # §4.4
+    "queue_overflow",                 # §4.6
+    "storage_pressure",               # §4.3
+]
+```
+
+Codes that name an observation gap reuse the `ObservationGapReason` term with the same meaning
+(§4.4). Each code is active from the owner event that opens it until the owner event that closes
+it. No probe, timer or grace interval is involved:
+
+| Code | Active from | Until |
+|---|---|---|
+| `process_interruption` | the startup opening of the historical interruption (§4.4) | its closure barrier id and instant are durable |
+| `clock_discontinuity` | a `clock_discontinuity` gap opens (§3.5) | the end boundary of every open gap is durably acknowledged |
+| `queue_overflow` | the first item discarded under §4.6 | every pending per-stream `queue_overflow` boundary is durably committed and no global overflow epoch is open or waiting for a durable closure |
+| `continuity_metadata_unknown` | a failed or uncertain write of continuity metadata: a process-interruption, clock-gap, stream-gap or global-overflow boundary, or the continuity watermark (§4.4) | the retained work of that write commits, or its owner no longer retains it |
+| `storage_pressure` | a global-watermark maintenance step finds no evictable record while the store is still above the watermark (§4.3) | a later watermark step or footprint measurement finds the store no longer above it |
+| `probe_stale` | a `RuntimeResourceProbe` refresh fails | the next successful refresh; it is not active before the first refresh |
+| `follow_up_durability_degraded` | a follow-up preparation fails or misses its acknowledgement deadline (§4.5.1) | every such operation id is resolved against the outbox (§4.5.1) |
+
+State keys that lack a fresh baseline after a global overflow epoch do not keep `queue_overflow`
+active: they can stay unseeded indefinitely, and they remain visible as incomplete historical reads
+(§4.6) and as pending recovery-key counts (§10). These are not degradation diagnostics: the
+recovery state, which is its own input of the health projection and panel states (Layer 8 §5.2,
+§10.3); a count-ceiling warning (§4.3); `clock_regression` (§3.5) and every other producer
+diagnostic (§10); a durable write failure as such, which is `persistence_write_failing` (§10.1). A
+failed continuity-metadata write is both `persistence_write_failing` and
+`continuity_metadata_unknown`; health shows `error` while the error condition holds.
 
 ---
 
@@ -3301,7 +3344,7 @@ runtime/plugins/event-store diagnostics surface already exists for other layers)
 - **Committed-state observers**: each subscription, its last delivered `cycle_when`, whether a
   delivery is pending, and subscriber failures (§4.8).
 - **Observation continuity**: last durable watermark, any open process interruption, its
-  start/end and write failure, plus per-stream availability and incomplete-window reasons.
+  start/end and write failure (from the write-outcome records), plus per-stream availability and incomplete-window reasons.
 - **Recovery**: current `RecoveryState` and the rule that produced it, the observation-set
   fingerprint, `|S|`, `|U|` and the last member transition instant, age of the last checkpoint write, count and identity of
   entities currently carrying `unknown_during_downtime`/`power_restore_candidate`, plus the count,
@@ -3317,7 +3360,14 @@ runtime/plugins/event-store diagnostics surface already exists for other layers)
   known break context. This comparison is not a hold event, persisted fact, or claim about an
   offline resident action (§6.3).
 - **Notification outbox**: record counts per kind and phase, oldest undelivered `ready` age,
-  delivery retries and write failures (§4.5).
+  delivery retries and write failures (§4.5), from the write-outcome records of its write kinds.
+- **Write outcomes (CA4-236)**: per write kind of §10.1, one in-memory record fed by every settled
+  durable write outcome: failure count, the last `failed` or `uncertain` outcome and its detection
+  instant, whether the owner retains the failed work, and the last commit instant. It is
+  process-local, never persisted, and holds no payload. Each section shows the records of its own
+  write kinds: Notification outbox for the notification outbox, Observation continuity for
+  continuity metadata (process interruption, clock-gap boundaries, continuity watermark).
+- **Degradation**: the active degradation codes (§9).
 - **Response ingress**: declared open requests per owner and rejected responses by reason (§5.1.3).
 - **Clock**: last cycle instant, last clock comparison, and every detected discontinuity with
   direction, size, detection point (cycle start or periodic check), whether the wall clock fell
@@ -3339,7 +3389,8 @@ runtime/plugins/event-store diagnostics surface already exists for other layers)
   measurement only; they do not claim a Layer-3 admission decision.
 - **Producer diagnostics**: the one diagnostic-event path for Layer-1 and Layer-2 producer
   contract violations (an `evidence` shape or size violation, source-shape drift, a non-boolean
-  fusion input, a formula-contract violation). Each event is recorded in memory under
+  fusion input, a formula-contract violation), and for stateless Layer 0 events
+  (`layer0.manual_control_ingress`, CA4-173; `layer0.clock`, CA4-236). Each event is recorded in memory under
   `(producer_id, code)` with a bounded offending reference, a count and the last instant; repeats
   only increment the entry (O(1), no I/O in the cycle). Entries are handed read-only to Layer 8's
   diagnostics; they are never a `HouseFact` and never change a fact's value.
@@ -3984,6 +4035,20 @@ concrete checklist rather than re-deriving one:
   CPU/memory/pressure parsing; an unavailable or non-enforceable platform value remains absent with its
   capability unset, never a guessed host allocation. Probe failure and percentile aggregation neither
   block a cycle nor produce a `HouseFact`, semantic-resolver input, policy decision, or action (§9).
+- Degradation diagnostics (CA4-236, §9): each `DegradationCode` opens and closes only on its owner
+  events in the §9 table, outside any cycle. A 0.5 s regression behind the floor adds one
+  `(layer0.clock, clock_regression)` producer-diagnostic entry and leaves health unchanged; a 2 s
+  backward correction adds the entry and keeps `clock_discontinuity` active until its end boundary
+  is acknowledged. An ordinary overflow keeps `queue_overflow` active until its boundaries commit,
+  and keys still unseeded after a global epoch closure do not. A failed clock-gap boundary write
+  makes health `error` with `continuity_metadata_unknown` active; its retry commit ends both. A
+  watermark step with no evictable record above the watermark activates `storage_pressure`. A
+  failed probe refresh activates `probe_stale` and the next success clears it; no refresh yet is not
+  stale. `power_recovery`, a count-ceiling hit and a producer diagnostic leave health `ok`.
+- Write outcomes (CA4-236, §10): every settled durable write outcome updates the record of its
+  write kind; a notification outbox failure appears in the Notification outbox section and a
+  continuity watermark failure in the Observation continuity section, with count, outcome,
+  detection instant and retention.
 - A verified manual control edge by any authenticated user or an approved physical-control adapter
   on a registered Actuator channel emits one redacted `actuator.manual_control` event with
   `user_response` provenance and no raw HA identity/context; its `ControlActor` is `resident` for a

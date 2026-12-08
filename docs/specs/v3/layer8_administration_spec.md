@@ -1455,11 +1455,11 @@ read-only to Layer 8 as an additional consumer:
 |---|---|
 | Automation state | Layer 5 authority transitions (mode), the active composed generation (catalog entries, and `configuration_invalid` from each commit's invalidated dependents), Layer-6 availability tracker episodes (block and reason) |
 | Pending items | Layer 5 proposal-review, consent and advisory occurrences, Layer 0 recovery-confirmation occurrences |
-| Heima health | Layer 0 runtime-error occurrences (§10.1), health snapshots, degradation-diagnostic changes and recovery-state changes (§5.2) |
+| Heima health | Layer 0 runtime-error occurrences (§10.1), health snapshots, degradation-diagnostic changes (Layer 0 §9 `DegradationCode`) and recovery-state changes (§5.2) |
 | House banner | Layer 6 `house` item phases (Layer 6 §5.2): an opening phase adds the item, its closing phase removes it (§9.14) |
 
 Health is `error` while Layer 0's runtime error condition holds (Layer 0 §10.1: no active manifest,
-or failing durable writes), the same predicate as the `system.health` notification; `degraded` when any degradation diagnostic is active, `ok` otherwise. At process start every
+or failing durable writes), the same predicate as the `system.health` notification; `degraded` when any Layer 0 §9 degradation diagnostic is active, `ok` otherwise. The recovery state is not a degradation diagnostic: it drives its own panel states (§5.2) and never changes the health value (CA4-236). At process start every
 projection is rebuilt from the owners' current state (authority projection, open proposals and
 requests, current diagnostics), so nothing is persisted and nothing polls.
 
