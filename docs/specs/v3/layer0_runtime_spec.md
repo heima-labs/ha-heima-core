@@ -3288,7 +3288,18 @@ host, a container, a NUC, or a Raspberry without making `psutil` or another pack
 integration's required dependency surface.
 
 The probe is refreshed asynchronously/background outside a cycle and must be bounded, allocation-light,
-and failure-contained. Layer 0 exposes its last complete snapshot even if a refresh fails, marking the
+and failure-contained.
+
+**Refresh trigger (CA4-237).** The resource-health owner performs one refresh during its own bootstrap
+(§3.1) and then one refresh on each tick of the system-owned 60-second recurrence of §4.4. It adds no
+recurrence, timer, or platform notification. The refresh reads off the event loop; at most one refresh
+is in flight. A tick that finds the previous refresh still in flight starts no new one and counts as a
+failed refresh. Every refresh, successful or failed, is followed by one publication of the snapshot. A
+missed tick is not replayed (§3.1). A field that the platform does not provide is absent with its
+capability unset (below); that is not a failed refresh. The snapshot is stale exactly while
+`probe_stale` is active (the table below); no age threshold applies.
+
+Layer 0 exposes its last complete snapshot even if a refresh fails, marking the
 staleness/failure capability; it never blocks an event cycle, applies a threshold, schedules a learner,
 or changes a learning profile. Each published snapshot, each change of a degradation diagnostic
 and each change of the recovery state (§7.1) is also handed read-only to Layer 8's health
@@ -3321,7 +3332,7 @@ it. No probe, timer or grace interval is involved:
 | `queue_overflow` | the first item discarded under §4.6 | every pending per-stream `queue_overflow` boundary is durably committed and no global overflow epoch is open or waiting for a durable closure |
 | `continuity_metadata_unknown` | a failed or uncertain write of continuity metadata: a process-interruption, clock-gap, stream-gap or global-overflow boundary, or the continuity watermark (§4.4) | the retained work of that write commits, or its owner no longer retains it |
 | `storage_pressure` | a global-watermark maintenance step finds no evictable record while the store is still above the watermark (§4.3) | a later watermark step or footprint measurement finds the store no longer above it |
-| `probe_stale` | a `RuntimeResourceProbe` refresh fails | the next successful refresh; it is not active before the first refresh |
+| `probe_stale` | a `RuntimeResourceProbe` refresh fails, including a tick that finds a refresh still in flight | the next successful refresh; it is not active before the first refresh |
 | `follow_up_durability_degraded` | a follow-up preparation fails or misses its acknowledgement deadline (§4.5.1) | every such operation id is resolved against the outbox (§4.5.1) |
 
 State keys that lack a fresh baseline after a global overflow epoch do not keep `queue_overflow`
@@ -4035,6 +4046,12 @@ concrete checklist rather than re-deriving one:
   CPU/memory/pressure parsing; an unavailable or non-enforceable platform value remains absent with its
   capability unset, never a guessed host allocation. Probe failure and percentile aggregation neither
   block a cycle nor produce a `HouseFact`, semantic-resolver input, policy decision, or action (§9).
+- Probe refresh (CA4-237, §9): the owner refreshes once during its bootstrap and once per tick of the
+  §4.4 60-second recurrence, off the event loop, and publishes after every refresh; each
+  publication recomputes the §4.6 budget from the latest enforceable memory limit. A tick
+  that finds a refresh still in flight starts none and activates `probe_stale`; the next successful
+  refresh clears it. A platform without cgroup v2 publishes absent fields and no `probe_stale`. After
+  a restart no missed tick is replayed. No refresh work runs inside a cycle.
 - Degradation diagnostics (CA4-236, §9): each `DegradationCode` opens and closes only on its owner
   events in the §9 table, outside any cycle. A 0.5 s regression behind the floor adds one
   `(layer0.clock, clock_regression)` producer-diagnostic entry and leaves health unchanged; a 2 s

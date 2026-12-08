@@ -3183,7 +3183,8 @@ latency_slack)`; non-positive slack admits no next slice. The plan's limits appl
 type's `ResourceEnvelope`.
 
 A reliable effective memory limit and usable engine-latency measurement are preconditions for local
-admission. If either is absent, stale, non-finite, or not enforceable, local in-process learning is
+admission. If either is absent, stale (the snapshot carries `probe_stale`, Layer 0 §9 CA4-237),
+non-finite, or not enforceable, local in-process learning is
 `capacity_unknown` and no job of either class is admitted, so extension facts expire to unavailable
 (Layer 7 §8); external execution remains separately governed below. CPU or
 pressure metrics that are absent likewise never permit a scale-up beyond the conservative lower plan.
