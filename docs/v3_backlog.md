@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-238 — Floor Zone membership, object labels and the goal list
+
+**Status:** DONE (2026-12-09; specification readiness). **Severity:** P3 (panel shows ids, an exterior room in a floor Zone suggestion, and empty goal headings). **Origin:** developer, 2026-12-09, first home check of implementation `1ef3bf9e`. **References:** [Layer 8 §5.2, §6.5, §6.6](specs/v3/layer8_administration_spec.md). **Review:** [CA4-238](specs/v3/reviews/CA4-238.md).
+
+**Problem.** §6.5 suggests a Zone "from the rooms of one floor" without saying whether `exterior` rooms belong to it. §6.6 "Labels" labels only `reference` values, so object lists and the goal list show ids. §6.5 decides when a goal is offered but not what the goal list shows for a Room with no offered goal or for a failed `goals/list`.
+
+**Approved resolution (2026-12-09).** D1: the `floor` Zone suggestion takes only the `interior` rooms of the floor (precedent: the map groups only interior rooms, §9.3); an `exterior` room is added to a Zone only by hand. D2: an object in an object list and a Room in the goal list are labeled by `display_name`, or the id when it has none, as a `reference` value. D3: the goal list shows only Rooms with at least one offered goal; with none it shows one line `goals.none_offered`; a failed `goals/list` shows an error with retry, never an empty list (§5.2). Overlap: reuses the §6.6 reference label rule and the §9.3 interior-room rule; no new construct. Not a CA4 item: zone and opening successor edits are already decided by §6.2 and are an implementation fix. No V3 runtime test ran.
+
 #### CA4-237 — Trigger of the runtime resource probe refresh
 
 **Status:** DONE (2026-12-08; specification readiness). **Severity:** P2 (no live `RuntimeHealthSnapshot`: the retry-queue budget stays at the floor, `probe_stale` has no producer and Layer 3 admission has no measurement). **Origin:** Claude, 2026-12-08, preflight of FIX-L0-DIAG-EMIT (implementation `821ee448`, plan block RH). **References:** [Layer 0 §3.1, §4.4, §9, §13](specs/v3/layer0_runtime_spec.md), [Layer 3 §5.3](specs/v3/layer3_learning_spec.md). **Review:** [CA4-237](specs/v3/reviews/CA4-237.md).

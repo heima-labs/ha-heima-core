@@ -523,7 +523,7 @@ an accepted one into an ordinary edit. The sources form a closed list:
 | Suggestion | Source | Shown in |
 |---|---|---|
 | A `Room` for an HA area not yet linked: name from the area, floor from the area's HA floor level when it has one | Layer 2 §2.6 | House |
-| A `Zone` from an HA label on areas, or from the rooms of one floor | Layer 1 §6, §7.1 | House |
+| A `Zone` from an HA label on areas, or from the `interior` rooms of one floor (CA4-238; an `exterior` room is added to a Zone only by hand) | Layer 1 §6, §7.1 | House |
 | A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`, including occupancy evidence, CA4-196) | Layer 2 §3.4 | Devices, under the room of its suggested location |
 | Another role of a registered device: an unregistered entity with the same HA `device_id` that yields no `actuator_entity` or `discovery_entity` suggestion; it prefills a `Sensor` with only the binding and `device_id` (CA4-211) | Layer 2 §3 (`device_id`), §6.1 | Devices, on that device |
 | An `Actuator` for an HA entity that matches a channel catalog row with an `auto` match, is no Actuator yet and is no group entity (CA4-197, CA4-220) | Layer 2 §6.1 | Devices, under the room of its area |
@@ -627,6 +627,10 @@ class SuggestionKey:
   shown next to its field. The goals are listed by `goals/list` (§13) in descriptor id order, in the
   first-start goals step (§11) and when the administrator adds a Reaction for a Room in the
   Automations section.
+- **Goal list (CA4-238).** The list shows only the Rooms with at least one offered goal, each
+  titled by the Room's label (§6.6 "Labels"). When no Room has one, the list is one line
+  `goals.none_offered` ("No goal is available yet: add a device to a room"). A failed `goals/list`
+  shows an error with a retry action, never an empty list.
 - **Presentation by Room (CA4-229).** Devices groups the `discovery_entity`, `actuator_entity` and
   `device_sibling` suggestions by Room: the Room linked to the entity's HA area, or else to its
   device's area, as the Layer 2 prefill rules derive it (Layer 2 §3.4, §6.1); a suggestion with no
@@ -946,6 +950,8 @@ class FormSchema:
   `name` below is the last segment of the field's pointer; the item at `""` takes its parent's
   name.
   - A field's label is `field.<name>`.
+  - An object in an object list, and a Room in the goal list, is labeled by its `display_name`, or
+    its id when it has none, like a `reference` value below (CA4-238).
   - A closed-vocabulary choice value is `choice.<name>.<value>`.
   - A variant is `variant.<name>.<variant>`; the generic variants `null`, `value`, `boolean`,
     `string` and `number` are `variant.<variant>`. A member named in a variant's `match` is fixed
