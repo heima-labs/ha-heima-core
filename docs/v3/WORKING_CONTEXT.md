@@ -1,11 +1,11 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `89692bf2`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `fb220de0`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-07
+## Verified state — 2026-12-10
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -112,38 +112,46 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — E2E-1 (panel E1–E5), interrupted (2026-12-10)
+## Current slice — UI-1 (CA4-242 D1–D5; CA4-243 V2), awaiting e2e
 
-Base `c794dcc7`, planning `89692bf2`. Added `npm run e2e`, Chromium config,
-fresh HA 2026.12.1 Docker fixture, onboarding/entry/device-area API setup,
-command-line fake notify and ordered E1–E5 UI scenarios. Changed `.gitignore`,
-`package.json`, `playwright.config.js`, `scripts/e2e/`, `frontend/e2e/` and this
-handoff. No Heima code or public contract changed. E6 waits for b2. The prior
-handoff stopped at `7e287ac0`; intervening commits approved this contract and
-added Playwright. Preserve unrelated untracked `audit.json`, `audit_home.json`
-and `docs/assets/heima-avatar-kit/`. No planning HEAD change or spec gap.
-No new approved implementation decision.
+Base `7dbe2f0c`, planning `fb220de0`. UI presentation edits are uncommitted in
+`frontend/src/{panel,forms}.js`, en/it locales, built bundle, `frontend/e2e/panel.spec.js`,
+`frontend/test/{schema-renderer,ui1}.test.js`, `scripts/e2e/start.js`, this file
+and CA4 reconciliation.
+Reaction engine fields now render in Advanced, Room Location has a summary and
+change control, HA pickers have accessible names, nested device return has a
+message, save buttons name the staged action, and untouched field errors are
+hidden. The amended S4 heading names its actual consumer, including a standalone
+Guard Profile; Room appears only for a Room subject. Back and Add labels follow
+the consumer kind. E2/E3 `test.fixme` markers were removed. No backend or public HA
+contract changed. Preserve unrelated untracked `audit.json`, `audit_home.json`
+and `docs/assets/heima-avatar-kit/`. No new approved implementation decision.
 
-Claude's third outside-sandbox `npm run e2e`: E1, E4, E5 passed; E2 failed
-expecting a People suggestion for Admin (none is offered); E3 failed on a
-visible staging error. The fixture navigation and login selector fixes from
-that run remain in the tree. E2 now adds a Person through the UI picker and
-sets Resident. Open Heima defect E2E-1/E3: New Recipient shows `This value has
-the wrong type.` under untouched empty Administrator. Captured `test-results/ha.log`
-has no `custom_components.heima` ERROR line for this defect. Only that untouched
-field assertion is `test.fixme`; E3 chooses Administrator Yes and continues.
-No Heima source changed. E2/E3 await a live rerun. This continuation ran
-`npm test`: 199 passed; `bash scripts/v3_gates.sh`: 6,405 passed, 2 skipped,
-Ruff format/check, mypy, economy and diff passed. Playwright discovered six
-tests (E1–E5 plus the E3 fixme assertion); JS syntax and diff checks passed.
-C-08 mutmut does not apply (test tooling). No commit. Next: Claude runs
-`npm run e2e` outside this sandbox, then resolves test failures and commits
-with DCO sign-off after the gates.
+The CA4-242 S4 question was resolved in planning `fb220de0`. Claude's latest
+outside-sandbox `npm run e2e`: E1, E3 untouched Administrator, E4 and E5
+passed. E2 stopped at a hold-duration locator: the snapshot shows a visible
+group with a “Seconds” spinbutton, which the test now addresses. E3 recipient
+showed a form-level `required` after E2 failed, leaving Person and Guard Profile
+edits unapplied. The trace has no `validate_edit` response. Backend missing or
+unknown Person errors use `/ha_person_id`; do not infer E3's cause from its
+message. Claude's role-button picker locators are preserved. No Heima code
+changed in this continuation. Rerun E2 then inspect E3; do not start UI-2.
 
-Spec digest: `docs/v3/testing/PANEL_E2E.md` E1–E5; one HA 2026.12.1
-container with fresh config, API-only HA fixture setup and UI-only Heima
-scenario actions. E6 waits for b2. Console, Heima ERROR logs and visible
-staging errors fail each scenario. Keep failure trace, screenshot and HA log.
+`npm test`: 204 passed; `npm run build`: passed. `bash scripts/v3_gates.sh
+CA4-242 CA4-243`: 6,405 passed, 2 skipped; Ruff format/check, mypy, economy,
+diff and compound-decision checks passed. JS syntax and `git diff --check`
+passed. Spec coverage was informational:
+CA4-242 S1–S8 and CA4-243 S1–S7 lack pytest marks (UI tests are Node/e2e).
+C-08 mutmut exempt (panel presentation). `npm run e2e` was not rerun after the
+latest test edits in this sandbox. No commit per UI-1 instruction. Next: Claude reruns
+`npm run e2e` outside the sandbox, resolves any remaining UI-1 failures, then
+commits with DCO sign-off.
+
+Spec digest: L8 §6.6 Advanced: defaults/prefills outside required decisions stay
+closed; errors open the section. CA4-242 §6.6 S1–S8, amended `fb220de0`:
+nested heading/Back/Add name the actual consumer; Room only for Room subject;
+staged button labels and error timing. CA4-243 §5.6 S1/S2/S4/S6: house words,
+engine fields in Advanced, named HA pickers and action descriptor labels.
 
 ## Previous slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
 
@@ -188,3 +196,13 @@ schema requires keys directly indexed by handlers; optional reads stay optional.
   handoff, not a source of new specification decisions.
 
 - E2E-1/E2 (2026-12-10, Claude): the `ha_person_id` picker (`ha-generic-picker`, `frontend/src/panel.js` `_renderSchemaScalar` HA-picker branch) has no accessible name, so `getByLabel('HA person ID')` finds nothing (Layer 8 §5.3 accessibility). E2 and E3 are `test.fixme` until the GOAL-FLOW slice (CA4-242) gives every HA picker the field label as its accessible name.
+
+- UI-1/E2 (2026-12-10, Claude, e2e screenshot): after "Add to the automation" on the goal's light
+  card, the Reaction returns with "<sensor> added" but the bundle member's Actuator channel select is
+  empty. `_finishDeviceFlow` fills `actuator_id`/`controlled_channel` only when `flow.path` is set; a
+  goal need card starts the flow with `path: null` (`_chooseGoalNeedSuggestion`). E2 is fixme.
+- UI-1/E3: New Recipient with every field filled and HA person "Admin" shows a form-level
+  "This value is required." with no field. Cause not yet established (needs the `validate_edit`
+  response). E3 is fixme.
+- Next: FIX-GOAL-FLOW (both defects, e2e E2/E3 back on), then FIX-CYCLE-START.
+

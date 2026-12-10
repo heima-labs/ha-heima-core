@@ -3,7 +3,7 @@ import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
-import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
+import {formKinds, reactionPresentationFields, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
   schemaVariantFor, referenceChoices, referenceLabel, locationLabel, candidateObjects, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
@@ -129,6 +129,7 @@ class HeimaV3Panel extends LitElement {
     this._deviceEntities = [];
     this._producerEntities = [];
     this._errors = [];
+    this._addedToConsumer = null;
     this._dataError = false;
     this._descriptors = [];
     this._formSchemas = {};
@@ -370,12 +371,14 @@ class HeimaV3Panel extends LitElement {
       }));
     }
     this._startDraft('reaction', descriptor);
+    this._draft = {...this._draft, goalLabel: this._t(goal.label_key)};
     const subject = {scope: 'room', room_id: roomId, zone_id: null, room_ids: null};
     const configuration = structuredClone(this._draft.payload.canonical_descriptor_configuration);
     if (configuration.trigger?.where?.room_id === '') configuration.trigger.where = {...subject};
     configuration.guard_profile_id = guardProfileId;
     this._setDraftPayload('/subject', {...this._draft.payload, subject,
       canonical_descriptor_configuration: configuration});
+    this._draft = {...this._draft, touchedPaths: []};
   }
 
   _setAuthorityPerson(id, checked) {
@@ -520,11 +523,12 @@ class HeimaV3Panel extends LitElement {
 
   _startDraft(kind, descriptor = null, variant = null) {
     this._deviceFlow = null;
+    this._addedToConsumer = null;
     const schema = this._formSchemas[kind];
     const payload = schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant);
     if (!payload) return;
     this._draft = {kind, id: '', payload, descriptor, schema,
-      templateChoice: schema?.templates?.length ? '' : null};
+      templateChoice: schema?.templates?.length ? '' : null, touchedPaths: [], saveAttempted: false};
     this._errors = [];
     this._validationUnavailable = false;
     this._revealDraft();
@@ -540,7 +544,8 @@ class HeimaV3Panel extends LitElement {
     if (!payload) return;
     const descriptor = this._descriptors.find(item => item.reaction_descriptor_id ===
       payload.reaction_descriptor_id && item.version === payload.reaction_descriptor_version);
-    this._draft = {kind: 'reaction', id: '', payload, descriptor, schema: null};
+    this._draft = {kind: 'reaction', id: '', payload, descriptor, schema: null,
+      touchedPaths: [], saveAttempted: false};
     this._errors = [];
     this._validationUnavailable = false;
     this._revealDraft();
@@ -563,6 +568,7 @@ class HeimaV3Panel extends LitElement {
 
   _startSuggestion(suggestion) {
     this._deviceFlow = null;
+    this._addedToConsumer = null;
     const payload = suggestionPayload(suggestion);
     let current = null;
     if (suggestion.operation === 'replace') {
@@ -1039,7 +1045,9 @@ class HeimaV3Panel extends LitElement {
     }
     const payload = structuredClone(this._draft.payload);
     payload[this._draft.kind === 'reaction' ? 'reaction_id' : 'guard_profile_id'] = event.target.value;
-    this._draft = {...this._draft, id: event.target.value, payload};
+    this._draft = {...this._draft, id: event.target.value, payload,
+      touchedPaths: [...new Set([...(this._draft.touchedPaths || []),
+        this._draft.kind === 'reaction' ? '/reaction_id' : '/guard_profile_id'])]};
     this._validateDraft();
   }
 
@@ -1063,7 +1071,8 @@ class HeimaV3Panel extends LitElement {
       payload = rederiveSuggestionId(draft.suggestion, payload,
         this._takenSuggestionIds(draft.kind), idEdited, factTypeEdited);
     }
-    this._draft = {...draft, payload, idEdited, factTypeEdited};
+    this._draft = {...draft, payload, idEdited, factTypeEdited,
+      touchedPaths: [...new Set([...(draft.touchedPaths || []), path])]};
     this._validateDraft();
   }
 
@@ -1254,6 +1263,8 @@ class HeimaV3Panel extends LitElement {
     }
     this._deviceFlow = null;
     this._draft = {...flow.consumer, payload: consumerPayload};
+    this._addedToConsumer = this._t('added_to_consumer',
+      {object: payload.display_name || payload.entity_id || payload.sensor_id || payload.actuator_id});
     this._errors = [];
     this._validateDraft();
   }
@@ -1261,6 +1272,7 @@ class HeimaV3Panel extends LitElement {
   _cancelDeviceFlow() {
     this._draft = this._deviceFlow.consumer;
     this._deviceFlow = null;
+    this._addedToConsumer = null;
     this._errors = [];
     this._validateDraft();
   }
@@ -1284,6 +1296,7 @@ class HeimaV3Panel extends LitElement {
 
   async _stageDraft() {
     ++this._validateSerial;
+    this._draft = {...this._draft, saveAttempted: true};
     if (this._draft.sensorBatch) return this._stageSensorBatch();
     if (this._draft.suggestionBatch) return this._stageSuggestionBatch();
     if (this._draft.groupCreate) return this._stageGroupCreate();
@@ -1451,6 +1464,8 @@ class HeimaV3Panel extends LitElement {
     payload = setPayloadField(payload, path.replace(/\/fact_type$/, '/where'), fusion.where);
     this._producerFlow = null;
     this._draft = {...consumer, payload};
+    this._addedToConsumer = this._t('added_to_consumer',
+      {object: fusion.display_name || fusion.produces});
     this._errors = [];
     this._validateDraft();
   }
@@ -1459,6 +1474,7 @@ class HeimaV3Panel extends LitElement {
     if (!this._producerFlow) return;
     this._draft = this._producerFlow.consumer;
     this._producerFlow = null;
+    this._addedToConsumer = null;
     this._errors = [];
     this._validateDraft();
   }
@@ -1780,12 +1796,24 @@ class HeimaV3Panel extends LitElement {
     return this._t(`staging_error.${error.code}`, params);
   }
 
+  _visibleFieldErrors(path) {
+    if (!this._draft) return fieldErrors(this._errors, path, this._errorOwner());
+    if (!this._draft.saveAttempted && !(this._draft.touchedPaths || []).some(touched =>
+      touched === path || path.startsWith(`${touched}/`) || touched.startsWith(`${path}/`))) return [];
+    return fieldErrors(this._errors, path, this._errorOwner()).map(error => {
+      if (error.code !== 'invalid_type') return error;
+      const value = path.slice(1).split('/').reduce((part, key) => part?.[key], this._draft.payload);
+      return value === null || value === '' || value === undefined
+        ? {...error, code: 'required'} : error;
+    });
+  }
+
   _renderErrors(path) {
-    return fieldErrors(this._errors, path, this._errorOwner()).map(error => this._renderError(error));
+    return this._visibleFieldErrors(path).map(error => this._renderError(error));
   }
 
   _producerRequirementCard(path, requirement, variantLabel) {
-    if (!fieldErrors(this._errors, path, this._errorOwner()).some(error =>
+    if (!this._visibleFieldErrors(path).some(error =>
       error.code === 'unknown_reference')) return '';
     const {kind, id} = this._errorOwner();
     const consumer = referenceLabel({reference: kind}, id, '', this._items, this._edits,
@@ -1837,8 +1865,19 @@ class HeimaV3Panel extends LitElement {
 
   _renderSchemaFields(fields, value, prefix = '', advancedMode = false, parentName = '', mapValue = false,
     variantLabel = '') {
-    const isAdvanced = field => Boolean(field.advanced) &&
-      !requiredDecision(this._draft?.requiredDecisions || [], this._schemaPath(prefix, field.field_path));
+    const isAdvanced = field => {
+      const path = this._schemaPath(prefix, field.field_path);
+      const name = field.field_path.split('/').at(-1);
+      const prefilled = this._draft?.suggestion && this._draft?.decisionBaseline &&
+        path.slice(1).split('/').reduce((part, key) => part?.[key],
+          this._draft.decisionBaseline) != null;
+      const visible = name === 'display_name' ||
+        this._draft?.deviceFlow && path === '/hold_duration' ||
+        field.widget === 'variant' && value?.[name]?.scope === 'room' ||
+        value?.scope === 'room' && ['room_id', 'scope'].includes(name);
+      return !visible && !requiredDecision(this._draft?.requiredDecisions || [], path) &&
+        (Boolean(field.advanced) || Boolean(prefilled));
+    };
     const matching = fields.filter(field => isAdvanced(field) === advancedMode);
     const regular = matching.map(field => this._renderSchemaField(field, value, prefix, false, parentName,
       mapValue, variantLabel));
@@ -1846,7 +1885,10 @@ class HeimaV3Panel extends LitElement {
     if (!advanced.length) return regular;
     const hasAdvancedError = advanced.some(field => {
       const path = this._schemaPath(prefix, field.field_path);
-      return this._errors.some(error => error.field_path === path || error.field_path?.startsWith(`${path}/`));
+      return this._errors.some(error =>
+        (error.field_path === path || error.field_path?.startsWith(`${path}/`)) &&
+        (this._draft?.saveAttempted || (this._draft?.touchedPaths || []).some(touched =>
+          touched === path || touched.startsWith(`${path}/`))));
     });
     return [...regular, html`<details ?open=${hasAdvancedError}><summary>${this._t('advanced')}</summary>
       ${advanced.map(field => this._renderSchemaField(field, value, prefix, true, parentName,
@@ -1891,6 +1933,24 @@ class HeimaV3Panel extends LitElement {
     </fieldset>`;
     if (field.widget === 'variant') {
       const selected = schemaVariantFor(field, value);
+      if (value?.scope === 'room' && value.room_id && selected?.widget === 'object') {
+        const environmentalWhere = path === '/where' && this._draft?.kind === 'sensor' &&
+          [this._draft.suggestion?.template_id, this._draft.templateChoice]
+            .some(id => id?.startsWith('layer2.environmental.'));
+        return html`<details><summary>${this._t('room_summary',
+          {room: this._roomName(value.room_id)})} · ${this._t('change_room')}</summary>
+          <select aria-label=${label} .value=${selected.variant}
+            @change=${event => this._replaceSchemaValue(path,
+              field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
+            ${(field.variants || []).map(item => html`<option value=${item.variant}
+              ?selected=${selected.variant === item.variant}>${this._t(environmentalWhere && item.variant === 'casa'
+                ? 'scope.casa.outdoor' : `variant.${name}.${item.variant}`) ||
+                this._t(`variant.${item.variant}`)}</option>`)}</select>
+          ${environmentalWhere ? html`<p class="hint">${this._t('scope.casa.outdoor.help')}</p>` : ''}
+          ${this._renderSchemaFields((selected.item_fields || []).filter(item =>
+            !['/zone_id', '/room_ids'].includes(item.field_path)), value, path, false, name)}
+          ${this._renderErrors(path)}</details>`;
+      }
       const environmentalWhere = path === '/where' && this._draft?.kind === 'sensor' &&
         [this._draft.suggestion?.template_id, this._draft.templateChoice]
           .some(id => id?.startsWith('layer2.environmental.'));
@@ -1957,7 +2017,7 @@ class HeimaV3Panel extends LitElement {
       const changed = event => this._setHAPickerField(path,
         event.detail?.value ?? event.target.value ?? null, registry);
       if (registry === 'entity') return html`<label>${hideLabel ? '' : label}<ha-entity-picker
-        aria-label=${hideLabel ? label : undefined}
+        aria-label=${label}
         .hass=${this.hass} .value=${value ?? ''}
         .includeDomains=${filters.domains?.length ? filters.domains : undefined}
         .includeDeviceClasses=${filters.device_classes?.length ? filters.device_classes : undefined}
@@ -1965,15 +2025,15 @@ class HeimaV3Panel extends LitElement {
         ?required=${required} @value-changed=${changed} @change=${changed}></ha-entity-picker>
         ${this._renderErrors(path)}</label>`;
       if (registry === 'area') return html`<label>${hideLabel ? '' : label}<ha-area-picker
-        aria-label=${hideLabel ? label : undefined} .hass=${this.hass}
+        aria-label=${label} .hass=${this.hass}
         .value=${value ?? ''} ?disabled=${readonly} ?required=${required}
         @value-changed=${changed} @change=${changed}></ha-area-picker>${this._renderErrors(path)}</label>`;
       if (registry === 'device') return html`<label>${hideLabel ? '' : label}<ha-device-picker
-        aria-label=${hideLabel ? label : undefined} .hass=${this.hass}
+        aria-label=${label} .hass=${this.hass}
         .value=${value ?? ''} ?disabled=${readonly} ?required=${required}
         @value-changed=${changed} @change=${changed}></ha-device-picker>${this._renderErrors(path)}</label>`;
       return html`<label>${hideLabel ? '' : label}<ha-generic-picker
-        aria-label=${hideLabel ? label : undefined} .value=${value ?? ''}
+        aria-label=${label} .label=${label} .value=${value ?? ''}
         .getItems=${this._personPickerItems} .valueRenderer=${id =>
           this._haPersons.find(person => person.id === id)?.name || id}
         ?disabled=${readonly} ?required=${required} @value-changed=${changed}>
@@ -2240,7 +2300,7 @@ class HeimaV3Panel extends LitElement {
         </div>`;})}
       </section>`;})}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      <button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_edit')}</button>
+      <button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_add')}</button>
       <button @click=${() => this._cancelDraft()}>${this._t('cancel')}</button>`;
   }
 
@@ -2256,6 +2316,13 @@ class HeimaV3Panel extends LitElement {
     const fieldLabel = `${this._t(`field.${key}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
+    if (value?.scope === 'room' && value.room_id &&
+      (key === 'subject' || key === 'where')) return html`<details>
+        <summary>${this._t('room_summary', {room: this._roomName(value.room_id)})} ·
+          ${this._t('change_room')}</summary>
+        ${this._renderField('scope', value.scope, `${path}/scope`)}
+        ${this._renderField('room_id', value.room_id, `${path}/room_id`)}
+        ${this._renderErrors(path)}</details>`;
     if (key === 'default' && path === '/interpretation/default') return html`<label>${fieldLabel}
       <select .value=${value && typeof value === 'object' ? 'no_default'
         : typeof value === 'boolean' ? 'boolean_default' : 'string_default'}
@@ -2337,6 +2404,64 @@ class HeimaV3Panel extends LitElement {
     return Object.entries(value).filter(([key]) => !this._draft?.groupCreate || prefix ||
       (key !== 'reaction_id' && key !== 'display_name'))
       .map(([key, item]) => this._renderField(key, item, `${prefix}/${key}`));
+  }
+
+  _roomName(roomId) {
+    const room = candidateObjects('room', this._items, this._edits)
+      .find(item => item.id === roomId);
+    return room?.definition?.display_name || roomId;
+  }
+
+  _nestedFlow() {
+    return this._draft?.deviceFlow ? this._deviceFlow : this._producerFlow;
+  }
+
+  _nestedConsumerKind(consumer) {
+    return this._t(`consumer_kind.${consumer.kind}`) ||
+      this._t(`kind.${consumer.kind}`).toLocaleLowerCase(this.hass?.locale?.language || 'en');
+  }
+
+  _nestedHeading() {
+    const consumer = this._nestedFlow()?.consumer;
+    if (!consumer) return null;
+    const label = consumer.kind === 'reaction'
+      ? consumer.payload.display_name || consumer.goalLabel ||
+        (consumer.descriptor?.label_key && this._t(consumer.descriptor.label_key))
+      : consumer.payload.display_name || consumer.current?.definition?.display_name ||
+        objectIdFor(consumer.kind, consumer.payload, consumer.id);
+    const kind = this._nestedConsumerKind(consumer);
+    const childKind = this._t(`kind.${this._draft?.kind || 'sensor'}`);
+    const roomId = consumer.payload.subject?.scope === 'room'
+      ? consumer.payload.subject.room_id : null;
+    const key = roomId !== null ? 'nested_heading_room' : 'nested_heading';
+    return html`<h2>${this._t(key, {consumer: kind,
+      label: label || this._t('new_object', {kind: this._t(`kind.${consumer.kind}`)}),
+      room: roomId ? this._roomName(roomId) : this._t('no_room'), kind: childKind})}</h2>`;
+  }
+
+  _nestedBackLabel() {
+    const consumer = this._nestedFlow()?.consumer;
+    return consumer?.kind === 'reaction' ? this._t('back_to_automation')
+      : this._t('back_to_consumer', {consumer: this._t(`kind.${consumer.kind}`)
+        .toLocaleLowerCase(this.hass?.locale?.language || 'en')});
+  }
+
+  _nestedSaveLabel() {
+    return this._nestedFlow()?.consumer?.kind === 'reaction'
+      ? this._t('add_to_consumer') : this._t('add');
+  }
+
+  _renderReactionFields() {
+    const payload = this._draft.payload;
+    const {visible, advanced} = reactionPresentationFields(payload);
+    const hasError = advanced.some(([, , path]) => this._errors.some(error =>
+      (error.field_path === path || error.field_path?.startsWith(`${path}/`)) &&
+      (this._draft.saveAttempted || (this._draft.touchedPaths || []).some(touched =>
+        touched === path || touched.startsWith(`${path}/`)))));
+    return html`${visible.map(([key, value, path]) => this._renderField(key, value, path))}
+      <details ?open=${hasError}><summary>${this._t('advanced')}</summary>
+        ${advanced.map(([key, value, path]) => this._renderField(key, value, path))}
+      </details>`;
   }
 
   _renderInfo() {
@@ -2442,7 +2567,8 @@ class HeimaV3Panel extends LitElement {
 
   _renderInspector() {
     if (this._producerFlow?.step === 'input') return html`
-      <h2>${this._t('producer_choose_input')}</h2>
+      ${this._nestedHeading()}
+      <h3>${this._t('producer_choose_input')}</h3>
       ${this._producerInputs().map(item => html`<button class="item"
         @click=${() => this._startFusionProducer({fact_type: item.definition.fact_type,
           where: item.definition.where, unit: item.definition.unit})}
@@ -2455,11 +2581,12 @@ class HeimaV3Panel extends LitElement {
       <label><input type="checkbox" .checked=${this._producerFlow.showAll}
         @change=${event => { this._producerFlow = {...this._producerFlow,
           showAll: event.target.checked}; }}>${this._t('producer_show_all')}</label>
-      <button @click=${() => this._cancelProducerFlow()}>${this._t('cancel')}</button>`;
+      <button @click=${() => this._cancelProducerFlow()}>${this._nestedBackLabel()}</button>`;
     if (this._draft?.sensorBatch) return this._renderSensorBatch();
-    if (this._draft) return html`<h2>${this._draft.current ? this._t('edit_object',
+    if (this._draft) return html`${this._nestedHeading() || html`<h2>${this._draft.current ? this._t('edit_object',
       {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
-      {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
+      {kind: this._t(`kind.${this._draft.kind}`)})}</h2>`}
+      ${this._addedToConsumer ? html`<p role="status">${this._addedToConsumer}</p>` : ''}
       ${this._draft.kind === 'reaction' && this._draft.descriptor
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
       ${this._renderGoalNeedCards()}
@@ -2478,7 +2605,8 @@ class HeimaV3Panel extends LitElement {
         ${this._draft.templateChoice ? (() => {
           const picker = this._draft.schema.templates.find(template =>
             template.template_id === this._draft.templateChoice)?.picker || {};
-          return html`<label>${this._t('field.entity_id')}<ha-entity-picker .hass=${this.hass}
+          return html`<label>${this._t('field.entity_id')}<ha-entity-picker
+            aria-label=${this._t('field.entity_id')} .hass=${this.hass}
             .value=${this._draft.templateEntityId || ''}
             .includeDomains=${picker.domains?.length ? picker.domains : undefined}
             .includeDeviceClasses=${picker.device_classes?.length ? picker.device_classes : undefined}
@@ -2500,7 +2628,7 @@ class HeimaV3Panel extends LitElement {
           required @change=${event => this._confirmSuggestionDecision(path, event.target.checked)}>
         ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
         ${this._renderErrors(path)}</label>`)}
-      ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
+      ${this._draft.kind === 'guard_profile' || this._draft.groupCreate ? html`
         <label>${this._t(this._draft.groupCreate ? 'group.base_id' : 'object_id')}<input
           .value=${this._draft.groupCreate ? this._draft.groupBaseId : this._draft.id}
           ?readonly=${!!this._draft.current} @input=${this._setId}>
@@ -2517,7 +2645,7 @@ class HeimaV3Panel extends LitElement {
         this._draft.kind === 'actuator' ? this._actuatorGroupOverlaps() : [])}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
-        : this._renderFields(this._draft.payload)}
+        : this._draft.kind === 'reaction' ? this._renderReactionFields() : this._renderFields(this._draft.payload)}
       ${this._draft.groupCreate ? this._draft.payload.canonical_descriptor_configuration.bundle.map(
         (member, index) => html`<label>${this._t('group.member_name', {id: member.actuator_id})}
           <input .value=${this._draft.memberNames[index] ?? `${this._draft.payload.group_label || ''} · ${referenceLabel(
@@ -2538,8 +2666,10 @@ class HeimaV3Panel extends LitElement {
         }}>${this._t('add_occupancy')}</button>` : ''}
       <button class="primary" ?disabled=${this._draft.templateLoading ||
         Boolean(this._draft.templateChoice && !this._draft.suggestion)}
-        @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
-      <button @click=${() => this._cancelDraft()}>${this._t('cancel')}</button>`;
+        @click=${() => this._stageDraft()}>${this._nestedFlow()
+          ? this._nestedSaveLabel() : this._t(this._draft.current ? 'stage_replace' : 'stage_add')}</button>
+      <button @click=${() => this._cancelDraft()}>${this._nestedFlow()
+        ? this._nestedBackLabel() : this._t('cancel')}</button>`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p class="hint">${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>

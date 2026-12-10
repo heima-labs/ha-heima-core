@@ -8,6 +8,25 @@ export const formKinds = Object.freeze({
   notifications: ['recipient'],
 });
 
+// Descriptor metadata is supplied by the backend; the automation's name, Room and
+// goal content are the decisions that stay open. Prefilled engine values are Advanced.
+export function reactionPresentationFields(payload) {
+  const configuration = payload.canonical_descriptor_configuration || {};
+  const entries = [
+    ...Object.entries(payload).filter(([key]) => key !== 'canonical_descriptor_configuration')
+      .map(([key, value]) => [key, value, `/${key}`]),
+    ...Object.entries(configuration)
+      .map(([key, value]) => [key, value, `/canonical_descriptor_configuration/${key}`]),
+  ];
+  const goalContent = new Set(['/display_name', '/subject',
+    '/canonical_descriptor_configuration/trigger',
+    '/canonical_descriptor_configuration/bundle']);
+  return {
+    visible: entries.filter(([, , path]) => goalContent.has(path)),
+    advanced: entries.filter(([, , path]) => !goalContent.has(path)),
+  };
+}
+
 const identityField = Object.freeze({
   room: 'room_id', zone: 'zone_id', sensor: 'sensor_id', actuator: 'actuator_id',
   fusion_rule: 'fusion_id', person: 'ha_person_id',

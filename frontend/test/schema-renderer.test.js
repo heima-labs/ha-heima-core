@@ -567,6 +567,7 @@ test('CA4-213/S8: fixed numeric bounds expose exactly two items', () => {
 
 test('CA4-212/S7: a list item error opens that items Advanced section', () => {
   const panel = panelWith({items: [{technical: 'x'}]});
+  panel._draft.saveAttempted = true;
   panel._errors = [{field_path: '/items/0/technical'}];
   const rendered = panel._renderSchemaField({field_path: '/items', widget: 'list',
     item_fields: [{field_path: '/technical', widget: 'text', advanced: true}]},
@@ -917,6 +918,7 @@ test('CA4-206/S5-S7: Info shows the loaded and served bundles with partial error
 test('schema renderer labels typed fields and groups advanced fields', () => {
   const panel = panelWith({name: '', enabled: false, floor: null, duration: {seconds: 30},
     mode: 'on', settings: {}});
+  panel._draft.saveAttempted = true;
   const rendered = panel._renderSchemaFields([
     {field_path: '/name', widget: 'text', default: null, required_decision: true},
     {field_path: '/enabled', widget: 'boolean', default: false},
@@ -1065,6 +1067,7 @@ function producerSuggestionField() {
 
 test('CA4-209/S12/S17/S18: staging error card follows producer creation and has no dismiss', async () => {
   const panel = producerPanel();
+  panel._draft.touchedPaths = [ambientPath];
   panel._draft.payload.guard_profile_id = 'kitchen_guard';
   panel._draft.payload.bindings[0].canonical_binding.fact_type = 'kitchen.removed_dark';
   panel._edits = [{operation: 'remove', object_kind: 'fusion_rule', object_id: 'old_dark',

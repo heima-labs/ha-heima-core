@@ -81,42 +81,45 @@ test.describe('clean HA panel', () => {
     await kitchen.locator('..').getByRole('button', {name: label('accept_suggestion')}).click();
     await page.getByLabel(label('field.floor')).fill('0');
     await page.getByLabel(label('field.enclosure')).selectOption('interior');
-    await button(page, 'stage_edit').click();
+    await button(page, 'stage_add').click();
     await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
     await expect(page.getByRole('button', {name: 'Kitchen', exact: true})).toBeVisible();
   });
 
-  // Heima defect: the HA person picker has no accessible label (WORKING_CONTEXT.md E2E-1/E2).
+  // Heima defect after UI-1: a light added from the goal card does not fill the bundle's
+  // Actuator channel (WORKING_CONTEXT.md UI-1/E2).
   test.fixme('E2 creates the Kitchen light goal through one preview and apply', async () => {
     await page.getByRole('tab', {name: label('people')}).click();
     await page.getByRole('button', {
       name: label('add_object').replace('{kind}', label('kind.person')),
     }).click();
-    const person = page.getByLabel(label('field.ha_person_id'));
+    const person = page.getByRole('button', {name: new RegExp(`^${label('field.ha_person_id')}`)});
     await person.click();
     await page.getByRole('option', {name: 'Admin'}).click();
     await page.getByText(label('advanced'), {exact: true}).click();
     await expect(page.getByLabel(label('field.ha_user_id'))).not.toHaveValue('');
     await page.getByLabel(label('field.household_role')).selectOption('resident');
-    await button(page, 'stage_edit').click();
+    await button(page, 'stage_add').click();
     await page.getByRole('tab', {name: label('automations')}).click();
     await page.getByRole('button', {
       name: label('reaction_descriptor.routine.actuation_bundle.label'), exact: true,
     }).click();
-    await expect(page.getByText('kitchen_guards', {exact: true}).first()).toBeVisible();
+    await page.getByText(label('advanced'), {exact: true}).click();
+    await expect(page.getByLabel(label('field.guard_profile_id'))).toHaveValue('kitchen_guards');
     const needs = page.getByRole('heading', {name: label('goal_needs')}).locator('..');
     await expect(needs).toBeVisible();
     await needs.getByText(/light\.kitchen_lights|Kitchen Lights/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();
-    await expect(page.getByLabel(label('field.hold_duration'))).toHaveValue('1800');
+    await expect(page.getByRole('group', {name: label('field.hold_duration')})
+      .getByRole('spinbutton', {name: label('field.seconds')})).toHaveValue('1800');
     for (const checkbox of await page.getByRole('checkbox', {
       name: new RegExp(label('confirm_decision').split('{')[0]),
     }).all()) {
       if (!(await checkbox.isChecked())) await checkbox.check();
     }
-    await button(page, 'stage_edit').click();
+    await button(page, 'add_to_consumer').click();
 
     await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();
@@ -126,11 +129,12 @@ test.describe('clean HA panel', () => {
     }).all()) {
       if (!(await checkbox.isChecked())) await checkbox.check();
     }
-    await button(page, 'stage_edit').click();
+    await button(page, 'add_to_consumer').click();
     await expect(page.getByRole('heading', {name: `${label('new_object').replace('{kind}', label('kind.reaction'))}`})).toBeVisible();
-    await page.getByLabel(label('object_id')).fill('kitchen_light_on');
+    await page.getByText(label('advanced'), {exact: true}).click();
+    await page.getByLabel(label('field.reaction_id')).fill('kitchen_light_on');
     await page.getByLabel(label('field.display_name')).fill('Kitchen light on');
-    await button(page, 'stage_edit').click();
+    await button(page, 'stage_add').click();
     await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
@@ -149,7 +153,7 @@ test.describe('clean HA panel', () => {
     await expect(page.getByRole('button', {name: label('grant_consent')})).toBeVisible();
   });
 
-  test.fixme('E3 untouched Administrator has no type error (WORKING_CONTEXT.md E2E-1/E3)', async () => {
+  test('E3 untouched Administrator has no type error', async () => {
     await page.getByRole('tab', {name: label('notifications')}).click();
     await page.getByRole('button', {
       name: label('add_object').replace('{kind}', label('kind.recipient')),
@@ -157,13 +161,15 @@ test.describe('clean HA panel', () => {
     await expect(page.getByText(label('staging_error.invalid_type'))).not.toBeVisible();
   });
 
-  // Heima defect: the HA person picker has no accessible label (WORKING_CONTEXT.md E2E-1/E2).
+  // Heima defect after UI-1: form-level "This value is required." without a field
+  // (WORKING_CONTEXT.md UI-1/E3).
   test.fixme('E3 adds a recipient with a listed person and notify service', async () => {
     await page.getByRole('tab', {name: label('notifications')}).click();
     await page.getByRole('button', {name: label('add_object').replace('{kind}', label('kind.recipient'))}).click();
     await page.getByLabel(label('field.administrator')).selectOption('true');
     await page.getByLabel(label('field.recipient_id')).fill('e2e_resident');
-    const person = page.getByLabel(label('field.ha_person_id'));
+    await page.getByText(label('advanced'), {exact: true}).click();
+    const person = page.getByRole('button', {name: new RegExp(`^${label('field.ha_person_id')}`)});
     await person.click();
     await expect(page.getByRole('option', {name: 'Admin'})).toBeVisible();
     await page.getByRole('option', {name: 'Admin'}).click();
@@ -173,7 +179,7 @@ test.describe('clean HA panel', () => {
     await expect(service.getByRole('option', {name: 'notify.e2e_sink'})).toBeAttached();
     await service.selectOption('notify.e2e_sink');
     await page.getByLabel(label('field.supports_actions')).selectOption('false');
-    await button(page, 'stage_edit').click();
+    await button(page, 'stage_add').click();
     await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();

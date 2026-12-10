@@ -56,6 +56,14 @@ async function setupApi(base, password) {
       data: {}, headers,
     }));
     if (entry.type !== 'create_entry') throw new Error(`Heima entry: ${JSON.stringify(entry)}`);
+    for (let attempt = 0; attempt < 120; attempt++) {
+      try {
+        const config = await json(await api.get('/api/config', {headers}));
+        if (config.state === 'RUNNING') break;
+      } catch { /* HA is still starting. */ }
+      if (attempt === 119) throw new Error('HA did not reach RUNNING state');
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
 
     const browser = await chromium.launch();
     try {
