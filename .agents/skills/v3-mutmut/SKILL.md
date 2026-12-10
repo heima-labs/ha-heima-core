@@ -9,6 +9,17 @@ Scope: rule C-08 in `docs/v3/DEVELOPMENT_POLICY.md`. Not on typed staging errors
 lines the slice changed; one run; unreachable survivors mean the code is removed, not tested
 artificially.
 
+## When to run (C-08 amended 2026-12-10)
+
+- Run only on changed functions in persistence-integrity (`storage/`, change-set and successor
+  staging, notification outbox), safety or authority logic. Everything else is exempt: scenario
+  tests plus C-09 (a) rows for listed compound decisions, and one exemption line.
+- Before the run, count the selected mutants (generate, then count the keys of the selected
+  functions in `mutants/**/*.meta`). Above about 300, do not run: extract the changed logic into a
+  smaller function, or apply C-09 (a) rows.
+- If the baseline fails inside `mutants/` with no mutant active, record the reason in one line and
+  apply C-09 (a). Do not diagnose the environment inside the slice.
+
 ## Recipe (from R1c/R1d)
 
 1. Delete `mutants/mutmut-stats.json`, and copy every test file you changed or added into
