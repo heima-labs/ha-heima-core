@@ -7,6 +7,7 @@ from typing import cast
 from ..contracts.canonical_json import canonical_json_bytes
 from .actuator_staging import (
     INITIAL_CORE_CHANNEL_BINDINGS,
+    ActuatorDefaults,
     ActuatorDefinition,
 )
 from .core_formula_bootstrap import (
@@ -140,6 +141,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
     fusions: list[FusionRule] = []
     actuators: list[ActuatorDefinition] = []
     persons: list[Person] = []
+    actuator_defaults: ActuatorDefaults | None = None
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
     layer5_edits: list[dict[str, object]] = []
@@ -183,6 +185,14 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
                 layer5_edits.append(edit)
             elif kind == "room":
                 rooms.append(room_from_edit(raw_edit))
+            elif kind == "actuator_defaults":
+                if object_id != "actuator_defaults":
+                    raise StagingFailure(
+                        "conflict", "/object_id", "Actuator defaults use the singleton id"
+                    )
+                actuator_defaults = cast(
+                    ActuatorDefaults, decode_layer2_definition(kind, edit["payload"])
+                )
             elif kind == "opening":
                 opening = _opening(edit["payload"])
                 if opening.opening_id != object_id:
@@ -272,6 +282,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
         tuple(actuators),
         (),
         GuestStayDefaults(()),
+        actuator_defaults=actuator_defaults,
     )
     return DecodedChangeSet(
         f"layer2-{digest}", definitions, tuple(changes), tuple(layer5_edits), tuple(layer6_edits)

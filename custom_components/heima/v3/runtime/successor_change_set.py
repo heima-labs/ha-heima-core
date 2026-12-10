@@ -11,6 +11,7 @@ from ..storage.decode_layer2_sensor_inventory import decode_layer2_sensor_invent
 from ..storage.decode_layer2_spatial import decode_layer2_spatial_definitions
 from ..storage.layer2_definition_archive import read_layer2_definition_archive
 from ..storage.read_composed_generation import StoredLayerDefinition
+from .actuator_staging import ActuatorDefaults
 from .change_set_preview import ChangeSetPreview
 from .change_set_staging import (
     DecodedChangeSet,
@@ -25,7 +26,7 @@ from .change_set_staging import (
 )
 from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fusion_staging import Stability, generated_stability_default, is_core_generated_fusion_id
-from .layer2_definition_json import encode_layer2_definition
+from .layer2_definition_json import decode_layer2_definition, encode_layer2_definition
 from .layer5_definition_json import encode_layer5_definition
 from .layer6_recipient_staging import decode_recipient, recipient_definitions
 from .object_definition_fingerprint import object_definition_fingerprint
@@ -103,6 +104,7 @@ def decode_successor_change_set(
     fusions = decode_layer2_fusions(archive)
     generated_stability = decode_layer2_generated_stability(archive)
     actuators = decode_layer2_actuator_definitions(archive)
+    actuator_defaults = context.actuator_defaults
     rooms_by_id = {room.room_id: room for room in spatial.rooms}
     zones_by_id = {zone.zone_id: zone for zone in spatial.zones}
     openings_by_id = {opening.opening_id: opening for opening in spatial.openings}
@@ -158,6 +160,7 @@ def decode_successor_change_set(
                 "sensor",
                 "fusion_rule",
                 "actuator",
+                "actuator_defaults",
                 "person",
             )
         ):
@@ -173,6 +176,64 @@ def decode_successor_change_set(
                 "unsupported", "/operation", "Only a Reaction supports rename"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
+        if kind == "actuator_defaults":
+            if object_id != "actuator_defaults":
+                raise StagingFailure(
+                    "unsupported", "/object_id", "Actuator defaults use the singleton id"
+                ).bind_edit(raw)
+            if operation == "rename":
+                raise StagingFailure(
+                    "unsupported", "/object_id", "Actuator defaults use the singleton id"
+                ).bind_edit(raw)
+            previous_default = actuator_defaults
+            if operation == "add":
+                if raw["expected_fingerprint"] is not None:
+                    raise StagingFailure(
+                        "invalid_value", "/expected_fingerprint", "Add has no fingerprint"
+                    ).bind_edit(raw)
+                if previous_default is not None:
+                    raise StagingFailure(
+                        "duplicate", "/object_id", "Actuator defaults already authored"
+                    ).bind_edit(raw)
+            else:
+                if previous_default is None:
+                    raise StagingFailure(
+                        "unknown_reference", "/object_id", "Actuator defaults are not authored"
+                    ).bind_edit(raw)
+                if raw["expected_fingerprint"] != object_definition_fingerprint(
+                    kind, previous_default
+                ):
+                    raise StagingFailure(
+                        "conflict", "/expected_fingerprint", "Actuator defaults are stale"
+                    ).bind_edit(raw)
+            if operation == "remove":
+                if raw["payload"] is not None:
+                    raise StagingFailure(
+                        "invalid_value", "/payload", "Remove has no payload"
+                    ).bind_edit(raw)
+                actuator_defaults = None
+            else:
+                try:
+                    actuator_defaults = cast(
+                        ActuatorDefaults, decode_layer2_definition(kind, raw["payload"])
+                    )
+                except StagingFailure as failure:
+                    raise failure.bind_edit(raw) from failure
+            changes.append(
+                object_diff(
+                    layer,
+                    kind,
+                    object_id,
+                    operation,
+                    {}
+                    if previous_default is None
+                    else encode_layer2_definition(kind, previous_default),
+                    {}
+                    if actuator_defaults is None
+                    else encode_layer2_definition(kind, actuator_defaults),
+                )
+            )
+            continue
         if layer == "layer6":
             if operation not in ("add", "replace", "remove"):
                 raise StagingFailure(
@@ -459,6 +520,7 @@ def decode_successor_change_set(
                 for edit in edits
             )
         ),
+        actuator_defaults,
     )
     digest = fingerprint_change_set(change_set)
     return DecodedChangeSet(

@@ -125,6 +125,7 @@
   "kind.zone": "Zone",
   "kind.sensor": "Sensor",
   "kind.actuator": "Light",
+  "kind.actuator_defaults": "Default light hold duration",
   "kind.fusion_rule": "Fusion rule",
   "kind.person": "Person",
   "kind.recipient": "Recipient",

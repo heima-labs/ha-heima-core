@@ -84,6 +84,7 @@ def stage_supported_layer2_archive(
         context.guest_stay_defaults,
         decode_layer2_generated_stability(archive),
         context.person_sources,
+        context.actuator_defaults,
     )
     candidate = stage_registry_candidate(
         archive.ref.generation_id,

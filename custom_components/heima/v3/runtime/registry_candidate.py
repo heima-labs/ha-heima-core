@@ -8,6 +8,7 @@ from ..contracts.location import Location
 from .actuator_channel_state_claims import actuator_channel_state_claims
 from .actuator_event_declarations import actuator_event_declarations
 from .actuator_staging import (
+    ActuatorDefaults,
     ActuatorDefinition,
     CoreChannelBinding,
     StagedActuatorInventory,
@@ -73,6 +74,7 @@ class RegistryDefinitions:
     guest_stay_defaults: GuestStayDefaults
     generated_stability: Mapping[str, Stability] = dataclass_field(default_factory=dict)
     person_sources: tuple[HAPersonSource, ...] = ()
+    actuator_defaults: ActuatorDefaults | None = None
 
 
 _SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
@@ -109,6 +111,7 @@ class RegistryCandidate:
     definition_bytes: bytes
     definition_fingerprint: str
     generated_ids: frozenset[str]
+    actuator_defaults: ActuatorDefaults | None
 
     def __init__(self) -> None:
         raise TypeError("Stage one complete registry candidate")
@@ -266,6 +269,7 @@ def stage_registry_candidate(
         ("sensors", sensors),
         ("fusions", fusions),
         ("actuators", actuators),
+        ("actuator_defaults", definitions.actuator_defaults),
         ("declared_context", declared),
         ("core_household_records", core_household_records),
         (

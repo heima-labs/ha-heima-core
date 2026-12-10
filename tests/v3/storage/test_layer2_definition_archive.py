@@ -66,6 +66,33 @@ def _changed(stored, edit):
     )
 
 
+@pytest.mark.parametrize(
+    ("shape", "valid"),
+    [
+        ("complete", True),
+        ("not_dict", False),
+        ("missing_required", False),
+        ("unknown_field", False),
+    ],
+)
+def test_definition_field_set_mcdc(shape, valid):
+    def edit(value):
+        fields = value["definitions"]["$fields"]
+        if shape == "not_dict":
+            value["definitions"]["$fields"] = []
+        elif shape == "missing_required":
+            del fields["rooms"]
+        elif shape == "unknown_field":
+            fields["unknown"] = None
+
+    stored = _changed(_stored(), edit)
+    if valid:
+        read_layer2_definition_archive(stored)
+    else:
+        with pytest.raises(ValueError, match="unknown definition field set"):
+            read_layer2_definition_archive(stored)
+
+
 def test_valid_archive_returns_canonical_immutable_sections():
     stored = _stored()
     archive = read_layer2_definition_archive(stored)

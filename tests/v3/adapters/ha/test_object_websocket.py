@@ -16,6 +16,8 @@ from custom_components.heima.v3.adapters.ha.suggestion_dismissal_store import (
 )
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.actuator_staging import ActuatorDefaults
 from custom_components.heima.v3.runtime.configuration_suggestions import (
     ConfigurationSuggestion,
     SuggestionKey,
@@ -26,6 +28,9 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FusionRule,
 )
 from custom_components.heima.v3.runtime.layer6_recipient_staging import stage_layer6_recipients
+from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+    object_definition_fingerprint,
+)
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.staging_error import StagingFailure, StaleChangeSetBase
 from custom_components.heima.v3.runtime.successor_change_set import (
@@ -58,6 +63,21 @@ def test_zone_list_exposes_display_name_for_reference_choices():
     )
     objects = object_websocket._objects(active, "zone")
     assert objects[0]["definition"]["display_name"] == "Upstairs"
+
+
+@pytest.mark.spec("CA4-239/S1")
+@pytest.mark.spec("CA4-239/S2")
+def test_actuator_defaults_list_shows_effective_value_and_authored_state():
+    active = SimpleNamespace(registry=SimpleNamespace(actuator_defaults=None))
+    item = object_websocket._objects(active, "actuator_defaults")[0]
+    assert item["definition"] == {"hold_duration": {"seconds": 1800}}
+    assert item["authored"] is False and item["fingerprint"] is None
+    defaults = ActuatorDefaults(Window(600))
+    active.registry.actuator_defaults = defaults
+    item = object_websocket._objects(active, "actuator_defaults")[0]
+    assert item["definition"] == {"hold_duration": {"seconds": 600}}
+    assert item["authored"] is True
+    assert item["fingerprint"] == object_definition_fingerprint("actuator_defaults", defaults)
 
 
 @pytest.mark.spec("CA4-193/S11")

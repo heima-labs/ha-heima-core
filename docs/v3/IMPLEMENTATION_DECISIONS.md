@@ -104,6 +104,8 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-DIAG-3b2-1 | Diagnostics per-stream state lists only streams incomplete now, each with a closed `ObservationGapReason`. It does not call `ReadHistoricalResult` or `Read*Coverage`: those readers need active-cycle staged inventory and matched acknowledgements and have no production caller. | 2026-12-08 | developer decision, DIAG-3b2 |
 | D-DIAG-3b2-2 | Notification outbox, process interruption and continuity watermark write failures move to FIX-L0-DIAG-EMIT, through `SQLiteWriterHost.listen_outcome`, the per-writer-kind `DurableWriteOutcome` source. | 2026-12-08 | developer decision, DIAG-3b2 |
 
+| D-GOAL-2-1 | `actuator_defaults` is an optional Layer-2 archive field. Absence preserves earlier beta archives and yields the 30-minute prefill. The singleton uses `object_id="actuator_defaults"`; `add` authors it, `replace` changes it, and `remove` returns to the default. First-start and successor edits use the existing fingerprint and canonical-order rules. | 2026-12-10 | developer-approved GOAL-2 scope |
+
 ## Established conventions
 
 Working practices adopted during implementation without a separate developer approval.

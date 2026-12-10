@@ -4,7 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorDefinition
+from ..contracts.timing import Window
+from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorDefaults, ActuatorDefinition
 from .form_schema import form_schema
 from .layer2_definition_json import encode_layer2_definition
 from .layer2_suggestion_prefill import (
@@ -46,6 +47,13 @@ class SuggestionGeneration:
     persons: tuple[Person, ...] = ()
     sensors: tuple[SensorDefinition, ...] = ()
     actuators: tuple[ActuatorDefinition, ...] = ()
+    actuator_defaults: ActuatorDefaults | None = None
+
+    @property
+    def hold_duration(self) -> Window:
+        return (
+            ActuatorDefaults() if self.actuator_defaults is None else self.actuator_defaults
+        ).hold_duration
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +136,13 @@ def template_prefill(
             for row in INITIAL_CORE_CHANNEL_BINDINGS
             if template_id == f"layer2.channel.{row.actuation_adapter_id}"
         )
-        prefill = actuator_prefill(entity, room_id, actuator_ids, bindings=(row,))
+        prefill = actuator_prefill(
+            entity,
+            room_id,
+            actuator_ids,
+            bindings=(row,),
+            hold_duration=generation.hold_duration,
+        )
     if prefill is None or prefill.template_id != template_id:
         return None
     return ConfigurationSuggestion(
@@ -286,7 +300,12 @@ def compute_configuration_suggestions(
         room_id = (None if entity.area_id is None else rooms_by_area.get(entity.area_id)) or (
             None if device is None or device.area_id is None else rooms_by_area.get(device.area_id)
         )
-        prefill = actuator_prefill(entity, room_id, actuator_ids)
+        prefill = actuator_prefill(
+            entity,
+            room_id,
+            actuator_ids,
+            hold_duration=generation.hold_duration,
+        )
         if prefill is not None:
             source: SuggestionSource = "actuator_entity"
             source_id = (

@@ -181,7 +181,8 @@ def decode_layer2_quantitative_sensors(
             "guest_stay_defaults",
         }
         | ({"generated_stability"} if "generated_stability" in definition_fields else set())
-        | ({"person_sources"} if "person_sources" in definition_fields else set()),
+        | ({"person_sources"} if "person_sources" in definition_fields else set())
+        | ({"actuator_defaults"} if "actuator_defaults" in definition_fields else set()),
     )
     if type(row["sensors"]) is not list:
         raise ValueError("Quantitative Sensor archive has an invalid inventory")

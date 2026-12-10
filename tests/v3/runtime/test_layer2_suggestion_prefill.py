@@ -3,10 +3,12 @@
 import pytest
 
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.runtime.actuator_staging import ActuatorDefinition
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.actuator_staging import ActuatorDefaults, ActuatorDefinition
 from custom_components.heima.v3.runtime.configuration_suggestions import (
     SuggestionGeneration,
     compute_configuration_suggestions,
+    template_prefill,
 )
 from custom_components.heima.v3.runtime.layer2_definition_json import (
     decode_layer2_definition,
@@ -65,6 +67,24 @@ def _suggestions(generation, snapshot):
         for item in compute_configuration_suggestions(generation, snapshot)
         if item.object_kind in ("sensor", "actuator")
     ]
+
+
+@pytest.mark.spec("CA4-239/S1")
+@pytest.mark.spec("CA4-239/S2")
+@pytest.mark.parametrize("seconds", (1800, 600))
+def test_light_prefills_use_generation_default_without_a_hold_decision(seconds):
+    entity = _entity("light.lamp")
+    snapshot = _snapshot(entity)
+    defaults = None if seconds == 1800 else ActuatorDefaults(Window(seconds))
+    generation = SuggestionGeneration(actuator_defaults=defaults)
+    suggestion = next(
+        item for item in _suggestions(generation, snapshot) if item.object_kind == "actuator"
+    )
+    template = template_prefill("layer2.channel.ha_light_v1", entity, generation, snapshot)
+    for item in (suggestion, template):
+        assert item is not None
+        assert item.definition["hold_duration"] == {"seconds": seconds}
+        assert "/hold_duration" not in item.required_decisions
 
 
 @pytest.mark.spec("CA4-239/S4")

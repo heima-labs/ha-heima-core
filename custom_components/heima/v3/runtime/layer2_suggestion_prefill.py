@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from ..contracts.timing import Window
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, CoreChannelBinding
 from .suggestion_snapshot import EntitySnapshot
 
@@ -213,6 +214,7 @@ def actuator_prefill(
     room_id: str | None,
     taken_actuator_ids: set[str],
     bindings: tuple[CoreChannelBinding, ...] = INITIAL_CORE_CHANNEL_BINDINGS,
+    hold_duration: Window = Window(1800),
 ) -> EntityPrefill | None:
     row = next(
         (item for item in bindings if entity.domain in item.ha_domains and item.suggestion_match),
@@ -243,7 +245,7 @@ def actuator_prefill(
             }
         ],
         "device_id": entity.device_id,
-        "hold_duration": None,
+        "hold_duration": {"seconds": hold_duration.seconds},
         "power_recovery_policy": "never",
     }
     decisions = ["/where"]

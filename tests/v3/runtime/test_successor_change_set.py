@@ -27,6 +27,8 @@ from custom_components.heima.v3.adapters.ha.restart_composition import (
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.generations import LayerGenerationRef
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.actuator_staging import ActuatorDefaults
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -3408,6 +3410,123 @@ def _base_with_actuator():
         stage_first_start_change_set(original, area_names={}, states=sample_states()),
         labels=reaction_descriptor_labels(),
     ), original
+
+
+@pytest.mark.parametrize(
+    ("object_id", "kind", "supported"),
+    [
+        ("actuator_defaults", "actuator_defaults", True),
+        (17, "actuator_defaults", False),
+        ("actuator_defaults", "unknown_kind", False),
+    ],
+)
+def test_successor_kind_gate_mcdc(object_id, kind, supported):
+    base, _ = _base_with_actuator()
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": kind,
+        "object_id": object_id,
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"hold_duration": {"seconds": 600}},
+    }
+    change_set = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    if supported:
+        assert decode_successor_change_set(
+            change_set, base
+        ).definitions.actuator_defaults == ActuatorDefaults(Window(600))
+    else:
+        with pytest.raises(StagingFailure) as caught:
+            decode_successor_change_set(change_set, base)
+        binding = (None, None, None) if type(object_id) is int else ("layer2", kind, object_id)
+        assert (
+            caught.value.code,
+            caught.value.field_path,
+            caught.value.owner_layer,
+            caught.value.object_kind,
+            caught.value.object_id,
+        ) == ("unsupported", "/object_kind", *binding)
+
+
+@pytest.mark.spec("CA4-239/S2")
+def test_actuator_defaults_edits_do_not_change_existing_actuator():
+    base, _ = _base_with_actuator()
+    before = tuple(base.registry.actuators.actuators)
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "actuator_defaults",
+        "object_id": "actuator_defaults",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"hold_duration": {"seconds": 600}},
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    assert decoded.definitions.actuator_defaults == ActuatorDefaults(Window(600))
+    assert decoded.definitions.actuators == before
+    updated = stage_change_set_preview(
+        stage_decoded_change_set(decoded),
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
+    )
+    replacement = {
+        **edit,
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint(
+            "actuator_defaults", ActuatorDefaults(Window(600))
+        ),
+        "payload": {"hold_duration": {"seconds": 900}},
+    }
+    revised = decode_successor_change_set(
+        {
+            "base_composed_generation_id": updated.producers.manifest.composed_generation_id,
+            "edits": [replacement],
+        },
+        updated,
+    )
+    assert revised.definitions.actuator_defaults == ActuatorDefaults(Window(900))
+    assert revised.definitions.actuators == before
+
+
+@pytest.mark.spec("CA4-239/S3")
+def test_actuator_hold_replace_does_not_change_house_default():
+    base, original = _base_with_actuator()
+    previous = base.registry.actuators.actuators[0]
+    payload = _payload("actuator", original)
+    payload["actuator_id"] = previous.actuator_id
+    payload["hold_duration"] = {"seconds": 120}
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "actuator",
+        "object_id": previous.actuator_id,
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint("actuator", previous),
+        "payload": payload,
+    }
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+            "edits": [edit],
+        },
+        base,
+    )
+    assert decoded.definitions.actuator_defaults is None
+    assert next(
+        item for item in decoded.definitions.actuators if item.actuator_id == previous.actuator_id
+    ).hold_duration == Window(120)
+    assert all(
+        item == old
+        for item in decoded.definitions.actuators
+        for old in base.registry.actuators.actuators
+        if item.actuator_id == old.actuator_id and item.actuator_id != previous.actuator_id
+    )
 
 
 def _base_with_person():

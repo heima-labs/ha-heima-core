@@ -451,7 +451,9 @@ class HeimaV3Panel extends LitElement {
       const schemas = await Promise.all(kinds.filter(kind => kind !== 'reaction').map(object_kind =>
         this.hass.callWS({type: 'heima/v3/forms/schema', object_kind})));
       const suggestions = await this.hass.callWS({type: 'heima/v3/suggestions/list',
-        show_dismissed: this._showDismissed});
+        show_dismissed: this._showDismissed,
+        ...(this._edits.length ? {change_set: {base_composed_generation_id: this._baseGeneration,
+          edits: this._edits}} : {})});
       const descriptors = this._address.section === 'automations'
         ? (await this.hass.callWS({type: 'heima/v3/reactions/descriptors'})).descriptors : [];
       const persons = ['people', 'notifications'].includes(this._address.section)
@@ -541,9 +543,7 @@ class HeimaV3Panel extends LitElement {
     }
     this._draft = {kind: suggestion.object_kind, id: '', payload, current,
       decisionBaseline: structuredClone(payload),
-      requiredDecisions: suggestion.object_kind === 'actuator'
-        ? [...new Set([...(suggestion.required_decisions || []), '/hold_duration'])]
-        : suggestion.required_decisions || [], question: suggestion.question
+      requiredDecisions: suggestion.required_decisions || [], question: suggestion.question
         ? suggestion.question : null,
       questionAnswer: suggestion.question ? '' : null, suggestion,
       schema: this._formSchemas[suggestion.object_kind]};
@@ -618,9 +618,7 @@ class HeimaV3Panel extends LitElement {
           : decisions;
       this._draft = {...this._draft, payload, suggestion: prefill,
         decisionBaseline: structuredClone(payload),
-        requiredDecisions: draft.kind === 'actuator'
-          ? [...new Set([...decisions, '/hold_duration'])]
-          : producerDecisions,
+        requiredDecisions: producerDecisions,
         question: prefill.question || null, questionAnswer: prefill.question ? '' : null,
         templateLoading: false};
       this._validateDraft();
@@ -1001,7 +999,8 @@ class HeimaV3Panel extends LitElement {
     const payload = savedPayload(current.object_kind, current.definition);
     if (!payload) return;
     this._draft = {kind: current.object_kind, id: current.object_id, payload,
-      descriptor, current, schema: this._formSchemas[current.object_kind]};
+      descriptor, current: current.authored === false ? null : current,
+      schema: this._formSchemas[current.object_kind]};
     this._errors = [];
     this._validationUnavailable = false;
     this._revealDraft();
@@ -2386,7 +2385,7 @@ class HeimaV3Panel extends LitElement {
         ?disabled=${this._loadingData || this._baseGeneration === undefined}
         @click=${() => this._startDraft(kind, descriptor)}>${this._t('add_object',
           {kind: this._t(descriptor.label_key)})}</button>`)
-        : html`<button ?disabled=${this._loadingData || this._baseGeneration === undefined}
+        : kind === 'actuator_defaults' ? '' : html`<button ?disabled=${this._loadingData || this._baseGeneration === undefined}
         @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>`}
     </section>`)}`;
   }
@@ -2513,7 +2512,7 @@ class HeimaV3Panel extends LitElement {
       <h3>${this._t('saved_definition')}</h3>
       <pre class="saved-definition">${JSON.stringify(unwrap(this._selected.definition), null, 2)}</pre>
       <button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</button>
-      <button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</button>
+      ${this._selected.authored === false ? '' : html`<button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</button>`}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, {}, this._errorOwner()).map(error => this._renderError(error))}
       ${this._address.type === 'reaction' ? html`

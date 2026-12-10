@@ -612,6 +612,7 @@ var se = {
   "kind.zone": "Zone",
   "kind.sensor": "Sensor",
   "kind.actuator": "Light",
+  "kind.actuator_defaults": "Default light hold duration",
   "kind.fusion_rule": "Fusion rule",
   "kind.person": "Person",
   "kind.recipient": "Recipient",
@@ -1148,6 +1149,7 @@ var pt = {
   "kind.zone": "Zona",
   "kind.sensor": "Sensore",
   "kind.actuator": "Luce",
+  "kind.actuator_defaults": "Durata predefinita della sospensione luci",
   "kind.fusion_rule": "Regola Fusion",
   "kind.person": "Persona",
   "kind.recipient": "Destinatario",
@@ -1561,7 +1563,7 @@ var F = Object.freeze({
   overview: {},
   todo: {},
   house: { room: !0, opening: !0, zone: !0, map: !1 },
-  devices: { sensor: !0, actuator: !0, fusion_rule: !0 },
+  devices: { sensor: !0, actuator: !0, fusion_rule: !0, actuator_defaults: !0 },
   people: { person: !0, consent_authority: !1 },
   automations: { reaction: !0, proposal: !0, guard_profile: !0 },
   notifications: { recipient: !0 },
@@ -1710,7 +1712,7 @@ function De(n, e = /* @__PURE__ */ new Set()) {
 // frontend/src/forms.js
 var Re = Object.freeze({
   house: ["room", "zone"],
-  devices: ["sensor", "actuator", "fusion_rule"],
+  devices: ["sensor", "actuator", "fusion_rule", "actuator_defaults"],
   people: ["person"],
   automations: ["guard_profile", "reaction", "sensor", "fusion_rule"],
   notifications: ["recipient"]
@@ -2018,6 +2020,8 @@ function de(n, e, t = null) {
         hold_duration: { seconds: 1800 },
         power_recovery_policy: "never"
       };
+    case "actuator_defaults":
+      return { hold_duration: { seconds: 1800 } };
     case "fusion_rule":
       return {
         fusion_id: "",
@@ -2438,7 +2442,7 @@ function Jt(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), Zt = {
+var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:50cd8c95b8063bcd".slice(16), Zt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2739,7 +2743,11 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), 
     try {
       let o = [.../* @__PURE__ */ new Set([...t, "room", "zone", "opening", "sensor", "fusion_rule", "actuator"])], s = await Promise.all(o.map((h) => this.hass.callWS({ type: "heima/v3/objects/list", object_kind: h }))), r = await Promise.all(t.filter((h) => h !== "reaction").map((h) => this.hass.callWS({ type: "heima/v3/forms/schema", object_kind: h }))), a = await this.hass.callWS({
         type: "heima/v3/suggestions/list",
-        show_dismissed: this._showDismissed
+        show_dismissed: this._showDismissed,
+        ...this._edits.length ? { change_set: {
+          base_composed_generation_id: this._baseGeneration,
+          edits: this._edits
+        } } : {}
       }), c = this._address.section === "automations" ? (await this.hass.callWS({ type: "heima/v3/reactions/descriptors" })).descriptors : [], d = ["people", "notifications"].includes(this._address.section) ? await this.hass.callWS({ type: "person/list" }) : null, u = this._address.section === "people" ? await this.hass.callWS({ type: "config/auth/list" }).catch(() => []) : [];
       if (i !== this._loadSerial) return;
       let _ = Te(s);
@@ -2803,7 +2811,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), 
       payload: t,
       current: i,
       decisionBaseline: structuredClone(t),
-      requiredDecisions: e.object_kind === "actuator" ? [.../* @__PURE__ */ new Set([...e.required_decisions || [], "/hold_duration"])] : e.required_decisions || [],
+      requiredDecisions: e.required_decisions || [],
       question: e.question ? e.question : null,
       questionAnswer: e.question ? "" : null,
       suggestion: e,
@@ -2877,7 +2885,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), 
         payload: r,
         suggestion: s,
         decisionBaseline: structuredClone(r),
-        requiredDecisions: t.kind === "actuator" ? [.../* @__PURE__ */ new Set([...c, "/hold_duration"])] : d,
+        requiredDecisions: d,
         question: s.question || null,
         questionAnswer: s.question ? "" : null,
         templateLoading: !1
@@ -3203,7 +3211,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), 
       id: e.object_id,
       payload: i,
       descriptor: t,
-      current: e,
+      current: e.authored === !1 ? null : e,
       schema: this._formSchemas[e.object_kind]
     }, this._errors = [], this._validationUnavailable = !1, this._revealDraft());
   }
@@ -4444,7 +4452,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), 
         @click=${() => this._startDraft(o, s)}>${this._t(
       "add_object",
       { kind: this._t(s.label_key) }
-    )}</button>`) : l`<button ?disabled=${this._loadingData || this._baseGeneration === void 0}
+    )}</button>`) : o === "actuator_defaults" ? "" : l`<button ?disabled=${this._loadingData || this._baseGeneration === void 0}
         @click=${() => this._startDraft(o)}>${this._t("add_object", { kind: this._t(`kind.${o}`) })}</button>`}
     </section>`)}`;
   }
@@ -4572,7 +4580,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcabf214130c4327".slice(16), 
       <h3>${this._t("saved_definition")}</h3>
       <pre class="saved-definition">${JSON.stringify(v(this._selected.definition), null, 2)}</pre>
       <button @click=${() => this._editSelected()}>${this._t("edit_object_button")}</button>
-      <button @click=${() => this._stageRemove()}>${this._t("remove_object_button")}</button>
+      ${this._selected.authored === !1 ? "" : l`<button @click=${() => this._stageRemove()}>${this._t("remove_object_button")}</button>`}
       ${this._validationUnavailable ? l`<p role="alert">${this._t("validation_unavailable")}</p>` : ""}
       ${he(this._errors, {}, this._errorOwner()).map((e) => this._renderError(e))}
       ${this._address.type === "reaction" ? l`

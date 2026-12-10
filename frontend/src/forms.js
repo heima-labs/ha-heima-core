@@ -2,7 +2,7 @@ import {suggestionStaged} from './suggestions.js';
 
 export const formKinds = Object.freeze({
   house: ['room', 'zone'],
-  devices: ['sensor', 'actuator', 'fusion_rule'],
+  devices: ['sensor', 'actuator', 'fusion_rule', 'actuator_defaults'],
   people: ['person'],
   automations: ['guard_profile', 'reaction', 'sensor', 'fusion_rule'],
   notifications: ['recipient'],
@@ -349,6 +349,7 @@ export function newPayload(kind, descriptor, variant = null) {
         hold_scope: 'channel'}], device_id: null, hold_duration: {seconds: 1800},
       power_recovery_policy: 'never',
     };
+    case 'actuator_defaults': return {hold_duration: {seconds: 1800}};
     case 'fusion_rule': return {
       fusion_id: '', inputs: [{fact_type: '', where: room, previous_cycle: false}],
       strategy: {kind: 'formula_strategy', formula_id: PHYSICAL_EVIDENCE, configuration: {

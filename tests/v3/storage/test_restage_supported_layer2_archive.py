@@ -9,8 +9,10 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorChannel,
+    ActuatorDefaults,
     ActuatorDefinition,
     CoreChannelBinding,
 )
@@ -55,7 +57,7 @@ SNAPSHOT = RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "
 HOUSE = Location("casa")
 
 
-def _archive(policy="reconcile"):
+def _archive(policy="reconcile", defaults=None):
     sensor = SensorDefinition(
         stage_sensor_input(
             StagedSensorRead("power", StateReadBinding("binary_sensor.power")),
@@ -88,6 +90,7 @@ def _archive(policy="reconcile"):
             (actuator,),
             (),
             GuestStayDefaults(("living",)),
+            actuator_defaults=defaults,
         ),
         SNAPSHOT,
         core_channel_bindings=(CORE,),
@@ -97,6 +100,25 @@ def _archive(policy="reconcile"):
         StoredLayerDefinition(record.ref, record.definition_bytes)
     )
     return archive, original
+
+
+@pytest.mark.spec("CA4-239/S1")
+@pytest.mark.spec("CA4-239/S2")
+def test_optional_actuator_defaults_restage_without_field_and_round_trip_authored_value():
+    old_archive, old = _archive()
+    assert (
+        restage_supported_layer2_archive(
+            old_archive, SNAPSHOT, core_channel_bindings=(CORE,)
+        ).actuator_defaults
+        is None
+    )
+    authored_archive, authored = _archive(defaults=ActuatorDefaults(Window(600)))
+    resumed = restage_supported_layer2_archive(
+        authored_archive, SNAPSHOT, core_channel_bindings=(CORE,)
+    )
+    assert resumed.actuator_defaults == ActuatorDefaults(Window(600))
+    assert resumed.definition_bytes == authored.definition_bytes
+    assert old.actuator_defaults is None
 
 
 @pytest.mark.parametrize("policy", ["never", "reconcile", "require_confirmation"])

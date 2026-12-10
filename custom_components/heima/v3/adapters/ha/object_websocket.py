@@ -6,6 +6,7 @@ from dataclasses import asdict
 from importlib import import_module
 from typing import Protocol, TypedDict, cast
 
+from ...runtime.actuator_staging import ActuatorDefaults
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.change_set_staging import decode_change_set
 from ...runtime.configuration_suggestions import (
@@ -38,6 +39,7 @@ _OBJECT_KINDS = frozenset(
         "person",
         "declared_context_source",
         "guest_stay_defaults",
+        "actuator_defaults",
         "sensor",
         "fusion_rule",
         "actuator",
@@ -149,6 +151,22 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         definitions = registry.persons.by_person_id
     elif kind == "actuator":
         definitions = registry.actuators.by_id
+    elif kind == "actuator_defaults":
+        defaults = registry.actuator_defaults
+        return [
+            {
+                "object_kind": kind,
+                "object_id": kind,
+                "definition": encode_layer2_definition(
+                    kind, ActuatorDefaults() if defaults is None else defaults
+                ),
+                "fingerprint": None
+                if defaults is None
+                else object_definition_fingerprint(kind, defaults),
+                "authored": defaults is not None,
+                "editable_fields": None,
+            }
+        ]
     else:
         return []
     return [
@@ -260,8 +278,35 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 registry.persons.persons,
                 registry.sensors.sensors,
                 registry.actuators.actuators,
+                registry.actuator_defaults,
             )
         )
+        if "change_set" in message:
+            try:
+                decoded = (
+                    decode_change_set(message["change_set"])
+                    if active is None
+                    else decode_successor_change_set(
+                        message["change_set"],
+                        active,
+                        consent_authority_person_ids=await runtime.consent_authority_person_ids(),
+                    )
+                )
+            except StaleChangeSetBase as stale:
+                connection.send_error(cast(int, message["id"]), "conflict", str(stale))
+                return
+            except StagingFailure as failure:
+                connection.send_error(cast(int, message["id"]), failure.code, str(failure))
+                return
+            definitions = decoded.definitions
+            generation = SuggestionGeneration(
+                definitions.rooms,
+                definitions.zones,
+                definitions.persons,
+                definitions.sensors,
+                definitions.actuators,
+                definitions.actuator_defaults,
+            )
         suggestions = compute_configuration_suggestions(generation, snapshot_suggestion_ha(_hass))
         dismissed = await dismissals.retain(frozenset(item.key for item in suggestions))
         show_dismissed = message.get("show_dismissed", False) is True
@@ -320,6 +365,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     definitions.persons,
                     definitions.sensors,
                     definitions.actuators,
+                    definitions.actuator_defaults,
                 )
                 layer5_edits = decoded.layer5_edits
             else:
@@ -333,6 +379,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                         registry.persons.persons,
                         registry.sensors.sensors,
                         registry.actuators.actuators,
+                        registry.actuator_defaults,
                     )
                 )
                 layer5_edits = ()
@@ -379,6 +426,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             "guard_profile",
             "declared_context_source",
             "guest_stay_defaults",
+            "actuator_defaults",
             "recipient",
         }:
             connection.send_error(message["id"], "invalid_format", "Unknown form kind")
@@ -458,6 +506,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 registry.persons.persons,
                 registry.sensors.sensors,
                 registry.actuators.actuators,
+                registry.actuator_defaults,
             )
         )
         snapshot = snapshot_suggestion_ha(_hass)
@@ -559,6 +608,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             {
                 "type": "heima/v3/suggestions/list",
                 voluptuous.Optional("show_dismissed", default=False): bool,
+                voluptuous.Optional("change_set"): dict,
             }
         )(websocket_api.require_admin(websocket_api.async_response(list_suggestions))),
     )

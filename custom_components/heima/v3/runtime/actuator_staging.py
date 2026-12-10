@@ -20,6 +20,19 @@ type PowerRecoveryPolicy = Literal["reconcile", "never", "require_confirmation"]
 type HoldScope = Literal["channel", "changed_facets"]
 
 
+@dataclass(frozen=True, slots=True)
+class ActuatorDefaults:
+    hold_duration: Window = Window(1800)
+
+    def __post_init__(self) -> None:
+        try:
+            Window.__post_init__(self.hold_duration)
+        except (TypeError, ValueError) as error:
+            raise StagingFailure(
+                "invalid_value", "/hold_duration", "Hold duration must be positive"
+            ) from error
+
+
 def _identifier(value: str, label: str, path: str | None = None) -> None:
     if not value:
         raise StagingFailure("required", path, f"{label} must be nonempty")

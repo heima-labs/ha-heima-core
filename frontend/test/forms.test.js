@@ -203,7 +203,7 @@ const descriptor = {
 
 test('all approved lab kinds have complete form starters and correct owners', () => {
   const kinds = [...new Set(Object.values(formKinds).flat())];
-  assert.deepEqual(kinds, ['room', 'zone', 'sensor', 'actuator', 'fusion_rule', 'person',
+  assert.deepEqual(kinds, ['room', 'zone', 'sensor', 'actuator', 'fusion_rule', 'actuator_defaults', 'person',
     'guard_profile', 'reaction', 'recipient']);
   for (const kind of kinds) {
     const payload = newPayload(kind, descriptor);

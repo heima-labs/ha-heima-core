@@ -54,6 +54,17 @@ function panelWith(payload) {
   return panel;
 }
 
+test('CA4-239/S2: un-authored defaults edit stages as add', () => {
+  const panel = panelWith({});
+  panel._selected = {object_kind: 'actuator_defaults', object_id: 'actuator_defaults',
+    definition: {hold_duration: {seconds: 1800}}, authored: false};
+  panel._formSchemas.actuator_defaults = {object_kind: 'actuator_defaults', fields: []};
+  panel._revealDraft = () => {};
+  panel._editSelected();
+  assert.equal(panel._draft.current, null);
+  assert.deepEqual(panel._draft.payload, {hold_duration: {seconds: 1800}});
+});
+
 function diagnosticsPanel(callWS) {
   const panel = panelWith({});
   panel._diagnosticsWindow = '24h';
@@ -778,7 +789,7 @@ test('CA4-198/S7, CA4-215/S2: Actuator question and inapplicable reason stay by 
     required_decisions: ['/where'], question: 'question.layer2.channel.ha_switch_v1'})};
   await panel._prefillTemplateEntity('switch.x');
   assert.equal(panel._draft.question, 'question.layer2.channel.ha_switch_v1');
-  assert.deepEqual(panel._draft.requiredDecisions, ['/where', '/hold_duration']);
+  assert.deepEqual(panel._draft.requiredDecisions, ['/where']);
   panel.hass = {callWS: async () => { throw {code: 'template_not_applicable',
     message: 'template_not_applicable.rule_mismatch'}; }};
   await panel._prefillTemplateEntity('switch.y');

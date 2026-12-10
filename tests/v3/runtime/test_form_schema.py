@@ -107,7 +107,7 @@ def test_purpose_templates_match_layer2_rules_and_filters():
         ("floor", True, False, 0, (0, True, False)),
         ("unit", False, True, None, (None, True, False)),
         ("display_name", False, True, None, (None, True, False)),
-        ("physical_evidence_admission", False, True, None, (None, False, True)),
+        ("physical_evidence_admission", False, True, None, (None, False, False)),
         ("physical_evidence_vacancy", False, True, None, ("required", True, False)),
         ("reliability", False, False, None, (1.0, True, False)),
         ("recovery_observation", False, False, None, ("none", True, False)),
@@ -119,6 +119,21 @@ def test_field_classification_contract(name, has_default, nullable, initial, exp
     assert (
         _classification(name, has_default=has_default, nullable=nullable, default=initial)
         == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("has_default", "nullable", "required"),
+    [(False, False, True), (True, False, False), (False, True, False)],
+)
+def test_required_field_mcdc(has_default, nullable, required):
+    from custom_components.heima.v3.runtime.form_schema import _classification
+
+    assert (
+        _classification(
+            "unconfigured_field", has_default=has_default, nullable=nullable, default=None
+        )[2]
+        is required
     )
 
 
@@ -179,7 +194,9 @@ def test_choices_defaults_advanced_and_ha_pickers():
     sensor = form_schema("sensor")
     assert _field(sensor.fields, "/fact_type").widget == "text"
     admission = _field(sensor.fields, "/physical_evidence_admission")
-    assert admission.required_decision and admission.default is None
+    assert not admission.required_decision and admission.default is None
+    defaults = form_schema("actuator_defaults")
+    assert _field(defaults.fields, "/hold_duration").default == {"seconds": 1800}
     vacancy = _field(sensor.fields, "/physical_evidence_vacancy")
     assert vacancy.choices == ("required", "sufficient")
     assert vacancy.default == "required"

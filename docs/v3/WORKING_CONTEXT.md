@@ -112,30 +112,32 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-1 (CA4-239 D2–D4), complete (2026-12-10)
+## Current slice — GOAL-2 (CA4-239 D1), complete (2026-12-10)
 
-Base `393ebc52`, planning `e640214e`. D2 occupancy evidence prefill now supplies
-`immediate` and has no admission required decision; a bare Sensor form still
-requires admission. D3 goal choice stages or reuses the Room guard profile.
-D4 preview retries after each bound staging failure and returns errors in
-canonical edit order, suppressing missing references to failed edits. Changed
-preview websocket, occupancy prefill, panel source and bundle, Python and Node
-tests, reconciliation and handoff. Focused Python 73 passed, Node 15 passed;
-full gate 6,371 passed, two skipped, Ruff format/check, mypy, economy and diff
-passed. Node suite 194 passed; panel build passed. Spec coverage sees S4/S8/S9;
-S5–S7 pass in Node but are not counted by its Python marker scan. C-08 mutmut
-exempt: admin preview, suggestions and panel presentation, no persistence,
-safety or authority logic. Compound-decision script reports zero changed
-decisions. Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`. No open spec question. Next: GOAL-2 D1
-`ActuatorDefaults` in a new session; no push, merge or deployment in GOAL-1.
+Base `f63f9bd5`, planning `e640214e`. An optional authored `ActuatorDefaults`
+is archived and staged with Layer 2; absent means a 1,800 s prefill only.
+Singleton add/replace/remove use generation fingerprints. New Actuator
+suggestions and templates read the candidate default; existing Actuators do
+not change. Devices lists the editable singleton. The panel no longer asks
+for a hold decision, and the Sensor schema no longer marks the prefilled
+admission as a required decision. Changed Layer-2 runtime, archive, HA object
+API, panel source/bundle and locales, tests, reconciliation and this handoff.
+Full gate: 6,388 passed, two skipped; Ruff format/check, mypy, economy and
+diff passed. Node: 195 passed; panel build passed. C-08 mutmut not run: saved
+metadata lists over 300 mutants for the selected archive and staging functions;
+C-09(a) parametrized rows cover all three listed compound decisions. CA4-239
+S1–S3 covered; S5–S7 have Node tests from GOAL-1 but are invisible to the
+Python marker scanner. S10 remains for Claude's clean-HA run. No open spec
+question or unresolved decision. Preserve unrelated untracked `audit.json`,
+`audit_home.json`, and `docs/assets/heima-avatar-kit/`. Next: Claude runs
+CA4-239 S10 on a clean HA; no push, merge, or deployment in GOAL-2.
 
-Spec digest: L2 §3.4 occupancy evidence: both kinds prefill editable `immediate`;
-Room and kind remain decisions, vacancy stays `required`. L8 §6.5 goal guard:
-reuse exactly one active or pending-add profile of the Room, else add the next
-available `<room_id>_guards[_n]` with no bindings. L8 §6.3 preview: first error
-of each failing edit in canonical order; errors caused only by a failed edit
-are omitted. CA4-239 S4–S9 belong to this slice; S1–S3/S10 to GOAL-2.
+Spec digest: L2 §6.1 house `ActuatorDefaults.hold_duration` defaults to
+`Window(1800)`, prefill only; authored value belongs to the Layer-2 generation.
+L8 §6.2 `actuator_defaults` is editable; singleton id is `actuator_defaults`,
+with add/replace/remove and exact fingerprints. L8 §6.5 Actuator suggestions
+prefill the hold and leave Room to the administrator. CA4-239 S10 is the
+remaining clean-HA acceptance scenario.
 
 ## Previous slice — FIX-GOALS-EMPTY, complete (2026-12-10)
 

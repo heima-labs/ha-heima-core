@@ -19,7 +19,7 @@ from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
 from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
-from .actuator_staging import ActuatorDefinition
+from .actuator_staging import ActuatorDefaults, ActuatorDefinition
 from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fusion_staging import FactRef, FusionRule, fact_ref_key_bytes
 from .mapping_interpretation import (
@@ -99,6 +99,7 @@ _KINDS = {
     "sensor": _Sensor,
     "fusion_rule": FusionRule,
     "actuator": ActuatorDefinition,
+    "actuator_defaults": ActuatorDefaults,
     "person": Person,
 }
 

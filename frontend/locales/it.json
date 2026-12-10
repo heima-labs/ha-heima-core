@@ -125,6 +125,7 @@
   "kind.zone": "Zona",
   "kind.sensor": "Sensore",
   "kind.actuator": "Luce",
+  "kind.actuator_defaults": "Durata predefinita della sospensione luci",
   "kind.fusion_rule": "Regola Fusion",
   "kind.person": "Persona",
   "kind.recipient": "Destinatario",

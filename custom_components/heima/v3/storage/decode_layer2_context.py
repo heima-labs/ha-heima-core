@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from ..contracts.timing import Window
+from ..runtime.actuator_staging import ActuatorDefaults
 from ..runtime.declared_context_staging import (
     DeclaredContextCalendarSource,
     DeclaredContextFactType,
@@ -21,6 +23,7 @@ class DecodedContextDefinitions:
     person_sources: tuple[HAPersonSource, ...]
     calendar_sources: tuple[DeclaredContextCalendarSource, ...]
     guest_stay_defaults: GuestStayDefaults
+    actuator_defaults: ActuatorDefaults | None
 
 
 def _record(value: object, kind: str, expected_fields: frozenset[str]) -> dict[str, object]:
@@ -115,4 +118,19 @@ def decode_layer2_context_definitions(
         frozenset({"guest_room_ids"}),
     )
     defaults = GuestStayDefaults(_strings(default_fields["guest_room_ids"]))
-    return DecodedContextDefinitions(persons, person_sources, sources, defaults)
+    actuator_fields = inventories.get("actuator_defaults")
+    if actuator_fields is None:
+        actuator_defaults = None
+    else:
+        row = _record(
+            actuator_fields,
+            f"{ActuatorDefaults.__module__}.{ActuatorDefaults.__qualname__}",
+            frozenset({"hold_duration"}),
+        )
+        window = _record(
+            row["hold_duration"],
+            f"{Window.__module__}.{Window.__qualname__}",
+            frozenset({"seconds"}),
+        )
+        actuator_defaults = ActuatorDefaults(Window(cast(float, window["seconds"])))
+    return DecodedContextDefinitions(persons, person_sources, sources, defaults, actuator_defaults)

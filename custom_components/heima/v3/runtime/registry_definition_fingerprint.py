@@ -91,6 +91,8 @@ def canonical_registry_definition(
         definition_projection["$fields"].pop("generated_stability")
     if not definitions.persons:
         definition_projection["$fields"].pop("person_sources")
+    if definitions.actuator_defaults is None:
+        definition_projection["$fields"].pop("actuator_defaults")
     projection = {
         "definitions": definition_projection,
         "resolved_execution": {

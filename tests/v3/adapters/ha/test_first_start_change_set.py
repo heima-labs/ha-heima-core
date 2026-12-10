@@ -69,6 +69,20 @@ def test_room_and_casa_have_independent_semantic_claims():
     }
 
 
+@pytest.mark.spec("CA4-239/S2")
+def test_first_start_accepts_authored_actuator_defaults():
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "actuator_defaults",
+        "object_id": "actuator_defaults",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"hold_duration": {"seconds": 600}},
+    }
+    decoded = decode_change_set({"base_composed_generation_id": None, "edits": [edit]})
+    assert decoded.definitions.actuator_defaults.hold_duration == Window(600)
+
+
 def test_physical_room_fusion_stages_exact_semantic_claim():
     candidate = stage_first_start_change_set(
         physical_room_change_set(), area_names={}, states=sample_states()

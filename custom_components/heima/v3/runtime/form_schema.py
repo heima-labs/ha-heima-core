@@ -18,7 +18,7 @@ from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.location import Location
 from ..contracts.timing import Window
 from . import reaction_guard_capabilities
-from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel
+from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel, ActuatorDefaults
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
 from .formula_registry import RegisteredFormula
@@ -152,7 +152,6 @@ _PICKERS = {
     "device_id": HAPickerFilter("device"),
     "ha_person_id": HAPickerFilter("person"),
 }
-_REQUIRED_DECISIONS = frozenset({"physical_evidence_admission"})
 _ADVANCED = frozenset(
     {
         "room_id",
@@ -515,7 +514,9 @@ def _classification(
     name: str, *, has_default: bool, nullable: bool, default: object
 ) -> tuple[object, bool, bool]:
     advanced = has_default or nullable or name in _ADVANCED
-    required = name in _REQUIRED_DECISIONS or (not has_default and not nullable)
+    if name == "physical_evidence_admission":
+        advanced = False
+    required = not has_default and not nullable
     if name == "physical_evidence_vacancy" and default is None:
         default, advanced, required = "required", True, False
     if name == "reliability" and default is None:
@@ -782,6 +783,7 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
         "recipient": NotificationRecipient,
         "declared_context_source": DeclaredContextCalendarSource,
         "guest_stay_defaults": GuestStayDefaults,
+        "actuator_defaults": ActuatorDefaults,
     }
     cls = roots[kind]
     templates: tuple[PurposeTemplate, ...] = ()
