@@ -714,10 +714,13 @@ administrators (N4a, N4b). N3, N5 and N8 reach testers as beta updates. Target: 
 item that changes a contract needs a CA4 first.
 
 Gaps found on 2026-12-02 (implementation `af1733a3`):
-1. **Packaging.** No `hacs.json`; `manifest.json` has version `3.0.0-dev`, empty `codeowners`
-   and a `documentation` URL on a personal repository; `README.md` still says the checkout is
-   not an installable integration. Add HACS packaging, a release and versioning procedure for
-   beta builds, and a V3 README.
+1. **Packaging — done in B0-PKG (2026-12-10).** HACS packaging, beta manifest,
+   V3 README, release procedure and previous-build fixture test. D-PKG-1: testers
+   install from `heima-labs/ha-heima-core`; the developer makes it public.
+   D-PKG-2: feedback uses that repository's GitHub Issues and the System
+   diagnostics download. D-PKG-3: PEP 440 versions `3.0.0b<N>` use tags
+   `v3.0.0b<N>` and GitHub pre-releases. No tag or release is created by this
+   implementation slice.
 2. **Remote support.** No HA diagnostics platform (`diagnostics.py`): a tester cannot download a
    state snapshot. Already specified: Layer 8 §14.1 "Downloadable diagnostics" (CA4-115), with the
    System "Download" button and HA's standard "Download diagnostics"; an implementation slice, no

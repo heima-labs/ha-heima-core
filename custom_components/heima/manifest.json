@@ -1,10 +1,11 @@
 {
   "domain": "heima",
   "name": "Heima V3",
-  "version": "3.0.0-dev",
-  "documentation": "https://github.com/StefanoIOD/ha-heima-component",
+  "version": "3.0.0b1",
+  "documentation": "https://github.com/heima-labs/ha-heima-core",
+  "issue_tracker": "https://github.com/heima-labs/ha-heima-core/issues",
   "requirements": ["rfc8785==0.1.4"],
-  "codeowners": [],
+  "codeowners": ["@HeimaLabsWorker"],
   "config_flow": true,
   "single_config_entry": true
 }

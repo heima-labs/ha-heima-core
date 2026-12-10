@@ -1,0 +1,43 @@
+name: V3 beta feedback
+description: Report a problem with a Heima V3 beta build
+labels: ["bug", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Download the diagnostics file in Heima's admin panel under System → Download,
+        then attach the file below. Review it before sharing: it is pseudonymized,
+        but other Heima IDs and Home Assistant entity IDs remain for debugging.
+  - type: input
+    id: heima-version
+    attributes:
+      label: Heima version
+      placeholder: 3.0.0b1
+    validations:
+      required: true
+  - type: input
+    id: ha-version
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Include the steps that led to the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: Drag and drop the downloaded JSON file here. Review it before submitting.
+    validations:
+      required: true

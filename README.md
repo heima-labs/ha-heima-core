@@ -1,27 +1,35 @@
-# Heima V3 implementation
+# Heima V3 beta
 
-This worktree builds Heima V3 from scratch. Payload validation/freezing, canonical JSON, temporal contracts and the process-local
-AtJob dispatcher are implemented;
-the Home Assistant lifecycle adapter is not implemented.
-This checkout is not an installable Home Assistant integration yet: there is no
-V3 manifest, config flow or deployment workflow.
+Heima is a Home Assistant integration for describing rooms, people, sensors and
+actuators, then using reviewed Reactions to respond to house observations. This
+beta includes an administrator panel with configuration suggestions, room and
+house occupancy, light Reactions with ambient darkness and exit delay, manual
+command handling, panel consent and system health notifications to administrators.
+Learning and further notification options are planned for later beta updates.
 
-Start with [AGENTS.md](AGENTS.md) and [working context](docs/v3/WORKING_CONTEXT.md).
-Use the current specifications in `../ha-heima-component-v3-planning`; inherited
-specification copies and V2 documentation here are historical reference.
+## Install the beta
+
+1. In HACS, add `heima-labs/ha-heima-core` as a custom repository of type
+   **Integration**.
+2. Enable **Show beta versions** in HACS, select the latest `3.0.0b<N>` beta and
+   download it.
+3. Restart Home Assistant, then add Heima under **Settings → Devices & services →
+   Add integration**.
+
+The repository must be public before testers can install it. Beta builds are
+published as GitHub pre-releases.
+
+## Report a problem
+
+Open the [V3 beta feedback form](https://github.com/heima-labs/ha-heima-core/issues/new/choose).
+In Heima's admin panel, open **System → Download** and attach the downloaded
+diagnostics file. Review the file before sharing it: person and recipient details
+are pseudonymized, while other Heima IDs and HA entity IDs remain for debugging.
+
+Heima keeps house history locally; see the [privacy note](docs/guides/v3/privacy.md).
 
 ## Development
 
-Use the native Python 3.14.5 environment and pinned tools documented in
-[TEST_ENVIRONMENT.md](docs/v3/TEST_ENVIRONMENT.md), with `pytest-v3.ini`,
-`ruff-v3.toml` and `mypy-v3.ini`. Install both runtime and development locks.
-Behavioral test design/results: [payloads](docs/v3/testing/PAYLOAD_CONTRACT.md),
-[temporal contracts](docs/v3/testing/TIMING_CONTRACT.md),
-[AtJob dispatch](docs/v3/testing/ATJOB_DISPATCH.md).
-Git and deployment policies still await review. The inherited V2 CI, tests and
-operational scripts have been removed from this branch; a V3 CI and deploy target
-will be designed separately.
-
-V2 remains in `../ha-heima-component` and Git history. Do not import its runtime,
-configuration, stores or learning into V3. Small pure functions may be reused only
-after checking their semantics and dependencies against the V3 contract.
+Implementation rules and the current slice are in [AGENTS.md](AGENTS.md) and
+[WORKING_CONTEXT.md](docs/v3/WORKING_CONTEXT.md). The [release procedure](docs/v3/RELEASE.md)
+covers each beta. Current V3 specifications live in the separate planning worktree.

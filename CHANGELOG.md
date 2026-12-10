@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.0.0b1] — beta preparation
+
+- First V3 closed beta: administrator configuration suggestions, room and house
+  occupancy, light Reactions with ambient darkness and exit delay, manual command
+  handling, panel consent and administrator system health notifications.
+- HACS custom-repository packaging, System diagnostics download and a V3 beta
+  feedback form. Later betas will add learning and further notification options.
+
+The entries below describe the earlier V2 line; V3 does not migrate V2 data.
+
 ## [0.18.0] — 2026-08-27
 
 - House State Learning Completion Viz (Phase AW, AW1-3): a 7×24 (weekday × hour_bucket) matrix in

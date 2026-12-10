@@ -110,27 +110,26 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — RH (CA4-237, CA4-236 S11), complete (2026-12-10)
+## Current slice — B0-PKG, complete (2026-12-10)
 
-Base `72570277`, planning `62b2a9f7`. Changed HA setup, recurrence, active
-cycle, probe and diagnostics; resource owner/publication ports and focused tests.
-Full gate: 6,354 passed, one skipped; Ruff format/check, mypy, economy and diff
-check passed. CA4-237 S1–S5/S7/S8 and CA4-236 S11 are covered; S6 is I9,
-S14 awaits Layer 5. C-09 scanner: zero compound decisions. C-08 mutmut exempt:
-health telemetry is not persistence, safety or authority logic. No open spec
-question or approved implementation decision. Preserve unrelated untracked
-audit/avatar files. Next: start I9 in a new chat after this commit.
+Base `e74b11ba`, planning `62b2a9f7`. Changed manifest, HACS metadata, V3
+README, issue templates, changelog, B0 plan, release procedure and previous-beta
+fixture test/directory. `start_ha_runtime(path)` loads a stored committed
+composition; no SIZE gap. Full gates: 6,354 passed, two skipped; Ruff, mypy,
+economy, diff and compound-decision checks passed. Node: 190 passed; build
+passed. The new compatibility test skips for b1 because no previous beta exists.
+No CA4 scenarios, open spec question or unresolved decision. C-08 mutmut exempt:
+packaging and test wiring change no persistence, safety or authority logic.
+Preserve unrelated untracked audit/avatar and `docs/guides/v3/` files. Next:
+developer handles B0 guide/privacy, then requests clean-HA acceptance and the
+separately authorized home deployment and release steps.
 
-Spec digest: L0 §9 refresh once at bootstrap and once per §4.4 60-second
-continuity tick, off-loop, at most one in flight; an in-flight tick is a failed
-refresh and is published without replay. Probe failure keeps the last reading;
-unsupported fields are absent with capabilities unset, not a failure. `probe_stale`
-is inactive before first publication, opens on failure and closes on success.
-Each publication recomputes `max(32 MiB, 5% × enforceable limit)` (§4.6).
-Cycles record one O(1) sample at meaningful intake/result commit. L0 §10 and
-L8 §14.1 require latest snapshot, source, capabilities/freshness, field absence
-and reasons, effective limits, latency distribution and last failure in diagnostics.
-CA4-237 S6 is I9; CA4-236 S14 awaits the Layer-5 follow-up.
+Spec digest: B0 plan scope is configuration suggestions, room/casa occupancy,
+light Reactions, manual control, panel consent and admin health notifications.
+L8 §14.1 System Download provides pseudonymized JSON; other Heima IDs and HA
+entity IDs remain. L0 §4.7 and CODE_RULES require committed configuration to
+survive beta upgrades. D-PKG-1–3 specify repository, feedback and beta version
+format. No behavior changes or CA4 scenarios in this slice.
 
 ## Previous slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
 
