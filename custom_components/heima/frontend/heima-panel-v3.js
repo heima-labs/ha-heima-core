@@ -576,6 +576,8 @@ var se = {
   other_devices_in_room: "Other devices in this room ({count})",
   goal_needs: "Devices for this goal",
   add_goal_for_room: "Add a goal for a Room",
+  "goals.none_offered": "No goal is available yet: add a device to a room.",
+  "goals.load_error": "Could not load goals.",
   skip_goals: "Skip",
   restore_suggestion: "Restore",
   accept_group: "Accept all {count}",
@@ -1110,6 +1112,8 @@ var pt = {
   other_devices_in_room: "Altri dispositivi in questa stanza ({count})",
   goal_needs: "Dispositivi per questo obiettivo",
   add_goal_for_room: "Aggiungi un obiettivo per una stanza",
+  "goals.none_offered": "Nessun obiettivo disponibile: aggiungi un dispositivo a una stanza.",
+  "goals.load_error": "Impossibile caricare gli obiettivi.",
   skip_goals: "Salta",
   restore_suggestion: "Ripristina",
   accept_group: "Accetta tutti: {count}",
@@ -2434,7 +2438,7 @@ function Jt(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), Zt = {
+var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:45110a454d311f1f".slice(16), Zt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2473,6 +2477,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), 
     _suggestionSelection: { state: !0 },
     _edits: { state: !0 },
     _goalsByRoom: { state: !0 },
+    _goalsError: { state: !0 },
     _draftNeeds: { state: !0 },
     _selected: { state: !0 },
     _renameName: { state: !0 },
@@ -2514,7 +2519,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), 
     _diagnosticsError: { state: !0 }
   };
   constructor() {
-    super(), this._session = null, this._info = null, this._infoError = !1, this._diagnosticsWindow = "24h", this._diagnosticsBusy = !1, this._diagnosticsError = !1, this._reachable = !1, this._address = ne(window.location.href), this._loading = !1, this._items = {}, this._suggestions = [], this._showDismissed = !1, this._suggestionSelection = [], this._goalsByRoom = {}, this._goalsSerial = 0, this._draftNeeds = [], this._reactionItems = [], this._selected = null, this._renameName = "", this._renameGroup = "", this._groupLabels = {}, this._openGroupKey = null, this._draft = null, this._producerFlow = null, this._deviceFlow = null, this._draftNeed = null, this._needSerial = 0, this._deviceEntities = [], this._producerEntities = [], this._errors = [], this._dataError = !1, this._descriptors = [], this._formSchemas = {}, this._haPersons = [], this._haUsers = [], this._personPickerItems = () => this._haPersons.map((e) => ({ id: e.id, primary: e.name })), this._validationUnavailable = !1, this._loadingData = !1, this._edits = [], this._baseGeneration = void 0, this._loadSerial = 0, this._validateSerial = 0, this._preview = null, this._changeError = null, this._conflicts = [], this._busyChange = !1, this._operationId = null, this._overview = null, this._todo = null, this._readError = !1, this._setupStep = void 0, this._setupActive = !1, this._goalsSkipped = !1, this._authoritySelection = null, this._dispositionChoices = {}, this._pendingAction = null, this._actionError = null, this._busyAction = !1, this._toast = null, this._onBeforeUnload = (e) => {
+    super(), this._session = null, this._info = null, this._infoError = !1, this._diagnosticsWindow = "24h", this._diagnosticsBusy = !1, this._diagnosticsError = !1, this._reachable = !1, this._address = ne(window.location.href), this._loading = !1, this._items = {}, this._suggestions = [], this._showDismissed = !1, this._suggestionSelection = [], this._goalsByRoom = {}, this._goalsError = !1, this._goalsSerial = 0, this._draftNeeds = [], this._reactionItems = [], this._selected = null, this._renameName = "", this._renameGroup = "", this._groupLabels = {}, this._openGroupKey = null, this._draft = null, this._producerFlow = null, this._deviceFlow = null, this._draftNeed = null, this._needSerial = 0, this._deviceEntities = [], this._producerEntities = [], this._errors = [], this._dataError = !1, this._descriptors = [], this._formSchemas = {}, this._haPersons = [], this._haUsers = [], this._personPickerItems = () => this._haPersons.map((e) => ({ id: e.id, primary: e.name })), this._validationUnavailable = !1, this._loadingData = !1, this._edits = [], this._baseGeneration = void 0, this._loadSerial = 0, this._validateSerial = 0, this._preview = null, this._changeError = null, this._conflicts = [], this._busyChange = !1, this._operationId = null, this._overview = null, this._todo = null, this._readError = !1, this._setupStep = void 0, this._setupActive = !1, this._goalsSkipped = !1, this._authoritySelection = null, this._dispositionChoices = {}, this._pendingAction = null, this._actionError = null, this._busyAction = !1, this._toast = null, this._onBeforeUnload = (e) => {
       Pt(this._edits) && (e.preventDefault(), e.returnValue = "");
     }, this._onPopState = () => {
       this._selected = null, this._address = ne(window.location.href);
@@ -2619,9 +2624,9 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), 
         room_id: s.id,
         change_set: $(this._baseGeneration, this._edits)
       })));
-      e === this._goalsSerial && (this._goalsByRoom = Object.fromEntries(i.map((s, r) => [s.id, o[r]])));
+      e === this._goalsSerial && (this._goalsByRoom = Object.fromEntries(i.map((s, r) => [s.id, o[r]])), this._goalsError = !1);
     } catch {
-      e === this._goalsSerial && (this._goalsByRoom = {});
+      e === this._goalsSerial && (this._goalsError = !0);
     }
   }
   _chooseGoal(e, t) {
@@ -3995,7 +4000,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), 
         this._edits || [],
         (p) => this._t(p),
         d
-      ) : this._t(`choice.${o}.${h}`)}</option>`)}</select>
+      ) : this._t(`choice.${o}.${h}`) || h}</option>`)}</select>
         ${this._renderErrors(i)}</label>${e.requirement?.fusion && !r ? l`
           <button @click=${() => this._startProducerFlow(i, e.requirement)}
             >${this._t("create_from_ha_entity")}</button>` : ""}
@@ -4415,7 +4420,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), 
     return l`${this._renderSuggestions(e)}${e === "automations" ? this._renderGoals() : ""}${i.map((o) => l`<section class="object-list">
       <h3>${this._t(`kind.${o}`)}</h3>
       ${(o === "reaction" ? [] : this._items[o] || []).map((s) => l`<button class="item"
-        @click=${() => this._navigate(e, o, s.object_id)}>${s.object_id}</button>`)}
+        @click=${() => this._navigate(e, o, s.object_id)}>${s.definition?.display_name || s.object_id}</button>`)}
       ${o === "reaction" ? this._descriptors.map((s) => l`<button
         ?disabled=${this._loadingData || this._baseGeneration === void 0}
         @click=${() => this._startDraft(o, s)}>${this._t(
@@ -4426,12 +4431,13 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:aa09f7b5f799f340".slice(16), 
     </section>`)}`;
   }
   _renderGoals() {
-    let e = I("room", this._items, this._edits);
+    let e = I("room", this._items, this._edits).filter((t) => this._goalsByRoom?.[t.id]?.goals?.length > 0);
     return l`<section class="object-list"><h3>${this._t("add_goal_for_room")}</h3>
-      ${e.map((t) => l`<div><h4>${this._t("suggested_room", { id: t.id })}</h4>
+      ${this._goalsError ? l`<div role="alert">${this._t("goals.load_error")}
+        <button @click=${() => this._loadGoals()}>${this._t("retry")}</button></div>` : e.length ? e.map((t) => l`<div><h4>${t.definition?.display_name || t.id}</h4>
         ${(this._goalsByRoom?.[t.id]?.goals || []).map((i) => l`<button
           @click=${() => this._chooseGoal(t.id, i)}>${this._t(i.label_key)}</button>`)}
-      </div>`)}
+      </div>`) : l`<p>${this._t("goals.none_offered")}</p>`}
       ${this._setupActive && this._setupStep === "automations" ? l`<button @click=${() => this._skipGoals()}>${this._t("skip_goals")}</button>` : ""}
     </section>`;
   }

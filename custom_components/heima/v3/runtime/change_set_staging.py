@@ -27,6 +27,7 @@ from .room_staging import Room
 from .sensor_staging import SensorDefinition
 from .staging_error import StagingFailure
 from .topology_staging import Opening
+from .zone_staging import Zone
 
 _EDIT_FIELDS = frozenset(
     {
@@ -92,6 +93,10 @@ def _opening(value: object) -> Opening:
     return cast(Opening, decode_layer2_definition("opening", value))
 
 
+def _zone(value: object) -> Zone:
+    return cast(Zone, decode_layer2_definition("zone", value))
+
+
 def _sensor(value: object) -> SensorDefinition:
     return cast(SensorDefinition, decode_layer2_definition("sensor", value))
 
@@ -129,6 +134,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
             "Edited object is absent from the session change set",
         )
     rooms: list[Room] = []
+    zones: list[Zone] = []
     openings: list[Opening] = []
     sensors: list[SensorDefinition] = []
     fusions: list[FusionRule] = []
@@ -186,6 +192,13 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
                         "Opening edit id differs from its definition",
                     )
                 openings.append(opening)
+            elif kind == "zone":
+                zone = _zone(edit["payload"])
+                if zone.zone_id != object_id:
+                    raise StagingFailure(
+                        "conflict", "/zone_id", "Zone edit id differs from its definition"
+                    )
+                zones.append(zone)
             elif kind == "sensor":
                 sensor = _sensor(edit["payload"])
                 if sensor.sensor_id != object_id:
@@ -250,7 +263,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
     digest = fingerprint_change_set(envelope)
     definitions = RegistryDefinitions(
         tuple(rooms),
-        (),
+        tuple(zones),
         (),
         tuple(openings),
         tuple(persons),

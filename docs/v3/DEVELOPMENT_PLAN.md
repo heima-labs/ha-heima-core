@@ -910,6 +910,9 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
    `reviews/CA4-229.md`. Implementation slices (ONB-1 backend, ONB-2 forms, ONB-3 panel) are
    still to do. B0 ships only after CA4-229 is implemented.
 
+Follow-up after FIX-PANEL-HOME: support `zone_role_binding`, `declared_context_source` and
+`guest_stay_defaults` edits when the panel offers them (Layer 8 §6.2).
+
 Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
 from the suggestions following the guide, sees health notifications on the phone, and downloads
 diagnostics; an update to a later beta build keeps the configuration.

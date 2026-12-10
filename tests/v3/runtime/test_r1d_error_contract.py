@@ -172,7 +172,7 @@ def test_successor_change_set_level_failures_have_no_object():
 @pytest.mark.parametrize(
     ("change", "code", "path"),
     [
-        ({"object_kind": "opening"}, "unsupported", "/object_kind"),
+        ({"object_kind": "zone_role_binding"}, "unsupported", "/object_kind"),
         ({"operation": "add"}, "invalid_value", None),
         ({"object_id": "missing"}, "unknown_reference", "/object_id"),
         ({"expected_fingerprint": "0" * 64}, "conflict", "/expected_fingerprint"),
@@ -188,7 +188,7 @@ def test_successor_edit_failures_are_bound_to_their_edit(change, code, path):
         path,
         (
             "layer2",
-            "room" if "object_kind" not in change else "opening",
+            "room" if "object_kind" not in change else "zone_role_binding",
             edit["object_id"],
         ),
     )

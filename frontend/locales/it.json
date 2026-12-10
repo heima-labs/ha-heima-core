@@ -89,6 +89,8 @@
   "other_devices_in_room": "Altri dispositivi in questa stanza ({count})",
   "goal_needs": "Dispositivi per questo obiettivo",
   "add_goal_for_room": "Aggiungi un obiettivo per una stanza",
+  "goals.none_offered": "Nessun obiettivo disponibile: aggiungi un dispositivo a una stanza.",
+  "goals.load_error": "Impossibile caricare gli obiettivi.",
   "skip_goals": "Salta",
   "restore_suggestion": "Ripristina",
   "accept_group": "Accetta tutti: {count}",

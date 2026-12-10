@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `9f48f028`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `62b2a9f7`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -101,12 +101,36 @@ HEAD changes.
 - FIX-L0-DIAG-EMIT (CA4-236): closed `DegradationCode` set published from owner
   state; `clock_regression` producer diagnostic; per-kind write-outcome records
   in `PersistenceHealth`, shown in the continuity and outbox sections.
+- FIX-PANEL-HOME (CA4-238): Zone/Opening edits, interior-only floor Zone suggestions,
+  display-name labels, retryable goal errors and untranslated choice fallback.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
+## Current slice — FIX-PANEL-HOME (CA4-238), complete (2026-12-10)
+
+Base `1ef3bf9e`, planning `62b2a9f7`. Changed Layer-2 definition JSON,
+first-start and successor staging, floor suggestions, panel source and bundle,
+English/Italian locales, Python/Node tests, CA4 reconciliation and B0 plan.
+Full gate: 6,340 passed, one skipped; Ruff format/check, mypy, economy and diff
+check passed. `npm test`: 190 passed; `npm run build` passed. CA4-238 S1–S3
+have Python markers; S4–S8 have Node tests (Python coverage tool reports them
+uncovered). Scoped mutmut: successor 908 killed, no changed-line survivors;
+first-start 469 killed, one changed-line typed-error-code survivor killed by a
+targeted regression. MC/DC admission rows pass. No open spec question or new
+implementation decision. Next: choose the next B0 slice in a new chat.
+Preserve unrelated untracked audit/avatar files.
+
+Spec digest: L8 §6.2: editable Layer-2 kinds include Zone and Opening. §6.5
+CA4-238 D1: floor Zone suggestion includes only interior Rooms; exterior membership
+is manual. D3: list only Rooms with goals, show `goals.none_offered` if none,
+and show retryable error on `goals/list` failure. §6.6 D2: object-list and goal
+Room labels use `display_name` or id. Choice labels use `choice.<name>.<value>`;
+panel falls back to raw choice value when untranslated. Full candidate Layer-2
+validation owns cross-reference rejection.
+
+## Previous slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
 
 Base `821ee448`, planning `9f48f028` (CA4-236 `bca2f035`, CA4-237 `9f48f028`).
 Codex stopped at its usage limit; Claude rewrote the partial work. Changed

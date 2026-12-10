@@ -89,6 +89,8 @@
   "other_devices_in_room": "Other devices in this room ({count})",
   "goal_needs": "Devices for this goal",
   "add_goal_for_room": "Add a goal for a Room",
+  "goals.none_offered": "No goal is available yet: add a device to a room.",
+  "goals.load_error": "Could not load goals.",
   "skip_goals": "Skip",
   "restore_suggestion": "Restore",
   "accept_group": "Accept all {count}",

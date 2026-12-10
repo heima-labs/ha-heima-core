@@ -15,9 +15,11 @@ from .change_set_preview import ChangeSetPreview
 from .change_set_staging import (
     DecodedChangeSet,
     _actuator,
+    _opening,
     _person,
     _physical_fusion,
     _sensor,
+    _zone,
     fingerprint_change_set,
     room_from_edit,
 )
@@ -102,6 +104,8 @@ def decode_successor_change_set(
     generated_stability = decode_layer2_generated_stability(archive)
     actuators = decode_layer2_actuator_definitions(archive)
     rooms_by_id = {room.room_id: room for room in spatial.rooms}
+    zones_by_id = {zone.zone_id: zone for zone in spatial.zones}
+    openings_by_id = {opening.opening_id: opening for opening in spatial.openings}
     sensors_by_id = {sensor.sensor_id: sensor for sensor in sensors.sensors}
     fusions_by_id = {rule.fusion_id: rule for rule in fusions.rules}
     actuators_by_id = {actuator.actuator_id: actuator for actuator in actuators.actuators}
@@ -149,6 +153,8 @@ def decode_successor_change_set(
             and kind
             in (
                 "room",
+                "zone",
+                "opening",
                 "sensor",
                 "fusion_rule",
                 "actuator",
@@ -327,6 +333,8 @@ def decode_successor_change_set(
             dict[str, object],
             {
                 "room": rooms_by_id,
+                "zone": zones_by_id,
+                "opening": openings_by_id,
                 "sensor": sensors_by_id,
                 "fusion_rule": fusions_by_id,
                 "actuator": actuators_by_id,
@@ -362,6 +370,8 @@ def decode_successor_change_set(
                     )
                 else:
                     replacement = {
+                        "zone": _zone,
+                        "opening": _opening,
                         "sensor": _sensor,
                         "fusion_rule": _physical_fusion,
                         "actuator": _actuator,
@@ -369,6 +379,8 @@ def decode_successor_change_set(
                     }[kind](raw["payload"])
                 id_field = {
                     "room": "room_id",
+                    "zone": "zone_id",
+                    "opening": "opening_id",
                     "sensor": "sensor_id",
                     "fusion_rule": "fusion_id",
                     "actuator": "actuator_id",
@@ -425,9 +437,9 @@ def decode_successor_change_set(
         ).bind_edit(edits[offending])
     definitions = RegistryDefinitions(
         tuple(rooms_by_id.values()),
-        spatial.zones,
+        tuple(zones_by_id.values()),
         spatial.zone_roles,
-        spatial.openings,
+        tuple(openings_by_id.values()),
         tuple(persons_by_id.values()),
         tuple(sensors_by_id.values()),
         tuple(fusions_by_id.values()),

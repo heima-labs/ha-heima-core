@@ -3479,6 +3479,176 @@ def _assert_failure(base, edit, code, path, params=None, *, consent_authority_pe
     )
 
 
+def _spatial_payload(kind, object_id):
+    if kind == "zone":
+        return {"zone_id": object_id, "display_name": "Living zone", "room_ids": ["living"]}
+    return {
+        "opening_id": object_id,
+        "room_id": "living",
+        "type": "window",
+        "orientation": "east",
+        "other_side": "outside",
+        "display_name": None,
+    }
+
+
+def _spatial_base(kind):
+    source = physical_room_change_set()
+    source["edits"] = [edit for edit in source["edits"] if edit["object_kind"] != "actuator"]
+    if kind == "zone":
+        source["edits"] = [edit for edit in source["edits"] if edit["object_kind"] != "opening"]
+        source["edits"].append(_add_spatial("zone", "living_zone"))
+        source["edits"].sort(
+            key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+        )
+    base = stage_change_set_preview(
+        stage_first_start_change_set(source, area_names={}, states=sample_states()),
+        labels=reaction_descriptor_labels(),
+    )
+    return base
+
+
+def _add_spatial(kind, object_id):
+    return {
+        "owner_layer": "layer2",
+        "object_kind": kind,
+        "object_id": object_id,
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": _spatial_payload(kind, object_id),
+    }
+
+
+def _spatial_request(base, edit):
+    return {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+
+
+@pytest.mark.spec("CA4-238/S3")
+def test_first_start_accepts_zone_with_exterior_room():
+    source = physical_room_change_set()
+    source["edits"] = [edit for edit in source["edits"] if edit["object_kind"] != "actuator"]
+    room = next(edit for edit in source["edits"] if edit["object_kind"] == "room")
+    room["payload"]["enclosure"] = "exterior"
+    source["edits"].append(_add_spatial("zone", "living_zone"))
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    candidate = stage_first_start_change_set(source, area_names={}, states=sample_states())
+    assert candidate.zones.by_id["living_zone"].room_ids == frozenset({"living"})
+
+
+def test_first_start_zone_id_mismatch_is_bound_to_edit():
+    edit = _add_spatial("zone", "living_zone")
+    edit["payload"]["zone_id"] = "other"
+    with pytest.raises(StagingFailure) as caught:
+        decode_change_set({"base_composed_generation_id": None, "edits": [edit]})
+    failure = caught.value
+    assert (
+        failure.code,
+        failure.field_path,
+        failure.params,
+        failure.owner_layer,
+        failure.object_kind,
+        failure.object_id,
+    ) == ("conflict", "/zone_id", {}, "layer2", "zone", "living_zone")
+
+
+@pytest.mark.parametrize("kind", ("zone", "opening"))
+@pytest.mark.parametrize("operation", ("add", "replace", "remove"))
+def test_successor_spatial_edits(kind, operation):
+    base = successor_base()[0] if operation == "add" else _spatial_base(kind)
+    object_id = (
+        "new_" + kind if operation == "add" else ("living_zone" if kind == "zone" else "window")
+    )
+    previous = (
+        None
+        if operation == "add"
+        else (
+            base.registry.zones.by_id[object_id]
+            if kind == "zone"
+            else base.registry.topology.by_opening_id[object_id]
+        )
+    )
+    payload = None if operation == "remove" else _spatial_payload(kind, object_id)
+    if operation == "replace":
+        payload["display_name"] = "Updated spatial object"
+    edit = (
+        _add_spatial(kind, object_id)
+        if operation == "add"
+        else successor_edit(kind, object_id, previous, operation, payload)
+    )
+    decoded = decode_successor_change_set(_spatial_request(base, edit), base)
+    definitions = decoded.definitions.zones if kind == "zone" else decoded.definitions.openings
+    assert any(getattr(item, kind + "_id") == object_id for item in definitions) == (
+        operation != "remove"
+    )
+
+
+@pytest.mark.parametrize("kind", ("zone", "opening"))
+def test_successor_spatial_fences_and_identity(kind):
+    base = _spatial_base(kind)
+    object_id = "living_zone" if kind == "zone" else "window"
+    previous = (
+        base.registry.zones.by_id[object_id]
+        if kind == "zone"
+        else base.registry.topology.by_opening_id[object_id]
+    )
+    edit = successor_edit(kind, object_id, previous, "replace", _spatial_payload(kind, object_id))
+    _assert_failure(
+        base, {**edit, "expected_fingerprint": "stale"}, "conflict", "/expected_fingerprint"
+    )
+    _assert_failure(
+        base,
+        {**edit, "payload": {**edit["payload"], kind + "_id": "wrong"}},
+        "conflict",
+        "/" + kind + "_id",
+    )
+    _assert_failure(base, _add_spatial(kind, object_id), "duplicate", "/" + kind + "_id")
+
+
+def test_removing_room_still_referenced_by_zone_fails_candidate_validation():
+    base = _spatial_base("zone")
+    edit = successor_edit("room", "living", base.registry.rooms.by_id["living"], "remove", None)
+    decoded = decode_successor_change_set(_spatial_request(base, edit), base)
+    with pytest.raises(ValueError, match="unregistered Room"):
+        stage_decoded_change_set(decoded)
+
+
+@pytest.mark.parametrize(
+    ("layer", "kind", "object_id", "unsupported"),
+    (
+        ("layer5", "reaction", "new", False),
+        ("layer5", "unlisted", "new", True),
+        ("layer6", "recipient", "new", False),
+        ("layer6", "unlisted", "new", True),
+        ("layer2", "zone", "new", False),
+        ("layer2", "unlisted", "new", True),
+        ("layer2", "zone", 7, True),
+    ),
+)
+def test_successor_kind_admission_mcdc(layer, kind, object_id, unsupported):
+    base = successor_base()[0]
+    edit = {
+        "owner_layer": layer,
+        "object_kind": kind,
+        "object_id": object_id,
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": None,
+    }
+    try:
+        decode_successor_change_set(_spatial_request(base, edit), base)
+    except StagingFailure as failure:
+        assert (
+            (failure.code, failure.field_path) == ("unsupported", "/object_kind")
+        ) is unsupported
+    else:
+        assert not unsupported
+
+
 @pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
 def test_successor_add_accepts_each_layer2_kind(kind):
     base, original = successor_base()
@@ -4189,7 +4359,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
         (
             lambda request: {
                 **request,
-                "edits": [{**request["edits"][0], "object_kind": "opening"}],
+                "edits": [{**request["edits"][0], "object_kind": "zone_role_binding"}],
             },
             "kind",
         ),

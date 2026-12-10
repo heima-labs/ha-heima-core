@@ -213,7 +213,8 @@ def compute_configuration_suggestions(
 
     rooms_by_floor: dict[int, set[str]] = {}
     for room in generation.rooms:
-        rooms_by_floor.setdefault(room.floor, set()).add(room.room_id)
+        if room.enclosure == "interior":
+            rooms_by_floor.setdefault(room.floor, set()).add(room.room_id)
     for level, floor_members in sorted(rooms_by_floor.items()):
         if len(floor_members) < 2:
             continue

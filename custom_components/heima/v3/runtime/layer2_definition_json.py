@@ -47,6 +47,7 @@ from .sensor_input_staging import stage_sensor_input
 from .sensor_staging import SensorDefinition
 from .staging_error import StagingFailure
 from .topology_staging import Opening
+from .zone_staging import Zone
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ class _Sensor:
 _KINDS = {
     "room": Room,
     "opening": Opening,
+    "zone": Zone,
     "sensor": _Sensor,
     "fusion_rule": FusionRule,
     "actuator": ActuatorDefinition,

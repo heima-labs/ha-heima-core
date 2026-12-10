@@ -49,6 +49,7 @@ class HeimaV3Panel extends LitElement {
     _suggestionSelection: {state: true},
     _edits: {state: true},
     _goalsByRoom: {state: true},
+    _goalsError: {state: true},
     _draftNeeds: {state: true},
     _selected: {state: true},
     _renameName: {state: true},
@@ -106,6 +107,7 @@ class HeimaV3Panel extends LitElement {
     this._showDismissed = false;
     this._suggestionSelection = [];
     this._goalsByRoom = {};
+    this._goalsError = false;
     this._goalsSerial = 0;
     this._draftNeeds = [];
     this._reactionItems = [];
@@ -312,9 +314,11 @@ class HeimaV3Panel extends LitElement {
       const results = await Promise.all(rooms.map(room => this.hass.callWS({
         type: 'heima/v3/goals/list', room_id: room.id,
         change_set: changeSet(this._baseGeneration, this._edits)})));
-      if (serial === this._goalsSerial) this._goalsByRoom = Object.fromEntries(rooms.map((room, i) =>
-        [room.id, results[i]]));
-    } catch { if (serial === this._goalsSerial) this._goalsByRoom = {}; }
+      if (serial === this._goalsSerial) {
+        this._goalsByRoom = Object.fromEntries(rooms.map((room, i) => [room.id, results[i]]));
+        this._goalsError = false;
+      }
+    } catch { if (serial === this._goalsSerial) this._goalsError = true; }
   }
 
   _chooseGoal(roomId, goal) {
@@ -1896,7 +1900,8 @@ class HeimaV3Panel extends LitElement {
         <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}
           ?selected=${choice === offered.selected}>
           ${field.reference ? referenceLabel(field, choice, name, this._items || {}, this._edits || [],
-            key => this._t(key), language) : this._t(`choice.${name}.${choice}`)}</option>`)}</select>
+            key => this._t(key), language) :
+            (this._t(`choice.${name}.${choice}`) || choice)}</option>`)}</select>
         ${this._renderErrors(path)}</label>${field.requirement?.fusion && !readonly ? html`
           <button @click=${() => this._startProducerFlow(path, field.requirement)}
             >${this._t('create_from_ha_entity')}</button>` : ''}
@@ -2358,7 +2363,7 @@ class HeimaV3Panel extends LitElement {
       ? this._renderGoals() : ''}${visibleKinds.map(kind => html`<section class="object-list">
       <h3>${this._t(`kind.${kind}`)}</h3>
       ${(kind === 'reaction' ? [] : this._items[kind] || []).map(item => html`<button class="item"
-        @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
+        @click=${() => this._navigate(section, kind, item.object_id)}>${item.definition?.display_name || item.object_id}</button>`)}
       ${kind === 'reaction' ? this._descriptors.map(descriptor => html`<button
         ?disabled=${this._loadingData || this._baseGeneration === undefined}
         @click=${() => this._startDraft(kind, descriptor)}>${this._t('add_object',
@@ -2369,12 +2374,15 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderGoals() {
-    const rooms = candidateObjects('room', this._items, this._edits);
+    const rooms = candidateObjects('room', this._items, this._edits).filter(room =>
+      this._goalsByRoom?.[room.id]?.goals?.length > 0);
     return html`<section class="object-list"><h3>${this._t('add_goal_for_room')}</h3>
-      ${rooms.map(room => html`<div><h4>${this._t('suggested_room', {id: room.id})}</h4>
+      ${this._goalsError ? html`<div role="alert">${this._t('goals.load_error')}
+        <button @click=${() => this._loadGoals()}>${this._t('retry')}</button></div>`
+        : rooms.length ? rooms.map(room => html`<div><h4>${room.definition?.display_name || room.id}</h4>
         ${(this._goalsByRoom?.[room.id]?.goals || []).map(goal => html`<button
           @click=${() => this._chooseGoal(room.id, goal)}>${this._t(goal.label_key)}</button>`)}
-      </div>`)}
+      </div>`) : html`<p>${this._t('goals.none_offered')}</p>`}
       ${this._setupActive && this._setupStep === 'automations'
         ? html`<button @click=${() => this._skipGoals()}>${this._t('skip_goals')}</button>` : ''}
     </section>`;

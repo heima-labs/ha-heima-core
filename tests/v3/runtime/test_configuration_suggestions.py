@@ -388,6 +388,24 @@ def test_floor_zone_needs_two_rooms_and_name_decision_without_ha_floor():
     assert named.required_decisions == ()
 
 
+@pytest.mark.spec("CA4-238/S1")
+def test_floor_zone_excludes_exterior_room_after_member_threshold():
+    rooms = (
+        Room("a", None, "A", 1),
+        Room("b", None, "B", 1),
+        Room("outside", None, "Outside", 1, "exterior"),
+    )
+    assert _items(SuggestionGeneration(rooms=rooms), _snapshot())["floor:1"].definition[
+        "room_ids"
+    ] == ["a", "b"]
+
+
+@pytest.mark.spec("CA4-238/S2")
+def test_floor_zone_exterior_room_does_not_meet_member_threshold():
+    rooms = (Room("a", None, "A", 1), Room("outside", None, "Outside", 1, "exterior"))
+    assert "floor:1" not in _items(SuggestionGeneration(rooms=rooms), _snapshot())
+
+
 def test_unnamed_floor_zone_disappears_with_same_membership_under_any_name():
     rooms = (Room("a", None, "A", 1), Room("b", None, "B", 1))
     generation = SuggestionGeneration(
