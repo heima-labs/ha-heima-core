@@ -15,7 +15,7 @@ This file is the single source of truth for development state.
 2. Go to [Current State](#current-state) — it tells you exactly where development is and what to do next.
 3. Read the relevant Phase section below for deliverables and acceptance criteria.
 4. Read the referenced spec section for full contracts and interface definitions.
-5. Run `cd /Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component && git status` to verify the branch.
+5. Run `cd <repo> && git status` to verify the branch.
 
 **Do not make architectural decisions not already in the spec.** If something is ambiguous, stop and ask the developer before implementing.
 
@@ -50,7 +50,7 @@ docs/specs/                  ← canonical specs
 ## Running tests
 
 ```bash
-cd /Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component
+cd <repo>
 pytest tests/ -x -q
 ```
 
@@ -2692,7 +2692,7 @@ reference to avoid drift between the two documents.
     - Update dashboard/house-state test stubs to the current proposal lifecycle contract.
     - Fix mypy issues in lifecycle grouping and lifecycle counts without changing runtime behavior.
   - Verification run after AD9 cleanup:
-    - `PATH="/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/.venv/bin:$PATH" bash scripts/ci_local.sh` — 1527 passed, ruff check passed, ruff format passed, mypy clean.
+    - `PATH=".venv/bin:$PATH" bash scripts/ci_local.sh` — 1527 passed, ruff check passed, ruff format passed, mypy clean.
     - `source scripts/.env && ./scripts/check_all_live.sh` — `live_e2e` passed.
     - `source scripts/.env && ./scripts/check_all_live.sh --tier seeded_integration` — passed,
       including `073_house_state_lifecycle_suggestion.py`.
@@ -2702,7 +2702,7 @@ reference to avoid drift between the two documents.
   - `AnomalyAnalyzer` adds disabled-by-default `learned_model_stale`, evaluating only approved house-state contexts provided by coordinator diagnostics.
   - `sensor.heima_health` attributes expose the house-state model timestamp/count summary.
   - Verification: `pytest tests/test_inference_modules.py::test_house_state_inference_diagnostics_expose_only_approved_model_entries tests/test_anomaly_analyzer_q.py::test_anomaly_analyzer_learned_model_stale_disabled_by_default tests/test_anomaly_analyzer_q.py::test_anomaly_analyzer_learned_model_stale_emits_for_approved_context_drift tests/test_anomaly_analyzer_q.py::test_anomaly_analyzer_learned_model_stale_ignores_stable_distribution tests/test_health_k.py::test_health_sensor_exposes_house_state_model_summary -q`.
-  - Full CI: `PATH="/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/.venv/bin:$PATH" bash scripts/ci_local.sh` — 1452 passed; ruff check, ruff format, and informative mypy completed.
+  - Full CI: `PATH=".venv/bin:$PATH" bash scripts/ci_local.sh` — 1452 passed; ruff check, ruff format, and informative mypy completed.
 - Current slice: Phase AC in progress.
   - Spec source: `docs/specs/learning/proposal_lifecycle_spec.md` §2c.
   - Goal: centralize review grouping in `ProposalEngine` via optional plugin lifecycle hooks.
@@ -5530,7 +5530,7 @@ house-state learned context)
 
 - `.venv/bin/python -m pytest tests/test_proposal_engine.py tests/test_house_state_learning_h4.py -q` — 126 passed.
 - `.venv/bin/mypy custom_components/heima` — success, no issues found in 165 source files.
-- `PATH="/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/.venv/bin:$PATH" bash scripts/ci_local.sh` — 1527 passed, ruff check passed, ruff format passed, mypy clean.
+- `PATH=".venv/bin:$PATH" bash scripts/ci_local.sh` — 1527 passed, ruff check passed, ruff format passed, mypy clean.
 - `source scripts/.env && ./scripts/check_all_live.sh` — `live_e2e` passed.
 - `source scripts/.env && ./scripts/check_all_live.sh --tier seeded_integration` — passed, including `073_house_state_lifecycle_suggestion.py`.
 - `source scripts/.env && ./scripts/check_all_live.sh --tier diagnostic` — passed.
