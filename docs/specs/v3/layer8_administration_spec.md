@@ -187,7 +187,7 @@ polls.
 | `startup_recovery`, before the first committed cycle | Banner "Heima is starting"; map without live overlays | Same |
 | No active configuration yet (first start not done; `session` `composed_generation_id` is `None`, CA4-178) | Empty Overview with "Start setup" (§11) | "Heima is not set up yet; ask an administrator" (no Person exists yet, so every non-administrator sees it, in the public register) |
 | `power_recovery` or `degraded_recovery` | Banner naming the recovery kind (for `degraded_recovery`, also an open power episode when `FrozenRecoveryView` carries one, Layer 0 §7.1), the pending recovery confirmations and a link to System | "Heima is resuming after an interruption"; confirmations are already in To do |
-| Health `degraded` | Banner listing the active degradation diagnostics, linked to System | No banner; affected objects already show as unavailable |
+| Health `degraded` | Banner listing the active degradation diagnostics in plain language (§14.3, CA4-240), linked to System → Health | No banner; affected objects already show as unavailable |
 | Health `error` | Banner with the cause, linked to System | "Heima has a problem and may not act as expected" |
 | Panel outdated: the `session` `panel_bundle_id` differs from the `panel_bundle_id` built into the loaded panel (CA4-206) | Banner "Heima was updated: reload the page" with a reload action | Same, in the public register |
 
@@ -1600,6 +1600,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 |---|---|---|---|
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178); served `panel_bundle_id` (CA4-206) |
 | `system/info` | query | admin | §14.2 build and runtime info (CA4-206) |
+| `system/health` | query | admin | §14.3 health state, runtime error causes and active degradation codes (CA4-240) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203); `used_by` reaction ids for a guard profile (CA4-207) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
@@ -1796,6 +1797,17 @@ configuration are running?" after an update, without access to the Home Assistan
 - **Availability.** Administrators only. Like §14.1 it works with health `error`, during recovery
   and without an active manifest; a part that cannot be read shows its own error and the others
   still render.
+
+### 14.3 Health page (CA4-240)
+
+System → Health (`/heima/system/health`, query `system/health`, administrators only) answers "is
+Heima healthy, and if not, why". The query returns the health section of §14.1 from the same
+builder: the §10.3 state (`ok`, `degraded`, `error`), the runtime error causes and the active
+degradation codes (Layer 0 §9 `DegradationCode`). The page shows the state, each cause and each
+active code as one plain-language sentence (`degradation.<code>`, `runtime_error.<cause>`), and the
+diagnostics download of §14.1. It reads only the health projection; nothing polls. The `degraded`
+and `error` banners of §5.2 use the same query and sentences and link to this page, which is also
+the target of the `system.health` notification (CA4-109).
 
 ## 15. Decisions taken on the draft (2026-10-13)
 

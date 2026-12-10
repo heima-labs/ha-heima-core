@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-240 — System health page and the degraded banner
+
+**Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (the degraded banner says "check its health entity" with no link or cause; the `system.health` notification links to a page that does not exist). **Origin:** developer, 2026-12-10, clean-HA check of implementation `7e287ac0`. **References:** [Layer 8 §5.2, §13, §14](specs/v3/layer8_administration_spec.md). **Review:** [CA4-240](specs/v3/reviews/CA4-240.md).
+
+**Problem.** §5.2 asks the `degraded` banner to list the active degradation diagnostics and link to System, and CA4-109 links the `system.health` notification to `/heima/system/health`, but §13 has no query that returns the codes and §14 defines no Health page. The HA health entity carries only `ok`/`degraded`/`error` (§10).
+
+**Approved resolution (2026-12-10).** New admin query `system/health` returning the §14.1 health section from the same builder (state, runtime error causes, active degradation codes); new §14.3 System → Health page at `/heima/system/health` with one plain-language sentence per cause and code (`runtime_error.<cause>`, `degradation.<code>`) and the diagnostics download; the §5.2 `degraded` and `error` banners use the same query and sentences and link to the page. Overlap: reuses the §14.1 health section builder and the System → Info query pattern (CA4-206); no new state. Not decided here (developer, 2026-12-10): closing a `clock_discontinuity` gap without a cycle, kept as an open item. No V3 runtime test ran.
+
 #### CA4-239 — One-step goal setup: defaults for hold, evidence admission and guard profile
 
 **Status:** DONE (2026-12-10; specification readiness). **Severity:** P1 (clean-HA acceptance of B0: one light Reaction needs four manual objects and decisions a tester cannot take). **Origin:** developer, 2026-12-10, clean-HA acceptance of implementation `393ebc52` on HA 2026.12.1. **References:** [Layer 2 §2.9, §3.4, §6.1](specs/v3/layer2_registries_spec.md), [Layer 8 §6.2, §6.3, §6.5](specs/v3/layer8_administration_spec.md). **Review:** [CA4-239](specs/v3/reviews/CA4-239.md).
