@@ -8,8 +8,8 @@ This is not the schema spec. Its goal is to explain:
 - what is better left alone until later
 
 Canonical references:
-- [options_flow_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/core/options_flow_spec.md)
-- [options_flow_ux_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/core/options_flow_ux_spec.md)
+- [options_flow_spec.md](../specs/core/options_flow_spec.md)
+- [options_flow_ux_spec.md](../specs/core/options_flow_ux_spec.md)
 
 ## Recommended order
 

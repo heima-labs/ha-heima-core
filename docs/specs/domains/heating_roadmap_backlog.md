@@ -11,9 +11,9 @@ to a much more complete domain.
 This document is intentionally a roadmap, not the canonical runtime contract.
 The current source of truth for implemented behavior remains:
 
-- [heating_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/domains/heating_spec.md)
-- [house_state_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/domains/house_state_spec.md)
-- [calendar_domain_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/domains/calendar_domain_spec.md)
+- [heating_spec.md](heating_spec.md)
+- [house_state_spec.md](house_state_spec.md)
+- [calendar_domain_spec.md](calendar_domain_spec.md)
 
 ---
 
