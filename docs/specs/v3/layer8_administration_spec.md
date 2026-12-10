@@ -635,8 +635,12 @@ class SuggestionKey:
 - **Goal guard profile (CA4-239).** Choosing a goal prefills the Reaction's `guard_profile_id`. If
   exactly one guard profile, active or pending `add`, has that Room as subject, it is that profile;
   otherwise the same change set gets an `add` of `<room_id>_guards` (suffix `_2`, `_3`, ... when
-  taken) with the Room as subject and no bindings. The administrator may add bindings later, for
-  example `ambient_dark`.
+  taken) with the Room as subject and one binding for each guard capability that the goal's Reaction
+  requires (Layer 5 §3.2), at that capability's default binding (amended 2026-12-10: for a light goal,
+  `occupancy` at `casa`). Optional capabilities, for example `ambient_dark`, are added later by the
+  administrator. `goals/list` returns these bindings with each goal (`required_guard_bindings`), so
+  the panel holds no copy of the rule. A Room's existing profile is reused as is; if it lacks a
+  required binding, the preview shows that error.
 - **Goal list (CA4-238).** The list shows only the Rooms with at least one offered goal, each
   titled by the Room's label (§6.6 "Labels"). When no Room has one, the list is one line
   `goals.none_offered` ("No goal is available yet: add a device to a room"). A failed `goals/list`
@@ -1645,7 +1649,8 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   `reaction_descriptor_id` order, each goal offered for that Room by the §6.5 "Goal device needs"
   rule, over the active generation plus the change set's pending edits (§6.2 "Active or pending
   `add`", CA4-230): its
-  `reaction_descriptor_id`, `version` and label key, and its channel needs. It also returns, for
+  `reaction_descriptor_id`, `version` and label key, its channel needs and its
+  `required_guard_bindings` (§6.5 "Goal guard profile", CA4-239). It also returns, for
   each pending `add` of a Reaction in the change set whose subject is that Room, the needs of its
   current fields: one channel need per member intent and one generated-producer need per trigger or
   input on a core-generated fact. The query does not stage these Reactions, because their fields
