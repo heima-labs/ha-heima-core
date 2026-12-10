@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-239 — One-step goal setup: defaults for hold, evidence admission and guard profile
+
+**Status:** DONE (2026-12-10; specification readiness). **Severity:** P1 (clean-HA acceptance of B0: one light Reaction needs four manual objects and decisions a tester cannot take). **Origin:** developer, 2026-12-10, clean-HA acceptance of implementation `393ebc52` on HA 2026.12.1. **References:** [Layer 2 §2.9, §3.4, §6.1](specs/v3/layer2_registries_spec.md), [Layer 8 §6.2, §6.3, §6.5](specs/v3/layer8_administration_spec.md). **Review:** [CA4-239](specs/v3/reviews/CA4-239.md).
+
+**Problem.** A light goal for one Room needed: an Actuator `hold_duration` that the suggestion leaves empty (Layer 2 §6.1), an occupancy evidence Sensor whose `physical_evidence_admission` is "never prefilled" (§3.4), a guard profile created by hand even with no bindings (Layer 5 direct Reactions name one), and one preview per error because staging stops at the first failing edit.
+
+**Approved resolution (2026-12-10).** D1: a house-level `ActuatorDefaults.hold_duration` (Layer 2, staged like `GuestStayDefaults`, default 30 minutes) prefills new Actuators; each Actuator stays editable; no fallback for existing Actuators. D2: occupancy evidence `physical_evidence_admission` is prefilled `immediate` for `motion` and `presence`, editable; replaces "never prefilled". D3: choosing a goal prefills `guard_profile_id` with the Room's only guard profile, or adds `<room_id>_guards` with no bindings in the same change set. D4: preview lists the first error of every failing edit in one pass. Overlap: `ActuatorDefaults` follows the `GuestStayDefaults` pattern; no other new construct. No V3 runtime test ran.
+
 #### CA4-238 — Floor Zone membership, object labels and the goal list
 
 **Status:** DONE (2026-12-09; specification readiness). **Severity:** P3 (panel shows ids, an exterior room in a floor Zone suggestion, and empty goal headings). **Origin:** developer, 2026-12-09, first home check of implementation `1ef3bf9e`. **References:** [Layer 8 §5.2, §6.5, §6.6](specs/v3/layer8_administration_spec.md). **Review:** [CA4-238](specs/v3/reviews/CA4-238.md).

@@ -362,7 +362,7 @@ the Layer-2 generation, Layer 0 §4.7):
 
 | `owner_layer` | `object_kind` |
 |---|---|
-| `layer2` | `room`, `opening`, `zone`, `zone_role_binding`, `person`, `declared_context_source`, `guest_stay_defaults`, `sensor`, `fusion_rule`, `actuator` |
+| `layer2` | `room`, `opening`, `zone`, `zone_role_binding`, `person`, `declared_context_source`, `guest_stay_defaults`, `actuator_defaults` (CA4-239), `sensor`, `fusion_rule`, `actuator` |
 | `layer2` (extensions) | `extension_producer` (the producer role of an extension instance, Layer 7 §4) |
 | `layer3` | `learning_definition` (including its family enabled state), `extension_analyzer` (the analyzer role of an extension instance) |
 | `layer4` | `semantic_resolver_definition` |
@@ -455,6 +455,11 @@ class ChangePreview:
     impact_fingerprint: str
     errors: tuple[StagingError, ...]      # blocking, each with its object reference (Layer 0 §4.7, CA4-180)
 ```
+
+**All failing edits (CA4-239).** Staging validates each edit of the change set and `errors` holds the
+first error of every failing edit, in canonical edit order, in one preview. An error that only
+exists because another edit failed (for example a reference to an object whose own edit failed) is
+not reported.
 
 The page shows three blocks: what changes, effects on the rest of the house (breaking and
 semantic-only entries in plain language, each linked; for example "this automation returns to
@@ -579,7 +584,7 @@ class SuggestionKey:
   suggestion of its own.
 - **Multiple selection** is offered for rooms from areas, whose only decisions are floor and
   enclosure, and for Actuator suggestions of one Room and one catalog row (CA4-197), whose shared
-  decisions (the Room, `hold_duration`) are given once for all selected
+  decisions (the Room; `hold_duration` comes prefilled from `ActuatorDefaults`, CA4-239) are given once for all selected
   entities; each still becomes its own `add` edit. For Sensors (CA4-229), a decision that Layer 2
   makes per reading stays per item, and only the location is shared:
   - `discovery_entity` suggestions of `auto_compatible` candidates with one suggested Room: the
@@ -587,7 +592,7 @@ class SuggestionKey:
     marked (Layer 2 §3.4); each item's ids are derived from it as for a single acceptance;
   - occupancy evidence suggestions with one suggested Room: one form with one row per selected
     entity; the Room is given once; each row has its `<kind>` (prefilled), its
-    `physical_evidence_admission` (empty and mandatory) and its `physical_evidence_vacancy`
+    `physical_evidence_admission` (prefilled `immediate`, editable, CA4-239) and its `physical_evidence_vacancy`
     (filled with `required`), which are per-reading choices (Layer 2 §2.4);
   - a mixed selection shows one section per kind above; `device_sibling` suggestions, whose prefill
     holds only the binding and `device_id`, are never selectable together and open one at a time.
@@ -627,6 +632,11 @@ class SuggestionKey:
   shown next to its field. The goals are listed by `goals/list` (§13) in descriptor id order, in the
   first-start goals step (§11) and when the administrator adds a Reaction for a Room in the
   Automations section.
+- **Goal guard profile (CA4-239).** Choosing a goal prefills the Reaction's `guard_profile_id`. If
+  exactly one guard profile, active or pending `add`, has that Room as subject, it is that profile;
+  otherwise the same change set gets an `add` of `<room_id>_guards` (suffix `_2`, `_3`, ... when
+  taken) with the Room as subject and no bindings. The administrator may add bindings later, for
+  example `ambient_dark`.
 - **Goal list (CA4-238).** The list shows only the Rooms with at least one offered goal, each
   titled by the Room's label (§6.6 "Labels"). When no Room has one, the list is one line
   `goals.none_offered` ("No goal is available yet: add a device to a room"). A failed `goals/list`

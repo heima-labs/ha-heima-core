@@ -1182,8 +1182,8 @@ linked to the entity's HA area, or else to its device's area; `<kind>` is `motio
 `_3`, ... when that id is taken; `fact_type` is `occupancy.evidence.<kind>.<sensor_id>`; the
 interpretation maps `on` to `True` and `off` to `False`; `correlation_group` is
 `device:<device_id>` when the entity has a device, else `sensor:<sensor_id>`. Its
-`required_admin_decisions` are the Room, the `<kind>` and `physical_evidence_admission`; admission
-is never prefilled (§2.4). The candidate leaves `physical_evidence_vacancy` unset (`required`);
+`required_admin_decisions` are the Room and the `<kind>`; `physical_evidence_admission` is prefilled
+`immediate` for both kinds and stays editable (CA4-239, which replaces "never prefilled"). The candidate leaves `physical_evidence_vacancy` unset (`required`);
 `sufficient` is never prefilled (CA4-204). An entity that is already a Sensor's readable signal path yields no
 candidate. Only an entity that HA's registry marks enabled, not hidden and without an entity category
 yields a candidate (Layer 8 §6.5, CA4-218). Each candidate slot and the occupancy evidence candidate are also purpose templates of
@@ -2752,8 +2752,9 @@ command ownership is separate from observation). The suggestion prefills an ordi
 `where` is the Room linked to the entity's HA area, or else to its device's area; `actuator_id` is
 `<room_id>_<channel_kind>`, with the suffix `_2`, `_3`, ... when that id is taken; `channels` holds
 the row's channel with `controlled_channel` equal to `channel_kind`; `actuator_role` is the
-`channel_kind`; `device_id` is the entity's device; `power_recovery_policy` keeps its default. The
-Room, and `hold_duration` when a channel uses fixed-duration holds, are administrator decisions,
+`channel_kind`; `device_id` is the entity's device; `power_recovery_policy` keeps its default;
+`hold_duration` is prefilled from `ActuatorDefaults.hold_duration` (CA4-239) and stays editable. The
+Room is an administrator decision,
 as is `opening_id` for a row whose endpoint operates an opening. An `auto` match prefills the
 channel. A `review_required` row yields no entity suggestion (CA4-220): HA's domain does not say
 what the endpoint powers, so it is offered only as its purpose template, which asks the row's
@@ -2831,6 +2832,19 @@ fixed-duration Reaction. That one Actuator setting applies to every fixed-durati
 does not cause holds on distinct channels to share an activation time or deadline. The Actuator
 may omit it only when none of its channels uses fixed-duration release. The core descriptor, not
 an observation source or resident, declares fixed-duration versus next-Reaction-step release.
+
+**House default hold duration (CA4-239).** One `ActuatorDefaults` is staged with the registry
+generation (§2.5) by an administrator, like `GuestStayDefaults`:
+
+```python
+@dataclass(frozen=True)
+class ActuatorDefaults:
+    hold_duration: Window = Window(1800)   # prefill of new Actuators; positive
+```
+
+It is read only when an Actuator suggestion or template is prefilled. It is not a fallback: an
+Actuator without `hold_duration` stays without it, and changing the default changes no existing
+Actuator. The generation without an authored value uses 30 minutes.
 Staging rejects a next-step mode whose versioned descriptor cannot supply a stable timed step identity and target
 change for the same Reaction/channel (Layer 5 §6.0). There is no implicit fallback from
 next-step release to `hold_duration`. Holds never survive restart (Layer 0 §6.3).
