@@ -811,6 +811,7 @@ def test_active_suggestions_use_registered_actuator_endpoints(monkeypatch):
     assert keys == ["light.other:ha_light_v1"]
 
 
+@pytest.mark.spec("CA4-239/S11")
 @pytest.mark.spec("CA4-229/S18")
 def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
     change_set = make_change_set()
@@ -835,6 +836,15 @@ def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
     )
     result = admin.results[0][1]
     assert result["room_id"] == "living"
+    assert result["goals"][0]["required_guard_bindings"] == [
+        {
+            "capability": {"capability_id": "occupancy", "version": "1"},
+            "canonical_binding": {
+                "fact_type": "occupancy",
+                "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
+            },
+        }
+    ]
     assert result["goals"][0]["needs"][0]["suggestion_keys"] == [
         {"source": "actuator_entity", "source_id": "light.other:ha_light_v1"}
     ]

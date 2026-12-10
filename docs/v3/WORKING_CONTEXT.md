@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `e640214e`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `b41f629b`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -112,32 +112,28 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-2 (CA4-239 D1), complete (2026-12-10)
+## Current slice — GOAL-3 (CA4-239 D3 amended; F2), complete (2026-12-10)
 
-Base `f63f9bd5`, planning `e640214e`. An optional authored `ActuatorDefaults`
-is archived and staged with Layer 2; absent means a 1,800 s prefill only.
-Singleton add/replace/remove use generation fingerprints. New Actuator
-suggestions and templates read the candidate default; existing Actuators do
-not change. Devices lists the editable singleton. The panel no longer asks
-for a hold decision, and the Sensor schema no longer marks the prefilled
-admission as a required decision. Changed Layer-2 runtime, archive, HA object
-API, panel source/bundle and locales, tests, reconciliation and this handoff.
-Full gate: 6,388 passed, two skipped; Ruff format/check, mypy, economy and
-diff passed. Node: 195 passed; panel build passed. C-08 mutmut not run: saved
-metadata lists over 300 mutants for the selected archive and staging functions;
-C-09(a) parametrized rows cover all three listed compound decisions. CA4-239
-S1–S3 covered; S5–S7 have Node tests from GOAL-1 but are invisible to the
-Python marker scanner. S10 remains for Claude's clean-HA run. No open spec
-question or unresolved decision. Preserve unrelated untracked `audit.json`,
-`audit_home.json`, and `docs/assets/heima-avatar-kit/`. Next: Claude runs
-CA4-239 S10 on a clean HA; no push, merge, or deployment in GOAL-2.
+Base `30b85269`, planning `b41f629b`. Backend goals carry public
+`required_guard_bindings`; the light goal supplies occupancy at casa. The panel
+copies them only into a new Room guard profile. Preview uses one reference-kind
+to edit-kind table for dependent errors; the occupancy special case is gone.
+Changed guard capability and goal runtime, preview adapter, panel source/bundle,
+Python/Node tests, CA4 reconciliation and this handoff. Focused Python: 51 passed
+before the final decision rows; Node: 195 passed; panel build passed. Full gate:
+6,391 passed, two skipped; Ruff format/check, mypy, economy and diff passed.
+C-08 mutmut exempt (admin preview and panel); C-09(a) rows
+cover the listed preview decision. CA4-239 S5/S6/S7 remain Node-only; S10 passed
+in Claude's clean-HA run at `30b85269`. No open spec question or unresolved
+decision. Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`. Next: choose the next approved slice in a new
+chat; no push, merge or deployment in GOAL-3.
 
-Spec digest: L2 §6.1 house `ActuatorDefaults.hold_duration` defaults to
-`Window(1800)`, prefill only; authored value belongs to the Layer-2 generation.
-L8 §6.2 `actuator_defaults` is editable; singleton id is `actuator_defaults`,
-with add/replace/remove and exact fingerprints. L8 §6.5 Actuator suggestions
-prefill the hold and leave Room to the administrator. CA4-239 S10 is the
-remaining clean-HA acceptance scenario.
+Spec digest: L5 §3.2 routine non-safe members require `occupancy`; its default
+binding is occupancy at casa. L8 §6.5 new goal guard profiles contain every
+required capability with a default; existing Room profiles are reused as is.
+L8 §13 `goals/list` returns `required_guard_bindings` per offered goal. L8 §6.3
+preview returns each failing edit's first error, omitting dependent errors.
 
 ## Previous slice — FIX-GOALS-EMPTY, complete (2026-12-10)
 

@@ -16,6 +16,31 @@ OCCUPANCY_BINDING: dict[str, object] = {
     "fact_type": "occupancy",
     "where": {"scope": "casa", "room_id": None},
 }
+DEFAULT_GUARD_BINDINGS: dict[str, dict[str, object]] = {
+    "occupancy": OCCUPANCY_BINDING,
+}
+
+
+def public_default_guard_binding(capability_id: str) -> dict[str, object] | None:
+    """Project a capability default into the Layer-8 guard profile format."""
+    binding = DEFAULT_GUARD_BINDINGS.get(capability_id)
+    if binding is None:
+        return None
+    where = cast(dict[str, object], binding["where"])
+    return {
+        "capability": {"capability_id": binding["capability_id"], "version": binding["version"]},
+        "canonical_binding": {
+            "fact_type": binding["fact_type"],
+            "where": {
+                "scope": where["scope"],
+                "room_id": where.get("room_id"),
+                "zone_id": where.get("zone_id"),
+                "room_ids": None,
+            },
+        },
+    }
+
+
 # The routine guard contract owns the passing value (L5 §3.2); bindings carry only the FactRef.
 OCCUPANCY_PASS_VALUE = "present"
 _AMBIENT_DARK_FIELDS = frozenset({"capability_id", "version", "fact_type", "where"})

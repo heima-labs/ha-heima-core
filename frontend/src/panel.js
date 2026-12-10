@@ -338,7 +338,8 @@ class HeimaV3Panel extends LitElement {
         guardProfileId = `${base}_${suffix}`;
       this._edits = putEdit(this._edits, makeEdit('guard_profile', guardProfileId, {
         guard_profile_id: guardProfileId,
-        subject: {scope: 'room', room_id: roomId, zone_id: null, room_ids: null}, bindings: [],
+        subject: {scope: 'room', room_id: roomId, zone_id: null, room_ids: null},
+        bindings: goal.required_guard_bindings,
       }));
     }
     this._startDraft('reaction', descriptor);

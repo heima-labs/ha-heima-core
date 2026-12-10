@@ -192,17 +192,21 @@ for (const [scenario, profiles, expectedId, added] of [
   ['S6', ['custom'], 'custom', false],
   ['S7', ['cucina_guards', 'other'], 'cucina_guards_2', true],
 ]) test(`CA4-239/${scenario}: goal chooses or adds Room guard profile`, () => {
+  const bindings = [{capability: {capability_id: 'occupancy', version: '1'},
+    canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa', room_id: null,
+      zone_id: null, room_ids: null}}}];
   const instance = panel('automations');
   instance._descriptors = [{reaction_descriptor_id: 'routine.actuation_bundle', version: '1',
     permitted_direct_envelope: {}, legal_action_intents: ['light_state']}];
   instance._items.guard_profile = profiles.map(id => ({object_id: id,
     definition: {guard_profile_id: id, subject: {scope: 'room', room_id: 'cucina'}, bindings: []}}));
-  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle', version: '1'});
+  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle',
+    version: '1', required_guard_bindings: bindings});
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id, expectedId);
   const edits = instance._edits.filter(edit => edit.object_kind === 'guard_profile');
   assert.equal(edits.length, added ? 1 : 0);
   if (added) assert.deepEqual(edits[0].payload, {guard_profile_id: expectedId,
-    subject: {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null}, bindings: []});
+    subject: {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null}, bindings});
 });
 
 test('CA4-239/S6: pending add supplies the only Room guard profile', () => {

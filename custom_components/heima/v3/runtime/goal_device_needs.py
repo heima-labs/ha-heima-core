@@ -6,6 +6,10 @@ from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from .configuration_suggestions import ConfigurationSuggestion, SuggestionGeneration
 from .light_state_translation import core_translation_pairs
 from .reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
+from .reaction_guard_capabilities import (
+    public_default_guard_binding,
+    routine_required_capabilities,
+)
 from .suggestion_snapshot import SuggestionHASnapshot
 
 _OCCUPANCY_TEMPLATE = "layer2.occupancy_evidence"
@@ -138,6 +142,11 @@ def derive_goal_device_needs(
                 "version": descriptor.version,
                 "label_key": descriptor.label_key,
                 "needs": needs,
+                "required_guard_bindings": [
+                    binding
+                    for capability in routine_required_capabilities(descriptor.legal_action_intents)
+                    if (binding := public_default_guard_binding(capability)) is not None
+                ],
             }
         )
     staged: list[dict[str, object]] = []

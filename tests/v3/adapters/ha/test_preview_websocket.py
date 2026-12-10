@@ -176,8 +176,19 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
 
 
 @pytest.mark.spec("CA4-239/S9")
+@pytest.mark.parametrize(
+    ("failed_kind", "reference_kind", "failure_code", "dependent"),
+    [
+        ("sensor", "occupancy_claim", "unknown_reference", True),
+        ("guard_profile", "guard_profile", "unknown_reference", True),
+        ("guard_profile", "guard_profile", "invalid_value", False),
+        ("guard_profile", "ha_area", "unknown_reference", False),
+    ],
+)
 @pytest.mark.asyncio
-async def test_preview_omits_reference_error_caused_by_failed_sensor(monkeypatch):
+async def test_preview_omits_reference_error_caused_by_failed_edit(
+    monkeypatch, failed_kind, reference_kind, failure_code, dependent
+):
     from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
     api = _WebsocketAPI()
@@ -185,15 +196,15 @@ async def test_preview_omits_reference_error_caused_by_failed_sensor(monkeypatch
 
     def fail(change_set):
         edits = change_set["edits"]
-        if any(edit["object_kind"] == "sensor" for edit in edits):
-            raise StagingFailure("invalid_value", "/physical_evidence_vacancy", "bad sensor").bind(
-                "layer2", "sensor", "living_motion"
+        if any(edit["object_kind"] == failed_kind for edit in edits):
+            raise StagingFailure("invalid_value", "/physical_evidence_vacancy", "bad edit").bind(
+                "layer2" if failed_kind == "sensor" else "layer5", failed_kind, "living_motion"
             )
         raise StagingFailure(
-            "unknown_reference",
+            failure_code,
             "/canonical_descriptor_configuration/trigger/where",
             "missing occupancy",
-            {"reference_kind": "occupancy_claim"},
+            {"reference_kind": reference_kind},
         ).bind("layer5", "reaction", "light_goal")
 
     monkeypatch.setattr(preview_websocket, "decode_change_set", fail)
@@ -203,8 +214,8 @@ async def test_preview_omits_reference_error_caused_by_failed_sensor(monkeypatch
         "base_composed_generation_id": None,
         "edits": [
             {
-                "owner_layer": "layer2",
-                "object_kind": "sensor",
+                "owner_layer": "layer2" if failed_kind == "sensor" else "layer5",
+                "object_kind": failed_kind,
                 "object_id": "living_motion",
                 "payload": {
                     "fact_type": "occupancy.evidence.motion.living_motion",
@@ -226,21 +237,31 @@ async def test_preview_omits_reference_error_caused_by_failed_sensor(monkeypatch
     }
     admin = _Connection()
     await api.handler(SimpleNamespace(), admin, {"id": 11, "change_set": change_set})
+    expected_errors = [
+        {
+            "owner_layer": "layer2" if failed_kind == "sensor" else "layer5",
+            "object_kind": failed_kind,
+            "object_id": "living_motion",
+            "field_path": "/physical_evidence_vacancy",
+            "code": "invalid_value",
+            "params": {},
+        }
+    ]
+    if not dependent:
+        expected_errors.append(
+            {
+                "owner_layer": "layer5",
+                "object_kind": "reaction",
+                "object_id": "light_goal",
+                "field_path": "/canonical_descriptor_configuration/trigger/where",
+                "code": failure_code,
+                "params": {"reference_kind": reference_kind},
+            }
+        )
     assert admin.results == [
         (
             11,
-            {
-                "errors": [
-                    {
-                        "owner_layer": "layer2",
-                        "object_kind": "sensor",
-                        "object_id": "living_motion",
-                        "field_path": "/physical_evidence_vacancy",
-                        "code": "invalid_value",
-                        "params": {},
-                    }
-                ]
-            },
+            {"errors": expected_errors},
         )
     ]
 

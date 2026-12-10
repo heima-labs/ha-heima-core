@@ -35,6 +35,27 @@ class _Message(TypedDict):
     change_set: dict[str, object]
 
 
+# A failed edit can remove a staged object, channel, or derived fact needed by another edit.
+_REFERENCE_EDIT_KINDS: dict[str, frozenset[str]] = {
+    "room": frozenset({"room"}),
+    "zone": frozenset({"zone"}),
+    "person": frozenset({"person"}),
+    "actuator": frozenset({"actuator"}),
+    "fusion_rule": frozenset({"fusion_rule"}),
+    "guard_profile": frozenset({"guard_profile"}),
+    "formula": frozenset(),
+    "channel": frozenset({"actuator"}),
+    "value_contract": frozenset({"sensor", "fusion_rule"}),
+    "state_producer": frozenset({"sensor", "fusion_rule"}),
+    "occupancy_claim": frozenset({"sensor", "fusion_rule"}),
+    "notify_service": frozenset(),
+    "household_consent_authority": frozenset(),
+    "ha_user": frozenset(),
+    "ha_person": frozenset(),
+    "ha_area": frozenset(),
+}
+
+
 def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     """Register admin preview; candidate staging makes no durable write."""
     websocket_api = import_module("homeassistant.components.websocket_api")
@@ -82,64 +103,11 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                             break
                     if matched is None:
                         raise
-                    reference = failure.params.get("reference_kind")
-                    target: object = matched.get("payload")
-                    path = failure.field_path if failure.field_path is not None else ""
-                    for part in path.split("/")[1:]:
-                        if isinstance(target, dict):
-                            target = target.get(part)
-                        elif isinstance(target, list):
-                            if not part.isdigit():
-                                target = None
-                                break
-                            if int(part) >= len(target):
-                                target = None
-                                break
-                            target = target[int(part)]
-                        else:
-                            target = None
-                            break
-                    dependent = False
-                    if failure.code == "unknown_reference":
-                        if isinstance(reference, str):
-                            if isinstance(target, str):
-                                dependent = (reference, target) in {
-                                    (kind, object_id) for _, kind, object_id in removed
-                                }
-                        if reference == "occupancy_claim":
-                            if matched.get("object_kind") == "reaction":
-                                for prior in cast(list[object], change_set.get("edits", [])):
-                                    if not isinstance(prior, dict):
-                                        continue
-                                    if (
-                                        prior.get("owner_layer"),
-                                        prior.get("object_kind"),
-                                        prior.get("object_id"),
-                                    ) not in removed:
-                                        continue
-                                    if prior.get("object_kind") != "sensor":
-                                        continue
-                                    payload = prior.get("payload")
-                                    if not isinstance(payload, dict):
-                                        continue
-                                    fact_type = payload.get("fact_type")
-                                    if not isinstance(fact_type, str):
-                                        continue
-                                    if not fact_type.startswith("occupancy.evidence."):
-                                        continue
-                                    where = payload.get("where")
-                                    subject = matched["payload"].get("subject")
-                                    if not isinstance(where, dict):
-                                        continue
-                                    if not isinstance(subject, dict):
-                                        continue
-                                    if where.get("scope") != "room":
-                                        continue
-                                    if subject.get("scope") != "room":
-                                        continue
-                                    if where.get("room_id") == subject.get("room_id"):
-                                        dependent = True
-                                        break
+                    reference = cast(str, failure.params.get("reference_kind"))
+                    dependent = failure.code == "unknown_reference" and any(
+                        kind in _REFERENCE_EDIT_KINDS.get(reference, frozenset())
+                        for _, kind, _ in removed
+                    )
                     if not dependent:
                         failures.append(failure)
                     removed.add(identity)

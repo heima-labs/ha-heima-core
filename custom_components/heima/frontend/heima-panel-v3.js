@@ -2442,7 +2442,7 @@ function Jt(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:50cd8c95b8063bcd".slice(16), Zt = {
+var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:f30052b3aeb31c13".slice(16), Zt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2646,7 +2646,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:50cd8c95b8063bcd".slice(16), 
       this._edits = $(this._edits, N("guard_profile", r, {
         guard_profile_id: r,
         subject: { scope: "room", room_id: e, zone_id: null, room_ids: null },
-        bindings: []
+        bindings: t.required_guard_bindings
       }));
     }
     this._startDraft("reaction", i), this._setDraftPayload("/subject", {
