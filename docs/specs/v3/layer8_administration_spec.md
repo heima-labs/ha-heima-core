@@ -874,6 +874,9 @@ class FormSchema:
 - **Save button (CA4-242).** Outside a nested form the button that keeps an edit in the session reads
   "Add to changes" for an `add` and "Save to changes" for a `replace` (`stage_add`, `stage_replace`).
   Nothing is applied before Apply (§6.4).
+- **When field errors show (CA4-242).** A field's `StagingError` is shown after the administrator
+  changes that field or presses the save button, never on an untouched field of a new form. A
+  missing value of a required field reads as `required`, not as a type error.
 - **Purpose templates.** A new Sensor or Actuator form starts with a template choice, or an empty
   form. The templates are exactly the prefill rules of Layer 2 §3.4 (each `auto_compatible` slot
   and the occupancy evidence candidate) and Layer 2 §6.1 (each catalog row); Layer 8 defines none
