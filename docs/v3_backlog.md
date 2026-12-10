@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-241 — Prefilled decisions are confirmed by accepting
+
+**Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (every suggestion card lists "Confirm Room", "Confirm fact type" even when Heima already filled them; the tester confirms values they cannot judge). **Origin:** developer, 2026-12-10, clean-HA check of implementation `7e287ac0`. **References:** [Layer 8 §6.5](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4](specs/v3/layer2_registries_spec.md). **Review:** [CA4-241](specs/v3/reviews/CA4-241.md).
+
+**Problem.** Layer 8 §6.5 marks every `required_admin_decisions` item as mandatory, and Layer 2 §3.4 keeps a prefilled location "a required decision", so cards and forms ask to confirm values the prefill already set (Room from the area, derived ids and `fact_type`).
+
+**Approved resolution (2026-12-10).** A required decision is marked and listed only while it has no value; a prefilled value is confirmed by accepting the suggestion (and "Keep edit in this session"). The question of a `review_required` row stays a marked decision. The values stay editable in the form. Overlap: reuses `required_admin_decisions`; no new construct. No V3 runtime test ran.
+
 #### CA4-240 — System health page and the degraded banner
 
 **Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (the degraded banner says "check its health entity" with no link or cause; the `system.health` notification links to a page that does not exist). **Origin:** developer, 2026-12-10, clean-HA check of implementation `7e287ac0`. **References:** [Layer 8 §5.2, §13, §14](specs/v3/layer8_administration_spec.md). **Review:** [CA4-240](specs/v3/reviews/CA4-240.md).

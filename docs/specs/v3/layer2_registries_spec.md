@@ -1209,7 +1209,8 @@ administrator-authored Sensors.
 **Suggested Room (CA4-221).** As for occupancy evidence, an environmental candidate's
 `suggested_location` is the Room linked to the entity's HA area, or else to its device's area. The
 prefill sets the location to it and derives the ids from it; the location stays a
-`required_admin_decisions` item that the administrator confirms or changes. With no linked Room the
+`required_admin_decisions` item, confirmed by accepting the prefill (Layer 8 §6.5, CA4-241) or
+changed. With no linked Room the
 location stays unset. `casa` is never suggested: an HA area does not tell an outdoor reading
 (above, "Discovery must never infer indoor versus outdoor placement"). A producer Sensor created
 for a consumer takes the consumer subject's Location instead, when the requirement admits it

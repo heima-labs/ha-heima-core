@@ -569,7 +569,10 @@ class SuggestionKey:
 - **Accepting** opens the ordinary add form, prefilled. Every `required_admin_decisions` item of a
   discovery candidate, and every field the source cannot determine (a room's `enclosure`, a floor
   the area does not give, a Sensor's indoor or outdoor meaning, its opening relation), is marked and
-  mandatory. The result is an `add` edit in the change set, validated, previewed and applied like
+  mandatory **only while it has no value** (CA4-241): a decision that the prefill already answers
+  (a Room from the HA area, an id or `fact_type` derived from it, a prefilled admission or hold) is
+  confirmed by accepting and is neither marked nor listed on the card. The question of a
+  `review_required` row stays a marked decision, because its answer is never prefilled. The result is an `add` edit in the change set, validated, previewed and applied like
   any other (§6.2–§6.4); nothing is created without apply. A `person_user` suggestion concerns an
   existing Person, so accepting it opens that Person's edit form with `ha_user_id` prefilled and
   yields a `replace` with the Person's current fingerprint (§6.2; Layer 2 §2.8: the stored value stays
