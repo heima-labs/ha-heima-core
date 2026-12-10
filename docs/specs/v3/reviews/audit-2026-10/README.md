@@ -96,7 +96,7 @@ developer's request.
 
 ## Fixed prompt for one pass
 
-> Work in `/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component-v3-planning`, branch
+> Work in `<repo>-v3-planning`, branch
 > `feat/v3-planning`. Read `docs/specs/v3/reviews/audit-2026-10/README.md` and follow its pass
 > protocol for unit `<UNIT>` exactly. Report only objective findings in the README's categories,
 > each with exact quotes from both sides. Write only
