@@ -885,10 +885,13 @@ class FormSchema:
   the owning layer requires to be explicit (`physical_evidence_admission`, Layer 2 §2.4) is a
   `required_decision`: always visible, empty, mandatory.
 - **Nested creation (CA4-242).** A form opened from another form (a goal need card, or "Create
-  from an HA entity" of a field) is nested in its consumer form. It shows a heading "For
-  automation «<display name, or goal label>» · <Room>: add <kind>" and a "Back to the automation"
-  link that discards only the nested form. Its save button reads "Add to the automation"
-  (`add_to_consumer`); the action is the ordinary keep-in-session of the edit. Back in the consumer
+  from an HA entity" of a field) is nested in its consumer form. It shows a heading "For <consumer
+  kind> «<consumer label>» · <Room>: add <kind>" (for a Reaction: "For automation «<display name,
+  or goal label>»"; the Room part only when the consumer's subject is a Room) and a "Back to
+  <consumer kind>" link that discards only the nested form. Its save button reads "Add to the
+  automation" (`add_to_consumer`) for a Reaction consumer and "Add" for any other consumer
+  (amended 2026-12-10: a standalone guard profile has no automation to name); the action is the
+  ordinary keep-in-session of the edit. Back in the consumer
   form, a short message "<object label> added" is shown and the need card reads as met.
 - **Save button (CA4-242).** Outside a nested form the button that keeps an edit in the session reads
   "Add to changes" for an `add` and "Save to changes" for a `replace` (`stage_add`, `stage_replace`).
