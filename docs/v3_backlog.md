@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-242 — Guided goal flow: nested forms and save labels
+
+**Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (in the goal flow the panel swaps the Reaction form for a device form and back with no heading, no return link and no confirmation; "Keep edit in this session" is unclear). **Origin:** developer, 2026-12-10, panel check on clean HA (implementation `3520d724`). **References:** [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md). **Review:** [CA4-242](specs/v3/reviews/CA4-242.md).
+
+**Problem.** §6.6 "Producer fields" and CA4-229 decide that a nested creation returns its object to the consumer field, but not how the panel presents the nesting, the save action or the return.
+
+**Approved resolution (2026-12-10).** D1: a nested form has a heading naming the consumer automation and Room and a "Back to the automation" link that discards only the nested form. D2: its save button reads "Add to the automation". D3: back in the consumer form a short "<object> added" message appears and the need card reads as met. D4: elsewhere the keep-in-session button reads "Add to changes" (`add`) or "Save to changes" (`replace`). Already decided and to be enforced: §6.6 "Advanced fields" (prefilled and default fields in a closed Advanced section). Overlap: one rule for goal need cards and "Create from an HA entity". No V3 runtime test ran.
+
 #### CA4-241 — Prefilled decisions are confirmed by accepting
 
 **Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (every suggestion card lists "Confirm Room", "Confirm fact type" even when Heima already filled them; the tester confirms values they cannot judge). **Origin:** developer, 2026-12-10, clean-HA check of implementation `7e287ac0`. **References:** [Layer 8 §6.5](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4](specs/v3/layer2_registries_spec.md). **Review:** [CA4-241](specs/v3/reviews/CA4-241.md).

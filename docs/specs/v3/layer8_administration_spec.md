@@ -865,6 +865,15 @@ class FormSchema:
   fields has a `StagingError` (§6.2), which stays next to that field. A field without a default that
   the owning layer requires to be explicit (`physical_evidence_admission`, Layer 2 §2.4) is a
   `required_decision`: always visible, empty, mandatory.
+- **Nested creation (CA4-242).** A form opened from another form (a goal need card, or "Create
+  from an HA entity" of a field) is nested in its consumer form. It shows a heading "For
+  automation «<display name, or goal label>» · <Room>: add <kind>" and a "Back to the automation"
+  link that discards only the nested form. Its save button reads "Add to the automation"
+  (`add_to_consumer`); the action is the ordinary keep-in-session of the edit. Back in the consumer
+  form, a short message "<object label> added" is shown and the need card reads as met.
+- **Save button (CA4-242).** Outside a nested form the button that keeps an edit in the session reads
+  "Add to changes" for an `add` and "Save to changes" for a `replace` (`stage_add`, `stage_replace`).
+  Nothing is applied before Apply (§6.4).
 - **Purpose templates.** A new Sensor or Actuator form starts with a template choice, or an empty
   form. The templates are exactly the prefill rules of Layer 2 §3.4 (each `auto_compatible` slot
   and the occupancy evidence candidate) and Layer 2 §6.1 (each catalog row); Layer 8 defines none
