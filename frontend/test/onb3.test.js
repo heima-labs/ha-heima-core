@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {suggestionGroups} from '../src/suggestions.js';
+import {parseAddress} from '../src/addresses.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations'},
@@ -182,7 +183,9 @@ test('CA4-229/S1: goal choice sets Room subject before the second needs query', 
     staged_reactions: []}; };
   instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle', version: '1'});
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(instance._draft.payload.subject, {scope: 'room', room_id: 'cucina'});
+  const location = {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null};
+  assert.deepEqual(instance._draft.payload.subject, location);
+  assert.deepEqual(instance._draft.payload.canonical_descriptor_configuration.trigger.where, location);
   assert.ok(calls.some(request => request.type === 'heima/v3/goals/list' && request.room_id === 'cucina'));
   assert.ok(!calls.some(request => request.type === 'heima/v3/goals/list' && !request.room_id));
 });
@@ -241,4 +244,62 @@ test('CA4-229/S1: Actuator need card returns without member binding', () => {
   assert.equal(instance._deviceFlow.path, null);
   instance._finishDeviceFlow(instance._draft.payload);
   assert.deepEqual(instance._draft.payload, consumer.payload);
+});
+
+test('CA4-240/S2/S3/S4/S5/S7: health route and sentences use codes with fallback', () => {
+  const instance = panel('system');
+  instance._address = parseAddress('/heima/system/health');
+  instance._health = {state: 'degraded', runtime_error_causes: [],
+    degradation_codes: ['clock_discontinuity', 'future_code']};
+  assert.deepEqual(instance._healthSentences(),
+    ['The runtime clock has a discontinuity.', 'future_code']);
+  const page = markup(instance._renderHealth());
+  assert.match(page, /The runtime clock has a discontinuity/);
+  assert.match(page, /future_code/);
+  assert.equal(instance._address.type, 'health');
+  instance._health = {state: 'error', runtime_error_causes: ['no_active_manifest'],
+    degradation_codes: []};
+  assert.match(markup(instance._renderHealth()), /No active configuration is available/);
+});
+
+test('CA4-240/S1: healthy page has no cause sentence', () => {
+  const instance = panel('system');
+  instance._health = {state: 'ok', runtime_error_causes: [], degradation_codes: []};
+  assert.match(markup(instance._renderHealth()), /Healthy/);
+  assert.deepEqual(instance._healthSentences(), []);
+});
+
+test('CA4-240/S2/S3/S4: administrator banner links to Health and names every cause', () => {
+  const instance = panel('system');
+  instance._reachable = true;
+  instance._session = {roles: ['administrator'], composed_generation_id: 'g'};
+  instance.hass.entities = {health: {platform: 'heima', translation_key: 'health',
+    entity_id: 'sensor.heima_health'}};
+  instance.hass.states = {'sensor.heima_health': {state: 'degraded'}};
+  instance._health = {state: 'degraded', runtime_error_causes: [],
+    degradation_codes: ['clock_discontinuity', 'probe_stale']};
+  let view = markup(instance.render());
+  assert.match(view, /href="\/heima\/system\/health"/);
+  assert.match(view, /The runtime clock has a discontinuity/);
+  assert.match(view, /The resource health probe is stale/);
+  instance.hass.states['sensor.heima_health'].state = 'error';
+  instance._health = {state: 'error', runtime_error_causes: ['no_active_manifest'],
+    degradation_codes: []};
+  view = markup(instance.render());
+  assert.match(view, /No active configuration is available/);
+});
+
+test('CA4-240/S6: public error banner has no cause or Health link', () => {
+  const instance = panel('system');
+  instance._reachable = true;
+  instance._session = {roles: ['resident'], composed_generation_id: 'g'};
+  instance.hass.entities = {health: {platform: 'heima', translation_key: 'health',
+    entity_id: 'sensor.heima_health'}};
+  instance.hass.states = {'sensor.heima_health': {state: 'error'}};
+  instance._health = {state: 'error', runtime_error_causes: ['no_active_manifest'],
+    degradation_codes: []};
+  const view = markup(instance.render());
+  assert.match(view, /Heima has a problem and may not act as expected/);
+  assert.doesNotMatch(view, /No active configuration is available/);
+  assert.doesNotMatch(view, /href="\/heima\/system\/health"/);
 });

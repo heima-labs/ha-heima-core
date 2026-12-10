@@ -3,13 +3,14 @@
 import platform
 from datetime import UTC, datetime
 from importlib import import_module
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from ...contracts.generations import ComposedGenerationManifest
 from ...runtime.change_set_preview import CORE_OCCUPANCY_VERSIONS, ChangeSetPreview
 from ...runtime.core_formula_bootstrap import build_core_formula_registry
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from .build_info import BuildIdentity
+from .health_section import HealthHost, build_health_section
 from .startup import HAStartupRuntime
 
 
@@ -128,4 +129,16 @@ def register_info_websocket(
     api.async_register_command(
         hass,
         api.websocket_command({"type": "heima/v3/system/info"})(api.async_response(info)),
+    )
+
+    async def health(_hass: object, connection: _Connection, message: _Message) -> None:
+        user = connection.user
+        if user is None or not user.is_admin:
+            connection.send_error(message["id"], "unauthorized", "Administrator role is required")
+            return
+        connection.send_result(message["id"], build_health_section(cast(HealthHost, hass)))
+
+    api.async_register_command(
+        hass,
+        api.websocket_command({"type": "heima/v3/system/health"})(api.async_response(health)),
     )

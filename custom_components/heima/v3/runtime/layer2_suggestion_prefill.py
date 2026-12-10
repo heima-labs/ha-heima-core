@@ -17,6 +17,35 @@ class EntityPrefill:
     question: str | None = None
     grouping_key: str | None = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "required_decisions",
+            empty_decisions(self.definition, self.required_decisions, self.question),
+        )
+
+
+def empty_decisions(
+    definition: dict[str, object], decisions: tuple[str, ...], question: str | None = None
+) -> tuple[str, ...]:
+    """A prefilled value is confirmed by accepting the suggestion."""
+
+    def empty(path: str) -> bool:
+        if path == "/channels" and question is not None:
+            return True
+        value = definition.get(path.removeprefix("/"))
+        if path == "/where" and isinstance(value, dict):
+            scope = value.get("scope")
+            if scope == "room":
+                return not value.get("room_id")
+            if scope == "zone":
+                return not value.get("zone_id")
+            if scope == "room_group":
+                return not value.get("room_ids")
+        return value is None or value == "" or value == []
+
+    return tuple(path for path in decisions if empty(path))
+
 
 def next_prefill_id(base: str, taken: set[str]) -> str:
     """Reserve one deterministic id among active and preceding prefills."""

@@ -11,6 +11,7 @@ from .layer2_definition_json import encode_layer2_definition
 from .layer2_suggestion_prefill import (
     actuator_prefill,
     device_sibling_prefill,
+    empty_decisions,
     environmental_prefill,
     next_prefill_id,
     occupancy_prefill,
@@ -70,6 +71,13 @@ class ConfigurationSuggestion:
     grouping_key: str | None = None
     suggested_location: dict[str, object] | None = None
     room_id: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "required_decisions",
+            empty_decisions(self.definition, self.required_decisions, self.question),
+        )
 
     def as_dict(self) -> dict[str, object]:
         return {

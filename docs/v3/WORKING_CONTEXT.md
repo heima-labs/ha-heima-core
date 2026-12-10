@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `b41f629b`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `89692bf2`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -112,28 +112,38 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-3 (CA4-239 D3 amended; F2), complete (2026-12-10)
+## Current slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
 
-Base `30b85269`, planning `b41f629b`. Backend goals carry public
-`required_guard_bindings`; the light goal supplies occupancy at casa. The panel
-copies them only into a new Room guard profile. Preview uses one reference-kind
-to edit-kind table for dependent errors; the occupancy special case is gone.
-Changed guard capability and goal runtime, preview adapter, panel source/bundle,
-Python/Node tests, CA4 reconciliation and this handoff. Focused Python: 51 passed
-before the final decision rows; Node: 195 passed; panel build passed. Full gate:
-6,391 passed, two skipped; Ruff format/check, mypy, economy and diff passed.
-C-08 mutmut exempt (admin preview and panel); C-09(a) rows
-cover the listed preview decision. CA4-239 S5/S6/S7 remain Node-only; S10 passed
-in Claude's clean-HA run at `30b85269`. No open spec question or unresolved
-decision. Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`. Next: choose the next approved slice in a new
-chat; no push, merge or deployment in GOAL-3.
+Base `7e287ac0`, planning `89692bf2`. Goal Reaction and trigger Locations now
+contain the chosen Room and all four keys; the Node regression failed on the
+base for the expected reason. Backend suggestions and templates mark only empty
+decisions, with the review question retained. Admin `system/health` shares the
+diagnostics builder; System Health and banners render cause and code sentences.
+Changed panel source/bundle, locales, suggestion runtime, HA query/diagnostics,
+Python/Node tests and CA4 reconciliation. Focused Python: 121 passed; Node: 199
+passed; build passed. Full gate: 6,405 passed, two skipped; Ruff, mypy, economy
+and diff passed. C-08 mutmut exempt; C-09(a) rows cover all four listed Python
+decisions. CA4-240 S5/S7 and CA4-241 S7 are Node-only. No open spec question
+or unresolved decision. No clean-HA run in this slice. Preserve unrelated
+untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/` and
+`docs/v3/testing/PANEL_E2E.md` (appeared during this slice). Next: clean-HA
+panel acceptance of goal flow and Health page in a new session; no push, merge
+or deployment.
 
-Spec digest: L5 §3.2 routine non-safe members require `occupancy`; its default
-binding is occupancy at casa. L8 §6.5 new goal guard profiles contain every
-required capability with a default; existing Room profiles are reused as is.
-L8 §13 `goals/list` returns `required_guard_bindings` per offered goal. L8 §6.3
-preview returns each failing edit's first error, omitting dependent errors.
+Spec digest: L8 §6.5 goal device needs opens Reaction for its Room. CA4-241:
+mark/list decisions only while value absent or null; `review_required` remains
+marked; acceptance confirms prefilled values. CA4-240: admin `system/health`
+returns §14.1 health section; System → Health shows state, causes, codes and
+download; degraded/error banners use the same sentences and link there.
+Unknown sentence keys fall back to code or cause. L2 §3.4 CA4-221 location
+decisions follow the same empty-only rule.
+
+## Previous slice — GOAL-3 (CA4-239 D3 amended; F2), complete (2026-12-10)
+
+Base `30b85269`, planning `b41f629b`. Goals expose guard defaults and new Room
+profiles copy them; generic preview dependency suppression. Full gate: 6,391
+passed, two skipped; Ruff, mypy, economy and diff passed. Node: 195 passed;
+build passed. C-08 exempt; C-09(a) covered. S10 passed on clean HA.
 
 ## Previous slice — FIX-GOALS-EMPTY, complete (2026-12-10)
 

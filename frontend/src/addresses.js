@@ -6,7 +6,7 @@ const types = Object.freeze({
   people: {person: true, consent_authority: false},
   automations: {reaction: true, proposal: true, guard_profile: true},
   notifications: {recipient: true},
-  system: {info: false},
+  system: {info: false, health: false},
 });
 
 export const sections = Object.freeze(Object.keys(types).filter(section => section !== 'todo'));

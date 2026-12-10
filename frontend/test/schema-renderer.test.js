@@ -695,17 +695,14 @@ test('empty Room decisions need field values but no confirm checkboxes', async (
   assert.equal(panel._missingSuggestionDecision(), undefined);
 });
 
-test('prefilled Room decision can be confirmed or changed', () => {
+test('CA4-241/S7: prefilled Room stays editable without confirmation', () => {
   const panel = panelWith({});
   const suggestion = {object_kind: 'sensor', definition: {sensor_id: 'motion',
-    where: {scope: 'room', room_id: 'living'}}, required_decisions: ['/where']};
+    where: {scope: 'room', room_id: 'living'}}, required_decisions: []};
   panel._startSuggestion(suggestion);
   assert.equal(templates(panel._renderInspector()).filter(item =>
-    item.strings.join('').includes('class="suggestion-decision"')).length, 1);
-  assert.equal(panel._missingSuggestionDecision(), '/where');
-  panel._confirmSuggestionDecision('/where', true);
+    item.strings.join('').includes('class="suggestion-decision"')).length, 0);
   assert.equal(panel._missingSuggestionDecision(), undefined);
-  panel._confirmSuggestionDecision('/where', false);
   panel._setSchemaField('/where/room_id', 'kitchen', {field_path: '/room_id', widget: 'choice'});
   assert.equal(panel._missingSuggestionDecision(), undefined);
 });
@@ -731,7 +728,7 @@ test('null hold variant remains confirmable in single and batch actuator drafts'
   assert.equal(panel._missingSuggestionDecision(), undefined);
 });
 
-test('template prefill decisions use the same confirm or edit rule', async () => {
+test('CA4-241/S7: template prefill Room needs no confirmation and stays editable', async () => {
   const panel = panelWith({});
   panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
     template_id: 'occupancy', picker: {domains: ['binary_sensor']}}]}};
@@ -741,7 +738,7 @@ test('template prefill decisions use the same confirm or edit rule', async () =>
     where: {scope: 'room', room_id: 'living'}}, required_decisions: ['/where']})};
   await panel._prefillTemplateEntity('binary_sensor.motion');
   assert.equal(templates(panel._renderInspector()).filter(item =>
-    item.strings.join('').includes('class="suggestion-decision"')).length, 1);
+    item.strings.join('').includes('class="suggestion-decision"')).length, 0);
   panel._setSchemaField('/where/room_id', 'kitchen', {field_path: '/room_id', widget: 'choice'});
   assert.equal(panel._missingSuggestionDecision(), undefined);
 });

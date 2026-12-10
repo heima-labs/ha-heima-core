@@ -234,6 +234,7 @@ def test_newly_enabled_entity_appears_on_next_snapshot():
     )
 
 
+@pytest.mark.spec("CA4-241/S5")
 def test_area_room_prefill_and_linked_area_disappears():
     snapshot = _snapshot(
         areas=(AreaSnapshot("living", "Living", "ground", frozenset()),),
@@ -597,7 +598,7 @@ def test_environmental_candidate_suggests_linked_room(
     assert item.definition["fact_type"] == (
         None if expected_room is None else f"room_signal.temperature.{expected_room}_temperature"
     )
-    assert item.required_decisions == ("/where",)
+    assert item.required_decisions == (() if expected_room is not None else ("/where",))
 
 
 @pytest.mark.spec("CA4-221/S6")
@@ -616,7 +617,7 @@ def test_environmental_template_suggests_linked_room():
     assert item.definition["where"]["room_id"] == "corridoio"
     assert item.definition["sensor_id"] == "corridoio_temperature"
     assert item.definition["fact_type"] == "room_signal.temperature.corridoio_temperature"
-    assert item.required_decisions == ("/where",)
+    assert item.required_decisions == ()
 
 
 @pytest.mark.spec("CA4-221/S9")

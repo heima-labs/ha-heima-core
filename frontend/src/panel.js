@@ -86,6 +86,8 @@ class HeimaV3Panel extends LitElement {
     _toast: {state: true},
     _info: {state: true},
     _infoError: {state: true},
+    _health: {state: true},
+    _healthError: {state: true},
     _diagnosticsWindow: {state: true},
     _diagnosticsBusy: {state: true},
     _diagnosticsError: {state: true},
@@ -96,6 +98,9 @@ class HeimaV3Panel extends LitElement {
     this._session = null;
     this._info = null;
     this._infoError = false;
+    this._health = null;
+    this._healthError = false;
+    this._healthLoading = false;
     this._diagnosticsWindow = '24h';
     this._diagnosticsBusy = false;
     this._diagnosticsError = false;
@@ -188,6 +193,8 @@ class HeimaV3Panel extends LitElement {
     }
     if (changed.has('_address') || changed.has('_session')) this._loadObjects();
     if (changed.has('_address') || changed.has('_session')) this._loadInfo();
+    if (changed.has('_session') || changed.has('hass')) this._loadHealth();
+    if (changed.has('_address') && this._address.type === 'health') this._loadHealth(true);
     if (changed.has('_session')) {
       this._loadPanelReads();
       this._loadSetupProgress();
@@ -253,6 +260,26 @@ class HeimaV3Panel extends LitElement {
       this._info = (await this.hass.callWS({type: 'heima/v3/system/info'})).versions;
       this._infoError = false;
     } catch { this._infoError = true; }
+  }
+
+  async _loadHealth(force = false) {
+    if (!this.hass || !(this._session?.roles || []).includes('administrator')) return;
+    if (this._healthLoading) return;
+    const state = healthEntityState(this.hass);
+    if (!force && this._health && this._health.state === state) return;
+    this._healthLoading = true;
+    try {
+      this._health = await this.hass.callWS({type: 'heima/v3/system/health'});
+      this._healthError = false;
+    } catch { this._healthError = true; }
+    finally { this._healthLoading = false; }
+  }
+
+  _healthSentences() {
+    return [...(this._health?.runtime_error_causes || []).map(cause =>
+      this._t(`runtime_error.${cause}`) || cause),
+    ...(this._health?.degradation_codes || []).map(code =>
+      this._t(`degradation.${code}`) || code)];
   }
 
   async _downloadDiagnostics() {
@@ -343,10 +370,12 @@ class HeimaV3Panel extends LitElement {
       }));
     }
     this._startDraft('reaction', descriptor);
-    this._setDraftPayload('/subject', {...this._draft.payload,
-      subject: {scope: 'room', room_id: roomId},
-      canonical_descriptor_configuration: {...this._draft.payload.canonical_descriptor_configuration,
-        guard_profile_id: guardProfileId}});
+    const subject = {scope: 'room', room_id: roomId, zone_id: null, room_ids: null};
+    const configuration = structuredClone(this._draft.payload.canonical_descriptor_configuration);
+    if (configuration.trigger?.where?.room_id === '') configuration.trigger.where = {...subject};
+    configuration.guard_profile_id = guardProfileId;
+    this._setDraftPayload('/subject', {...this._draft.payload, subject,
+      canonical_descriptor_configuration: configuration});
   }
 
   _setAuthorityPerson(id, checked) {
@@ -608,15 +637,11 @@ class HeimaV3Panel extends LitElement {
         payload.where = structuredClone(this._deviceFlow.consumer.payload.subject);
         payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
       }
-      const decisions = prefill.required_decisions || [];
-      const producerDecisions = this._producerFlow?.step === 'sensor'
-        ? this._producerFlow.requirement.location_kinds.includes(
-          this._producerFlow.consumer.payload.subject?.scope)
-          ? decisions.filter(path => path !== '/where')
-          : [...new Set([...decisions, '/where'])]
-        : this._draft.deviceFlow === true && this._deviceFlow?.kind === 'sensor'
-          ? decisions.filter(path => path !== '/where')
-          : decisions;
+      const decisions = (prefill.required_decisions || []).filter(path => path !== '/where');
+      const producerDecisions = payload.where?.scope === 'room' && payload.where.room_id ||
+        payload.where?.scope === 'casa' || payload.where?.scope === 'zone' && payload.where.zone_id ||
+        payload.where?.scope === 'room_group' && payload.where.room_ids?.length
+        ? decisions : [...decisions, '/where'];
       this._draft = {...this._draft, payload, suggestion: prefill,
         decisionBaseline: structuredClone(payload),
         requiredDecisions: producerDecisions,
@@ -2370,6 +2395,15 @@ class HeimaV3Panel extends LitElement {
     </section>`;
   }
 
+  _renderHealth() {
+    if (this._healthError) return html`<p role="alert">${this._t('health_load_error')}
+      <button @click=${() => this._loadHealth(true)}>${this._t('retry')}</button></p>`;
+    if (!this._health) return html`<p>${this._t('health_loading')}</p>`;
+    return html`<section class="object-list"><h3>${this._t('system_health')}</h3>
+      <p>${this._t(`health_chip_${this._health.state}`) || this._health.state}</p>
+      ${this._healthSentences().map(sentence => html`<p>${sentence}</p>`)}</section>`;
+  }
+
   _renderAdmin(section) {
     const kinds = formKinds[section];
     if (!kinds) return html`<div class="empty"><p>${this._t('section_later')}</p></div>`;
@@ -2725,6 +2759,11 @@ class HeimaV3Panel extends LitElement {
           role="tab" class="tab" aria-selected=${section === item ? 'true' : 'false'}
           @click=${() => this._navigate(item, item === 'system' ? 'info' : undefined)}>${this._t(item)}</button>`)}</nav>` : ''}
       ${banner ? html`<div class="banner" role="status">${this._t(banner)}
+        ${isAdmin && (banner === 'health_degraded' || banner === 'health_error_admin') ? html`
+          ${this._healthSentences().map(sentence => html`<p>${sentence}</p>`)}
+          <a href="/heima/system/health" @click=${event => {
+            event.preventDefault(); this._navigate('system', 'health');
+          }}>${this._t('system_health')}</a>` : ''}
         ${banner === 'panel_outdated' ? html`<button @click=${() => window.location.reload()}>
           ${this._t('reload_page')}</button>` : ''}</div>` : ''}
       ${isAdmin ? this._renderChanges() : ''}
@@ -2737,7 +2776,11 @@ class HeimaV3Panel extends LitElement {
             {step: this._t(section), order: setupSections.indexOf(section) + 1})}</div>` : ''}
         ${section !== 'system' && this._readError ? html`<p role="alert">${this._t('load_error')}
           <button @click=${() => this._loadPanelReads()}>${this._t('retry')}</button></p>` : ''}
-        ${isAdmin && section === 'system' ? html`${this._renderInfo()}${this._renderDiagnosticsDownload()}`
+        ${isAdmin && section === 'system' ? html`
+          <nav><button @click=${() => this._navigate('system', 'health')}>${this._t('system_health')}</button>
+            <button @click=${() => this._navigate('system', 'info')}>${this._t('system_info')}</button></nav>
+          ${this._address.type === 'health' ? this._renderHealth() : this._renderInfo()}
+          ${this._renderDiagnosticsDownload()}`
           : !isAdmin && state === 'unconfigured' ? html`<div class="empty"><p>${this._t('unconfigured_public')}</p></div>`
           : section === 'overview' ? html`
             ${isAdmin && this._setupStep ? html`<div class="empty"><p>${this._t('setup_intro')}</p>

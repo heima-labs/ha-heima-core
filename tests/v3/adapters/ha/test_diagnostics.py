@@ -189,6 +189,53 @@ def _query(api, hass, kind, admin=True, **fields):
     return connection
 
 
+@pytest.mark.spec("CA4-240/S1")
+@pytest.mark.spec("CA4-240/S2")
+@pytest.mark.spec("CA4-240/S3")
+@pytest.mark.spec("CA4-240/S4")
+@pytest.mark.spec("CA4-240/S6")
+def test_system_health_query_shares_diagnostics_section_and_rejects_guest(setup):
+    api, hass, _runtime = setup
+    health = hass.data["heima_health"]
+    health.set_manifest_active(True)
+    assert _query(api, hass, "heima/v3/system/health").results[0][1] == {
+        "state": "ok",
+        "runtime_error_causes": [],
+        "persistence": {"write_failing": False},
+        "degradation_codes": [],
+    }
+    health.set_degradation("clock_discontinuity", True)
+    health.set_degradation("probe_stale", True)
+    queried = _query(api, hass, "heima/v3/system/health").results[0][1]
+    assert queried["state"] == "degraded"
+    assert queried["degradation_codes"] == ["clock_discontinuity", "probe_stale"]
+    assert queried == _query(api, hass, "heima/v3/diagnostics").results[0][1]["health"]
+    health.set_manifest_active(False)
+    queried = _query(api, hass, "heima/v3/system/health").results[0][1]
+    assert queried["state"] == "error"
+    assert queried["runtime_error_causes"] == ["no_active_manifest"]
+    guest = _query(api, hass, "heima/v3/system/health", admin=False)
+    assert guest.results == []
+    assert guest.errors[0][1] == "unauthorized"
+
+
+@pytest.mark.parametrize(
+    ("user", "allowed"),
+    [
+        (None, False),
+        (SimpleNamespace(is_admin=False), False),
+        (SimpleNamespace(is_admin=True), True),
+    ],
+)
+def test_system_health_query_admin_conditions(setup, user, allowed):
+    api, hass, _runtime = setup
+    connection = _Connection(False)
+    connection.user = user
+    asyncio.run(api.handlers["heima/v3/system/health"](hass, connection, {"id": 1}))
+    assert bool(connection.results) is allowed
+    assert bool(connection.errors) is not allowed
+
+
 def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup):
     api, hass, _runtime = setup
     queried = _query(api, hass, "heima/v3/diagnostics").results[0][1]

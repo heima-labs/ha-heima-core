@@ -15,6 +15,7 @@ from custom_components.heima.v3.runtime.layer2_definition_json import (
 )
 from custom_components.heima.v3.runtime.layer2_suggestion_prefill import (
     actuator_prefill,
+    empty_decisions,
     environmental_prefill,
     occupancy_prefill,
 )
@@ -27,6 +28,25 @@ from custom_components.heima.v3.runtime.suggestion_snapshot import (
 )
 from tests.v3.support.occupancy_builders import evidence_sensor
 from tests.v3.support.sensor_staging import stage as stage_sensors
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "question", "marked"),
+    [
+        ("/channels", ["on_off"], "review_required", True),
+        ("/channels", ["on_off"], None, False),
+        ("/fact_type", "known", "review_required", False),
+        ("/where", {"scope": "room", "room_id": None}, None, True),
+        ("/where", "known", None, False),
+        ("/fact_type", {"scope": "room", "room_id": None}, None, False),
+        ("/fact_type", None, None, True),
+        ("/fact_type", "", None, True),
+        ("/fact_type", [], None, True),
+        ("/fact_type", "known", None, False),
+    ],
+)
+def test_empty_decision_conditions(path, value, question, marked):
+    assert empty_decisions({path[1:]: value}, (path,), question) == ((path,) if marked else ())
 
 
 def _entity(
@@ -88,6 +108,7 @@ def test_light_prefills_use_generation_default_without_a_hold_decision(seconds):
 
 
 @pytest.mark.spec("CA4-239/S4")
+@pytest.mark.spec("CA4-241/S1")
 def test_motion_occupancy_prefills_immediate_admission():
     prefill = occupancy_prefill(_entity("binary_sensor.pir", "motion"), "living", set())
     assert prefill is not None
@@ -99,7 +120,8 @@ def test_motion_occupancy_prefills_immediate_admission():
     assert prefill.definition["physical_evidence_admission"] == "immediate"
     assert prefill.definition["physical_evidence_vacancy"] is None
     assert "/physical_evidence_admission" not in prefill.required_decisions
-    assert "/fact_type" in prefill.required_decisions
+    assert "/fact_type" not in prefill.required_decisions
+    assert "/where" not in prefill.required_decisions
 
 
 @pytest.mark.spec("CA4-196/S17")
@@ -153,7 +175,7 @@ def test_temperature_room_prefill_stages_and_id_is_editable():
     assert prefill.definition["interpretation"] == {"kind": "numeric_interpretation"}
     assert prefill.definition["expected_device_class"] == "temperature"
     assert prefill.definition["expected_state_class"] == "measurement"
-    assert prefill.required_decisions == ("/where",)
+    assert prefill.required_decisions == ()
     assert decode_layer2_definition("sensor", prefill.definition).sensor_id == "living_temperature"
     changed = dict(
         prefill.definition,
@@ -253,6 +275,8 @@ def test_environmental_location_pending_and_contact_not_auto_prefilled():
 
 @pytest.mark.spec("CA4-197/S1")
 @pytest.mark.spec("CA4-197/S2")
+@pytest.mark.spec("CA4-241/S4")
+@pytest.mark.spec("CA4-241/S2")
 def test_actuator_catalog_auto_and_review_rows():
     light = actuator_prefill(_entity("light.main"), "living", set())
     switch = actuator_prefill(_entity("switch.shelly"), "living", set())
@@ -261,6 +285,7 @@ def test_actuator_catalog_auto_and_review_rows():
     assert light.question is None
     assert light.definition["actuator_id"] == "living_light"
     assert light.definition["channels"][0]["controlled_channel"] == "light"
+    assert light.required_decisions == ()
     assert switch.template_id == "layer2.channel.ha_switch_v1"
     assert switch.question == "question.layer2.channel.ha_switch_v1"
     assert "/channels" in switch.required_decisions
@@ -278,6 +303,7 @@ def test_switch_answer_no_can_be_zero_channel_inventory():
 
 @pytest.mark.spec("CA4-197/S7")
 @pytest.mark.spec("CA4-197/S9")
+@pytest.mark.spec("CA4-241/S3")
 def test_actuator_id_suffix_and_missing_room():
     entity = _entity("light.main")
     occupied = actuator_prefill(entity, "living", {"living_light", "living_light_2"})
@@ -320,6 +346,7 @@ def test_unlinked_room_does_not_supply_missing_entity_location(entity_area, devi
 @pytest.mark.spec("CA4-211/S1")
 @pytest.mark.spec("CA4-211/S2")
 @pytest.mark.spec("CA4-211/S3")
+@pytest.mark.spec("CA4-241/S6")
 def test_one_entity_precedence_and_device_association():
     generation = SuggestionGeneration(
         rooms=(Room("living", "area", "Living", 0),),

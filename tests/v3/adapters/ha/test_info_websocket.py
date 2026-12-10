@@ -100,17 +100,18 @@ def test_last_system_commit_precedes_a_newer_administrator_commit():
 
 class _Api:
     def __init__(self):
-        self.handler = None
+        self.handlers = {}
+        self._type = None
 
     def websocket_command(self, schema):
-        assert schema == {"type": "heima/v3/system/info"}
+        self._type = schema["type"]
         return lambda handler: handler
 
     def async_response(self, handler):
         return handler
 
     def async_register_command(self, _hass, handler):
-        self.handler = handler
+        self.handlers[self._type] = handler
 
 
 class _Connection:
@@ -154,11 +155,11 @@ def test_info_survives_missing_generation_and_history_error_and_rejects_guest(
         SimpleNamespace(async_add_executor_job=executor), runtime, load_build_identity(package)
     )
     guest = _Connection(False)
-    asyncio.run(api.handler(None, guest, {"id": 1}))
+    asyncio.run(api.handlers["heima/v3/system/info"](None, guest, {"id": 1}))
     assert guest.errors[0][:2] == (1, "unauthorized")
     assert guest.results == []
     admin = _Connection(True)
-    asyncio.run(api.handler(None, admin, {"id": 2}))
+    asyncio.run(api.handlers["heima/v3/system/info"](None, admin, {"id": 2}))
     versions = admin.results[0][1]["versions"]
     assert versions["active_generation"] is None
     assert versions["last_system_commit"] is None
@@ -206,7 +207,7 @@ def test_info_shows_system_commit_invalidations_and_active_generation(monkeypatc
         SimpleNamespace(async_add_executor_job=executor), runtime, load_build_identity(package)
     )
     admin = _Connection(True)
-    asyncio.run(api.handler(None, admin, {"id": 3}))
+    asyncio.run(api.handlers["heima/v3/system/info"](None, admin, {"id": 3}))
     versions = admin.results[0][1]["versions"]
     assert versions["last_system_commit"] == {
         "manifest_id": "g-system",
