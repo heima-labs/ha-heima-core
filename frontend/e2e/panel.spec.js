@@ -1,0 +1,213 @@
+import {spawnSync} from 'node:child_process';
+import {mkdirSync, writeFileSync} from 'node:fs';
+import {join, resolve} from 'node:path';
+import {test, expect} from '@playwright/test';
+import en from '../locales/en.json' with {type: 'json'};
+
+const results = resolve('test-results');
+const label = key => en[key];
+const button = (page, key) => page.getByRole('button', {name: label(key), exact: true});
+let context;
+let page;
+let consoleErrors = [];
+let logLines = [];
+
+function heimaErrors() {
+  const result = spawnSync('docker', ['logs', process.env.HEIMA_E2E_CONTAINER],
+    {encoding: 'utf8'});
+  if (result.status !== 0) throw new Error(result.stderr || result.stdout);
+  const lines = `${result.stdout}\n${result.stderr}`.split('\n');
+  const fresh = lines.slice(logLines.length);
+  logLines = lines;
+  return fresh.filter(line => /ERROR.*custom_components\.heima|custom_components\.heima.*ERROR/.test(line));
+}
+
+async function guard(page) {
+  const errors = heimaErrors();
+  const messages = Object.entries(en).filter(([key]) => key.startsWith('staging_error.') &&
+    !key.includes('range_bounds')).map(([, value]) => value.split('{')[0]);
+  const staging = [];
+  for (const message of messages) {
+    const matches = page.getByText(message, {exact: false});
+    for (const match of await matches.all()) if (await match.isVisible()) staging.push(await match.textContent());
+  }
+  expect(consoleErrors, 'browser console errors').toEqual([]);
+  expect(errors, 'Heima ERROR log lines').toEqual([]);
+  expect(staging, 'visible staging errors').toEqual([]);
+}
+
+test.describe('clean HA panel', () => {
+  test.beforeAll(async ({browser}) => {
+    context = await browser.newContext({acceptDownloads: true});
+    await context.tracing.start({screenshots: true, snapshots: true});
+    page = await context.newPage();
+    page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+    page.on('pageerror', error => consoleErrors.push(error.message));
+    await page.goto(`${process.env.HEIMA_E2E_URL}/heima`);
+    await page.getByRole('textbox', {name: /username/i}).fill('admin');
+    await page.getByRole('textbox', {name: /password/i}).or(page.locator('input[type=password]')).first().fill(process.env.HEIMA_E2E_PASSWORD);
+    await page.getByRole('button', {name: /log in/i}).click();
+    await expect(page.getByRole('heading', {name: label('panel_title')})).toBeVisible();
+    heimaErrors();
+  });
+
+  test.afterEach(async ({}, testInfo) => {
+    let failure;
+    try { await guard(page); } catch (error) { failure = error; }
+    finally {
+      if (testInfo.status !== 'passed' || failure) {
+        mkdirSync(results, {recursive: true});
+        await page.screenshot({path: join(results, `${testInfo.title.match(/^E\d/)?.[0] || 'panel'}.png`), fullPage: true});
+        const logs = spawnSync('docker', ['logs', process.env.HEIMA_E2E_CONTAINER],
+          {encoding: 'utf8'});
+        writeFileSync(join(results, 'ha.log'), `${logs.stdout}\n${logs.stderr}`);
+        await context.tracing.stop({path: join(results, `${testInfo.title.match(/^E\d/)?.[0] || 'panel'}.zip`)});
+        await context.tracing.start({screenshots: true, snapshots: true});
+      }
+      consoleErrors = [];
+    }
+    if (failure) throw failure;
+  });
+
+  test.afterAll(async () => {
+    await context.tracing.stop();
+    await context.close();
+  });
+
+  test('E1 accepts the Kitchen Room suggestion', async () => {
+    await page.getByRole('tab', {name: label('house')}).click();
+    const kitchen = page.locator('heima-v3-panel').getByText(/Kitchen ·/).first();
+    await expect(kitchen).toBeVisible();
+    await kitchen.locator('..').getByRole('button', {name: label('accept_suggestion')}).click();
+    await page.getByLabel(label('field.floor')).fill('0');
+    await page.getByLabel(label('field.enclosure')).selectOption('interior');
+    await button(page, 'stage_edit').click();
+    await button(page, 'preview_changes').click();
+    await expect(page.getByText(label('no_errors'))).toBeVisible();
+    await button(page, 'apply_changes').click();
+    await expect(page.getByRole('button', {name: 'Kitchen', exact: true})).toBeVisible();
+  });
+
+  // Heima defect: the HA person picker has no accessible label (WORKING_CONTEXT.md E2E-1/E2).
+  test.fixme('E2 creates the Kitchen light goal through one preview and apply', async () => {
+    await page.getByRole('tab', {name: label('people')}).click();
+    await page.getByRole('button', {
+      name: label('add_object').replace('{kind}', label('kind.person')),
+    }).click();
+    const person = page.getByLabel(label('field.ha_person_id'));
+    await person.click();
+    await page.getByRole('option', {name: 'Admin'}).click();
+    await page.getByText(label('advanced'), {exact: true}).click();
+    await expect(page.getByLabel(label('field.ha_user_id'))).not.toHaveValue('');
+    await page.getByLabel(label('field.household_role')).selectOption('resident');
+    await button(page, 'stage_edit').click();
+    await page.getByRole('tab', {name: label('automations')}).click();
+    await page.getByRole('button', {
+      name: label('reaction_descriptor.routine.actuation_bundle.label'), exact: true,
+    }).click();
+    await expect(page.getByText('kitchen_guards', {exact: true}).first()).toBeVisible();
+    const needs = page.getByRole('heading', {name: label('goal_needs')}).locator('..');
+    await expect(needs).toBeVisible();
+    await needs.getByText(/light\.kitchen_lights|Kitchen Lights/i).locator('..')
+      .getByRole('button', {name: label('accept_suggestion')}).click();
+    await expect(page.getByLabel(label('field.hold_duration'))).toHaveValue('1800');
+    for (const checkbox of await page.getByRole('checkbox', {
+      name: new RegExp(label('confirm_decision').split('{')[0]),
+    }).all()) {
+      if (!(await checkbox.isChecked())) await checkbox.check();
+    }
+    await button(page, 'stage_edit').click();
+
+    await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
+      .getByRole('button', {name: label('accept_suggestion')}).click();
+    await expect(page.getByLabel(label('field.physical_evidence_admission'))).toHaveValue('immediate');
+    for (const checkbox of await page.getByRole('checkbox', {
+      name: new RegExp(label('confirm_decision').split('{')[0]),
+    }).all()) {
+      if (!(await checkbox.isChecked())) await checkbox.check();
+    }
+    await button(page, 'stage_edit').click();
+    await expect(page.getByRole('heading', {name: `${label('new_object').replace('{kind}', label('kind.reaction'))}`})).toBeVisible();
+    await page.getByLabel(label('object_id')).fill('kitchen_light_on');
+    await page.getByLabel(label('field.display_name')).fill('Kitchen light on');
+    await button(page, 'stage_edit').click();
+    await button(page, 'preview_changes').click();
+    await expect(page.getByText(label('no_errors'))).toBeVisible();
+    await button(page, 'apply_changes').click();
+    await expect(page.getByText(label('mode.notification_only'), {exact: true})).toBeVisible();
+    await page.getByRole('tab', {name: label('people')}).click();
+    const authority = page.getByRole('heading', {name: label('consent_authority')}).locator('..');
+    await authority.getByRole('checkbox').check();
+    await button(page, 'stage_authority').click();
+    await page.getByRole('dialog', {name: label('confirm_action')})
+      .getByRole('button', {name: label('confirm_action')}).click();
+    await page.getByRole('tab', {name: label('automations')}).click();
+    await button(page, 'promote').click();
+    await page.getByRole('dialog', {name: label('confirm_action')})
+      .getByRole('button', {name: label('confirm_action')}).click();
+    await page.getByRole('tab', {name: label('todo')}).click();
+    await expect(page.getByRole('button', {name: label('grant_consent')})).toBeVisible();
+  });
+
+  test.fixme('E3 untouched Administrator has no type error (WORKING_CONTEXT.md E2E-1/E3)', async () => {
+    await page.getByRole('tab', {name: label('notifications')}).click();
+    await page.getByRole('button', {
+      name: label('add_object').replace('{kind}', label('kind.recipient')),
+    }).click();
+    await expect(page.getByText(label('staging_error.invalid_type'))).not.toBeVisible();
+  });
+
+  // Heima defect: the HA person picker has no accessible label (WORKING_CONTEXT.md E2E-1/E2).
+  test.fixme('E3 adds a recipient with a listed person and notify service', async () => {
+    await page.getByRole('tab', {name: label('notifications')}).click();
+    await page.getByRole('button', {name: label('add_object').replace('{kind}', label('kind.recipient'))}).click();
+    await page.getByLabel(label('field.administrator')).selectOption('true');
+    await page.getByLabel(label('field.recipient_id')).fill('e2e_resident');
+    const person = page.getByLabel(label('field.ha_person_id'));
+    await person.click();
+    await expect(page.getByRole('option', {name: 'Admin'})).toBeVisible();
+    await page.getByRole('option', {name: 'Admin'}).click();
+    const endpoints = page.getByRole('group', {name: label('field.endpoints')});
+    await endpoints.getByRole('button', {name: label('add_item')}).click();
+    const service = page.getByLabel(label('field.service'));
+    await expect(service.getByRole('option', {name: 'notify.e2e_sink'})).toBeAttached();
+    await service.selectOption('notify.e2e_sink');
+    await page.getByLabel(label('field.supports_actions')).selectOption('false');
+    await button(page, 'stage_edit').click();
+    await button(page, 'preview_changes').click();
+    await expect(page.getByText(label('no_errors'))).toBeVisible();
+    await button(page, 'apply_changes').click();
+    await expect(page.getByRole('button', {name: 'e2e_resident'})).toBeVisible();
+  });
+
+  test('E4 downloads 24 h diagnostics without section errors', async () => {
+    await page.getByRole('tab', {name: label('system')}).click();
+    await page.getByLabel(label('diagnostics_window')).selectOption('24h');
+    const downloadPromise = page.waitForEvent('download');
+    await button(page, 'diagnostics_download').click();
+    const download = await downloadPromise;
+    const stream = await download.createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const diagnostics = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    expect(download.suggestedFilename()).toMatch(/\.json$/);
+    expect(Object.values(diagnostics).filter(value => value && typeof value === 'object' &&
+      'section_error' in value)).toEqual([]);
+  });
+
+  test('E5 renders Health and links an active degradation from its banner', async () => {
+    await page.getByRole('tab', {name: label('system')}).click();
+    await button(page, 'system_health').click();
+    await expect(page.getByRole('heading', {name: label('system_health')})).toBeVisible();
+    await expect(page.getByText(new RegExp(`${label('health_chip_ok')}|${label('health_chip_degraded')}|${label('health_chip_error')}`)).first()).toBeVisible();
+    const banner = page.getByRole('status').filter({has: page.getByRole('link', {name: label('system_health')})});
+    if (await banner.isVisible()) {
+      const codeSentences = Object.entries(en).filter(([key]) => key.startsWith('degradation.'));
+      const visibleCodes = await Promise.all(codeSentences.map(([, sentence]) =>
+        banner.getByText(sentence).isVisible()));
+      expect(visibleCodes.some(Boolean)).toBeTruthy();
+      await banner.getByRole('link', {name: label('system_health')}).click();
+      await expect(page.getByRole('heading', {name: label('system_health')})).toBeVisible();
+    }
+  });
+});

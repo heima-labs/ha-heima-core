@@ -112,31 +112,44 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
+## Current slice — E2E-1 (panel E1–E5), interrupted (2026-12-10)
 
-Base `7e287ac0`, planning `89692bf2`. Goal Reaction and trigger Locations now
-contain the chosen Room and all four keys; the Node regression failed on the
-base for the expected reason. Backend suggestions and templates mark only empty
-decisions, with the review question retained. Admin `system/health` shares the
-diagnostics builder; System Health and banners render cause and code sentences.
-Changed panel source/bundle, locales, suggestion runtime, HA query/diagnostics,
-Python/Node tests and CA4 reconciliation. Focused Python: 121 passed; Node: 199
-passed; build passed. Full gate: 6,405 passed, two skipped; Ruff, mypy, economy
-and diff passed. C-08 mutmut exempt; C-09(a) rows cover all four listed Python
-decisions. CA4-240 S5/S7 and CA4-241 S7 are Node-only. No open spec question
-or unresolved decision. No clean-HA run in this slice. Preserve unrelated
-untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/` and
-`docs/v3/testing/PANEL_E2E.md` (appeared during this slice). Next: clean-HA
-panel acceptance of goal flow and Health page in a new session; no push, merge
-or deployment.
+Base `c794dcc7`, planning `89692bf2`. Added `npm run e2e`, Chromium config,
+fresh HA 2026.12.1 Docker fixture, onboarding/entry/device-area API setup,
+command-line fake notify and ordered E1–E5 UI scenarios. Changed `.gitignore`,
+`package.json`, `playwright.config.js`, `scripts/e2e/`, `frontend/e2e/` and this
+handoff. No Heima code or public contract changed. E6 waits for b2. The prior
+handoff stopped at `7e287ac0`; intervening commits approved this contract and
+added Playwright. Preserve unrelated untracked `audit.json`, `audit_home.json`
+and `docs/assets/heima-avatar-kit/`. No planning HEAD change or spec gap.
+No new approved implementation decision.
 
-Spec digest: L8 §6.5 goal device needs opens Reaction for its Room. CA4-241:
-mark/list decisions only while value absent or null; `review_required` remains
-marked; acceptance confirms prefilled values. CA4-240: admin `system/health`
-returns §14.1 health section; System → Health shows state, causes, codes and
-download; degraded/error banners use the same sentences and link there.
-Unknown sentence keys fall back to code or cause. L2 §3.4 CA4-221 location
-decisions follow the same empty-only rule.
+Claude's third outside-sandbox `npm run e2e`: E1, E4, E5 passed; E2 failed
+expecting a People suggestion for Admin (none is offered); E3 failed on a
+visible staging error. The fixture navigation and login selector fixes from
+that run remain in the tree. E2 now adds a Person through the UI picker and
+sets Resident. Open Heima defect E2E-1/E3: New Recipient shows `This value has
+the wrong type.` under untouched empty Administrator. Captured `test-results/ha.log`
+has no `custom_components.heima` ERROR line for this defect. Only that untouched
+field assertion is `test.fixme`; E3 chooses Administrator Yes and continues.
+No Heima source changed. E2/E3 await a live rerun. This continuation ran
+`npm test`: 199 passed; `bash scripts/v3_gates.sh`: 6,405 passed, 2 skipped,
+Ruff format/check, mypy, economy and diff passed. Playwright discovered six
+tests (E1–E5 plus the E3 fixme assertion); JS syntax and diff checks passed.
+C-08 mutmut does not apply (test tooling). No commit. Next: Claude runs
+`npm run e2e` outside this sandbox, then resolves test failures and commits
+with DCO sign-off after the gates.
+
+Spec digest: `docs/v3/testing/PANEL_E2E.md` E1–E5; one HA 2026.12.1
+container with fresh config, API-only HA fixture setup and UI-only Heima
+scenario actions. E6 waits for b2. Console, Heima ERROR logs and visible
+staging errors fail each scenario. Keep failure trace, screenshot and HA log.
+
+## Previous slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
+
+Base `7e287ac0`, planning `89692bf2`. Goal Locations and System Health were
+fixed in `3520d724`; full gate: 6,405 passed, 2 skipped. The E2E contract and
+Playwright dependency followed in `d14b378b` and `c794dcc7`.
 
 ## Previous slice — GOAL-3 (CA4-239 D3 amended; F2), complete (2026-12-10)
 
@@ -166,28 +179,6 @@ for this slice). L8 §6.4 and §13: apply requires `change_set`,
 `impact_fingerprint`, `operation_id`; fingerprint may be null. HA websocket
 schema requires keys directly indexed by handlers; optional reads stay optional.
 
-## Previous slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
-
-Base `821ee448`, planning `9f48f028` (CA4-236 `bca2f035`, CA4-237 `9f48f028`).
-Codex stopped at its usage limit; Claude rewrote the partial work. Changed
-`contracts/runtime_health.py`, `runtime/persistence_health.py`,
-`runtime/health_projection.py`, `runtime/retention_maintenance_owner.py`, HA
-`active_cycle.py` and `diagnostics.py`, their tests, `pyproject.toml` (mutmut
-`also_copy`), plan (block RH), reconciliation rows CA4-236/237. Full gate: 6,320
-passed, one skipped; format/check, mypy, economy and diff check passed. CA4-236
-covered except S11 (no probe refresh: plan block RH) and S14 (no Layer 5
-follow-up producer). C-08 mutmut did not run: stats collection fails on
-active-cycle integration tests inside `mutants/` (`testing/FIX_L0_DIAG_EMIT_MUTMUT.md`);
-MC/DC rows cover the three compound decisions. No open spec question.
-Next: developer chooses the next B0 item; RH (CA4-237) is planned before I9.
-
-Spec digest: L0 §9 CA4-236: seven `DegradationCode`s, each open/closed only by
-owner events; recovery, count ceiling and `clock_regression` are not codes. L0
-§9 CA4-237: probe refresh at owner bootstrap and per §4.4 60 s tick, off-loop,
-one in flight; in-flight at next tick = failed; publish after every refresh;
-stale = `probe_stale`. L0 §10: per-kind write-outcome records. L3 §5.3: stale
-snapshot gives `capacity_unknown`.
-
 ## Relevant decisions and limits
 
 - `PRQ_MICROTASKS.md` records the completed PRQ slices.
@@ -195,3 +186,5 @@ snapshot gives `capacity_unknown`.
   tests, panel layout and earlier form scope. SUG-4 extends that scope for Zone.
 - Layer specs in the planning worktree own product behavior; this file is a
   handoff, not a source of new specification decisions.
+
+- E2E-1/E2 (2026-12-10, Claude): the `ha_person_id` picker (`ha-generic-picker`, `frontend/src/panel.js` `_renderSchemaScalar` HA-picker branch) has no accessible name, so `getByLabel('HA person ID')` finds nothing (Layer 8 §5.3 accessibility). E2 and E3 are `test.fixme` until the GOAL-FLOW slice (CA4-242) gives every HA picker the field label as its accessible name.

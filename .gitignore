@@ -34,6 +34,7 @@ scripts/prod_daily_check.py
 .hypothesis/
 /mutants/
 /node_modules/
+/test-results/
 debug/
 
 # Docker HA test instance runtime files
