@@ -36,6 +36,10 @@ class RuntimeResourceHealthOwner:
         self._active: CycleResourceStart | None = None
         self._last_published: RuntimeHealthSnapshot | None = None
 
+    @property
+    def latest(self) -> RuntimeHealthSnapshot | None:
+        return self._last_published
+
     def begin_cycle(self, monotonic_ns: int, process_cpu_ns: int) -> CycleResourceStart:
         if self._active is not None:
             raise RuntimeError("A resource cycle sample is already active")

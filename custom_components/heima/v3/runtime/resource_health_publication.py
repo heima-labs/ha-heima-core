@@ -1,11 +1,15 @@
 """Slow-path Layer-0 health publication to queue sizing and Layer 8."""
 
 from collections.abc import Callable
+from typing import Protocol
 
 from ..contracts.runtime_resource_health import RuntimeHealthSnapshot
-from .pending_facts import BoundedPendingFacts
 from .resource_health import RuntimeResourceHealthOwner
-from .retry_queue_policy import retry_queue_budget
+from .retry_queue_policy import RetryQueueBudget, retry_queue_budget
+
+
+class ResourceBudgetPort(Protocol):
+    def publish_budget(self, budget: RetryQueueBudget) -> None: ...
 
 
 class RuntimeResourceHealthPublisher:
@@ -14,7 +18,7 @@ class RuntimeResourceHealthPublisher:
     def __init__(
         self,
         owner: RuntimeResourceHealthOwner,
-        pending: BoundedPendingFacts,
+        pending: ResourceBudgetPort,
         project_health: Callable[[RuntimeHealthSnapshot], None],
     ) -> None:
         if not callable(project_health):
@@ -29,6 +33,6 @@ class RuntimeResourceHealthPublisher:
         probe = snapshot.probe
         memory_limit = probe.enforceable_memory_limit_bytes if probe is not None else None
         budget = retry_queue_budget(memory_limit)
-        self._pending.publish_capacity(budget.capacity_bytes)
+        self._pending.publish_budget(budget)
         self._project_health(snapshot)
         return snapshot

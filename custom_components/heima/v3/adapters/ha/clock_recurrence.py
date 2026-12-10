@@ -66,6 +66,7 @@ class HAClockGapRecurrence:
         read_producer_accounting: Callable[[EvidenceInstant], ProducerAccountingState],
         report: Callable[[ClockRecurrenceFault], None],
         write_lock: asyncio.Lock | None = None,
+        on_tick: Callable[[], None] | None = None,
     ) -> None:
         self._recurrences = recurrences
         self._clock = clock
@@ -75,6 +76,7 @@ class HAClockGapRecurrence:
         self._read_producer_accounting = read_producer_accounting
         self._report = report
         self._write_lock = write_lock
+        self._on_tick = on_tick
         self._task: asyncio.Task[None] | None = None
         self._retry_failed = False
         self._watermark_failed = False
@@ -94,6 +96,8 @@ class HAClockGapRecurrence:
         return rejected
 
     def _on_due(self, _job) -> None:
+        if self._on_tick is not None:
+            self._on_tick()
         self._tick_pending = True
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._drain_ticks())

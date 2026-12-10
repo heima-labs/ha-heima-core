@@ -22,6 +22,8 @@ from ...runtime.active_cycle_execution import (
     ActiveCycleExecutionOwner,
     ActiveCycleReadBindings,
     PendingTerminal,
+    _CycleContext,
+    _IntakePhaseResult,
 )
 from ...runtime.actuator_channel_state_claims import (
     actuator_channel_state_claim,
@@ -55,6 +57,7 @@ from ...runtime.read_binding_inventory import (
     StagedSensorRead,
 )
 from ...runtime.registry_impact import Layer2CutoverPlan, plan_layer2_cutover
+from ...runtime.resource_health import RuntimeResourceHealthOwner
 from ...runtime.retention_maintenance_owner import (
     RetentionMaintenanceOwner,
     retention_transaction,
@@ -83,8 +86,10 @@ from .actuator_reader import (
 from .clock_recurrence import HAClockGapRecurrence, ProducerAccountingState
 from .clock_source import SystemClockSource
 from .control_context_ingress import HAControlContextIngress
+from .cycle_resource_timing import HACycleResourceTiming
 from .light_apply_service import HALightApplyService
 from .monotonic_timer import AsyncioMonotonicTimer
+from .resource_probe import HAResourceHealthRefresh
 from .sensor_admission import HASensorAdmission
 from .sensor_reader import HASensorReader
 from .startup import HAStartupRuntime
@@ -198,11 +203,18 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         *,
         control: HAControlContextIngress,
         notifications: HASystemHealthNotifications | None = None,
+        resource_health: RuntimeResourceHealthOwner | None = None,
+        resource_refresh: HAResourceHealthRefresh | None = None,
+        initial_resource_budget: RetryQueueBudget | None = None,
     ) -> None:
         # The process-scoped ingress outlives this active-cycle owner.
         self._hass = hass
         self._control = control
         self._health_notifications = notifications
+        self._resource_timing = (
+            HACycleResourceTiming(resource_health) if resource_health is not None else None
+        )
+        self._timed_cycle_id: int | None = None
         self._notification_pairs = notifications
         self._actuator_entities = {
             actuator.actuator_id: actuator.entity_id
@@ -238,6 +250,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             runtime.latest_global_epoch,
             runtime.current_baseline_identity_keys,
         )
+        if initial_resource_budget is not None:
+            self.publish_resource_budget(initial_resource_budget)
         if control.failure is not None:
             apply_step_id, when = control.failure
             super()._record_manual_ingress_failure(apply_step_id, when)
@@ -270,6 +284,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             self._read_producer_accounting,
             lambda fault: _LOGGER.error("Heima V3 continuity clock failed: %s", fault),
             write_lock=self._write_lock,
+            on_tick=resource_refresh.on_tick if resource_refresh is not None else None,
         )
         self._initialize_cycle_execution(
             config, runtime.durable_clock_floor, runtime.durable_cycle_id_floor
@@ -664,10 +679,35 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
 
     async def run_once(self, *, deadline: tuple[str, FusionDeadline] | None = None) -> None:
         """Admit staged Actuator and Sensor observations before the input barrier."""
-        async with self._write_lock:
-            await self._control.resolve_actors(self._hass, self._preview.registry.persons)
-            await self._run_once_locked(deadline=deadline)
+        try:
+            async with self._write_lock:
+                await self._control.resolve_actors(self._hass, self._preview.registry.persons)
+                await self._run_once_locked(deadline=deadline)
+        except BaseException:
+            if self._resource_timing is not None:
+                if self._timed_cycle_id is not None:
+                    self._resource_timing.abort_cycle(self._timed_cycle_id)
+                    self._timed_cycle_id = None
+            raise
+        if self._resource_timing is not None:
+            if self._timed_cycle_id is not None:
+                self._resource_timing.complete_after_result_commit(self._timed_cycle_id)
+                self._timed_cycle_id = None
         self._publish_health_diagnostics()
+
+    def _intake_phase(
+        self, ctx: _CycleContext, deadline: tuple[str, FusionDeadline] | None
+    ) -> _IntakePhaseResult:
+        if self._resource_timing is not None:
+            cycle_id = ctx.lease.state.cycle_id
+            self._resource_timing.open_cycle(cycle_id)
+            self._timed_cycle_id = cycle_id
+            self._resource_timing.accepted_meaningful_event(cycle_id)
+        return super()._intake_phase(ctx, deadline)
+
+    def publish_resource_budget(self, budget: RetryQueueBudget) -> None:
+        self._retry_queue_budget = budget
+        self._queue.publish_capacity(budget.capacity_bytes)
 
     def _publish_health_diagnostics(self) -> None:
         """Hand current owner diagnostics to Layer 8 after the cycle turn."""

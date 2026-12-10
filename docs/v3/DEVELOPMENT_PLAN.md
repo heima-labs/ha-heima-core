@@ -941,7 +941,7 @@ finalization at restart. Spec and acceptance to be broken down at the start of t
 Also from I8 (re-slice 2026-12-02): `residents` audience resolution (L6 §5.2) and the L6 §6.1
 family tables with their bootstrap check, whose first consumer is this kind.
 
-### RH. Runtime resource health in the live runtime (after FIX-L0-DIAG-EMIT, before I9; decision 2026-12-08)
+### RH. Runtime resource health in the live runtime (done 2026-12-10; after FIX-L0-DIAG-EMIT, before I9)
 
 Goal: a live `RuntimeHealthSnapshot` (L0 §9) with its three consumers: the retry-queue budget
 (L0 §4.6), the `probe_stale` degradation code (L0 §9, CA4-236 S11) and the §10 Runtime health
@@ -964,6 +964,11 @@ Slices (to be broken down at the start of the step):
 2. Refresh on the CA4-237 trigger, off-loop; publication recomputes the retry-queue budget.
 3. `probe_stale` open/close per L0 §9 (CA4-236 S11) and the §10 Runtime health telemetry
    section in diagnostics.
+
+Implemented in one slice: process-scoped owner, continuity-tick refresh, live
+retry-queue budget, cycle samples, degradation projection and diagnostics. CA4-237
+S6 remains with Layer 3 admission in I9; CA4-236 S14 remains with the Layer 5
+follow-up.
 
 ### I9. First learned proposal end to end
 

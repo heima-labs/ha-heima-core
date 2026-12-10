@@ -3,6 +3,7 @@
 import asyncio
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from ...contracts.runtime_resource_health import (
@@ -11,6 +12,7 @@ from ...contracts.runtime_resource_health import (
     RuntimeResourceProbeSnapshot,
 )
 from ...runtime.resource_health import RuntimeResourceHealthOwner
+from ...runtime.resource_health_publication import RuntimeResourceHealthPublisher
 
 _READ_LIMIT = 4096
 
@@ -226,15 +228,60 @@ async def refresh_resource_health(
     *,
     cgroup_root: Path = Path("/sys/fs/cgroup"),
     process_root: Path = Path("/proc/self"),
+    probe: Callable[..., RuntimeResourceProbeSnapshot] | None = None,
 ) -> None:
     """Run the probe off-loop and retain the prior complete reading on failure."""
     try:
-        probe = await asyncio.to_thread(
-            probe_runtime_resources,
+        probe_fn = probe_runtime_resources if probe is None else probe
+        reading = await asyncio.to_thread(
+            probe_fn,
             cgroup_root=cgroup_root,
             process_root=process_root,
         )
-    except (OSError, UnicodeError, ValueError) as error:
+        owner.accept_probe(reading)
+    except Exception as error:  # noqa: BLE001 - every probe failure is contained
         owner.probe_failed(type(error).__qualname__)
-    else:
-        owner.accept_probe(probe)
+
+
+class HAResourceHealthRefresh:
+    """One bootstrap refresh and one attempt per continuity-clock tick."""
+
+    def __init__(
+        self,
+        owner: RuntimeResourceHealthOwner,
+        publisher: RuntimeResourceHealthPublisher,
+        *,
+        probe: Callable[..., RuntimeResourceProbeSnapshot] | None = None,
+        monotonic_ns: Callable[[], int] = time.monotonic_ns,
+    ) -> None:
+        self._owner = owner
+        self._publisher = publisher
+        self._probe = probe
+        self._monotonic_ns = monotonic_ns
+        self._task: asyncio.Task[None] | None = None
+
+    async def bootstrap(self) -> None:
+        await self._refresh()
+
+    def on_tick(self) -> None:
+        if self._task is not None:
+            if not self._task.done():
+                self._owner.probe_failed("refresh_in_flight")
+                self._publisher.publish(self._monotonic_ns())
+                return
+        self._task = asyncio.create_task(self._refresh())
+
+    async def _refresh(self) -> None:
+        await refresh_resource_health(self._owner, probe=self._probe)
+        self._publisher.publish(self._monotonic_ns())
+
+    async def aclose(self) -> None:
+        if self._task is None:
+            return
+        if self._task.done():
+            return
+        self._task.cancel()
+        try:
+            await self._task
+        except asyncio.CancelledError:
+            pass

@@ -142,6 +142,8 @@ async def test_pending_write_and_memory_delivery_do_not_lose_fusion_deadline():
 
     owner._run_once_locked = run_locked
     owner._publish_health_diagnostics = lambda: None
+    owner._resource_timing = None
+    owner._timed_cycle_id = None
     deadline = ("fusion", FusionDeadline("dwell", 1.0, 1, "generation"))
     await run_cycle(owner, deadline=deadline)
     assert observed == [deadline]

@@ -21,6 +21,7 @@ from ...runtime.form_schema import plain
 from ...runtime.health_projection import HealthProjection
 from ...runtime.history_view_requirement_staging import EventBufferStream
 from ...runtime.queue_loss import GlobalQueueLoss
+from ...runtime.resource_health import RuntimeResourceHealthOwner
 from ...runtime.retry_queue_policy import RetryQueueBudget
 from ...storage.clock_gap_owner import ClockGapDiagnostic
 from ...storage.clock_gaps import ClockGapDurability
@@ -35,6 +36,11 @@ class _Hass(Protocol):
     data: dict[str, object]
 
     async def async_add_executor_job(self, target: Callable[[], object]) -> object: ...
+
+
+class _ResourceBudgetReadPort(Protocol):
+    @property
+    def latest(self) -> RetryQueueBudget: ...
 
 
 class _ActiveCycleReadPort(Protocol):
@@ -151,7 +157,10 @@ def _bound_lists(result: dict[str, object]) -> None:
     for name, records in original.items():
         result[name] = {"records": []}
         if records:
-            result[name] = {"records": [], "truncated": {"kept": 0, "dropped": len(records)}}
+            result[name] = {
+                "records": [],
+                "truncated": {"kept": 0, "dropped": len(records)},
+            }
     base_size = _encoded_size(result)
     if base_size > DIAGNOSTICS_MAX_BYTES:
         return
@@ -167,7 +176,10 @@ def _bound_lists(result: dict[str, object]) -> None:
             size
             + (
                 _encoded_size(
-                    {"records": [], "truncated": {"kept": number, "dropped": len(records) - number}}
+                    {
+                        "records": [],
+                        "truncated": {"kept": number, "dropped": len(records) - number},
+                    }
                 )
                 if number < len(records)
                 else _encoded_size({"records": []})
@@ -190,7 +202,8 @@ def _bound_lists(result: dict[str, object]) -> None:
     for name, records in original.items():
         share = min(demand[name], low)
         chosen[name] = max(
-            (number for number, size in enumerate(costs[name]) if size <= share), default=0
+            (number for number, size in enumerate(costs[name]) if size <= share),
+            default=0,
         )
     leftover = available - sum(costs[name][count] for name, count in chosen.items())
     while True:
@@ -227,7 +240,9 @@ def _generation(active: ChangeSetPreview | None) -> dict[str, object]:
     }
 
 
-def _pseudonyms(active: ChangeSetPreview | None) -> tuple[dict[str, str], frozenset[str]]:
+def _pseudonyms(
+    active: ChangeSetPreview | None,
+) -> tuple[dict[str, str], frozenset[str]]:
     if active is None:
         return {}, frozenset()
     persons = active.registry.persons.persons
@@ -596,6 +611,73 @@ def _durable_queue_losses(durable: DurableDiagnosticsRead) -> dict[str, object]:
     }
 
 
+def _runtime_health(hass: _Hass) -> dict[str, object]:
+    raw_owner = hass.data.get("heima_resource_health")
+    if raw_owner is None:
+        raise LookupError("Resource health owner is unavailable")
+    owner = cast(RuntimeResourceHealthOwner, raw_owner)
+    fields = (
+        "effective_cpu_capacity",
+        "enforceable_memory_limit",
+        "cgroup_memory_current",
+        "process_rss",
+        "process_cpu_time",
+        "cgroup_memory_events",
+        "cpu_pressure",
+        "memory_pressure",
+    )
+    budget = cast(_ResourceBudgetReadPort, hass.data["heima_resource_budget"])
+    snapshot = owner.latest
+    if snapshot is None:
+        return {
+            "latest_snapshot": None,
+            "probe_source": None,
+            "capabilities": [],
+            "freshness": "not_refreshed",
+            "absent_fields": list(fields),
+            "unavailable_fields": [{"field": field, "reason": "not_refreshed"} for field in fields],
+            "degraded_fields": [],
+            "effective_cpu_capacity": None,
+            "enforceable_memory_limit_bytes": None,
+            "cycle_latency_sample_count": 0,
+            "cycle_latency_distribution_ns": [],
+            "last_probe_failure": None,
+            "retry_queue_budget": asdict(budget.latest),
+        }
+    probe = snapshot.probe
+    capabilities = sorted(probe.capabilities) if probe is not None else []
+    absent = [field for field in fields if field not in capabilities]
+    snapshot_data = asdict(snapshot)
+    if probe is not None:
+        probe_data = asdict(probe)
+        probe_data["capabilities"] = capabilities
+        snapshot_data["probe"] = probe_data
+    return {
+        "latest_snapshot": snapshot_data,
+        "probe_source": probe.source if probe is not None else None,
+        "capabilities": capabilities,
+        "freshness": "stale" if snapshot.probe_stale else "fresh",
+        "absent_fields": absent,
+        "unavailable_fields": [
+            {"field": field, "reason": "probe_unavailable" if probe is None else "not_available"}
+            for field in absent
+        ],
+        "degraded_fields": (
+            [{"field": field, "reason": snapshot.last_probe_failure} for field in capabilities]
+            if snapshot.probe_stale
+            else []
+        ),
+        "effective_cpu_capacity": probe.effective_cpu_capacity if probe is not None else None,
+        "enforceable_memory_limit_bytes": (
+            probe.enforceable_memory_limit_bytes if probe is not None else None
+        ),
+        "cycle_latency_sample_count": snapshot.completed_cycle_count,
+        "cycle_latency_distribution_ns": list(snapshot.recent_cycle_latencies_ns),
+        "last_probe_failure": snapshot.last_probe_failure,
+        "retry_queue_budget": asdict(budget.latest),
+    }
+
+
 async def build_diagnostics(
     hass: _Hass,
     runtime: HAStartupRuntime,
@@ -628,6 +710,7 @@ async def build_diagnostics(
         ("clock", lambda: _clock(hass)),
         ("committed_state_observers", lambda: _committed_state_observers(hass)),
         ("retry_queue", lambda: _retry_queue(hass)),
+        ("runtime_health", lambda: _runtime_health(hass)),
     ):
         try:
             result[name] = sync_builder()
@@ -643,11 +726,18 @@ async def build_diagnostics(
     try:
         durable = await runtime.read_durable_diagnostics()
     except Exception as error:
-        for name in ("notification_outbox", "observation_continuity", "durable_queue_losses"):
+        for name in (
+            "notification_outbox",
+            "observation_continuity",
+            "durable_queue_losses",
+        ):
             result[name] = {"section_error": type(error).__name__}
     else:
         for name, builder in (
-            ("notification_outbox", lambda: _notification_outbox(hass, durable, generated_at)),
+            (
+                "notification_outbox",
+                lambda: _notification_outbox(hass, durable, generated_at),
+            ),
             ("observation_continuity", lambda: _observation_continuity(hass, durable)),
             ("durable_queue_losses", lambda: _durable_queue_losses(durable)),
         ):
@@ -666,6 +756,7 @@ async def build_diagnostics(
             "clock",
             "committed_state_observers",
             "retry_queue",
+            "runtime_health",
             "notification_outbox",
             "observation_continuity",
             "durable_queue_losses",

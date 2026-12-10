@@ -103,32 +103,34 @@ HEAD changes.
   in `PersistenceHealth`, shown in the continuity and outbox sections.
 - FIX-PANEL-HOME (CA4-238): Zone/Opening edits, interior-only floor Zone suggestions,
   display-name labels, retryable goal errors and untranslated choice fallback.
+- RH (CA4-237): one process-scoped resource snapshot producer drives the live
+  retry-queue budget, `probe_stale` and the `runtime_health` diagnostics section.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-PANEL-HOME (CA4-238), complete (2026-12-10)
+## Current slice — RH (CA4-237, CA4-236 S11), complete (2026-12-10)
 
-Base `1ef3bf9e`, planning `62b2a9f7`. Changed Layer-2 definition JSON,
-first-start and successor staging, floor suggestions, panel source and bundle,
-English/Italian locales, Python/Node tests, CA4 reconciliation and B0 plan.
-Full gate: 6,340 passed, one skipped; Ruff format/check, mypy, economy and diff
-check passed. `npm test`: 190 passed; `npm run build` passed. CA4-238 S1–S3
-have Python markers; S4–S8 have Node tests (Python coverage tool reports them
-uncovered). Scoped mutmut: successor 908 killed, no changed-line survivors;
-first-start 469 killed, one changed-line typed-error-code survivor killed by a
-targeted regression. MC/DC admission rows pass. No open spec question or new
-implementation decision. Next: choose the next B0 slice in a new chat.
-Preserve unrelated untracked audit/avatar files.
+Base `72570277`, planning `62b2a9f7`. Changed HA setup, recurrence, active
+cycle, probe and diagnostics; resource owner/publication ports and focused tests.
+Full gate: 6,354 passed, one skipped; Ruff format/check, mypy, economy and diff
+check passed. CA4-237 S1–S5/S7/S8 and CA4-236 S11 are covered; S6 is I9,
+S14 awaits Layer 5. C-09 scanner: zero compound decisions. C-08 mutmut exempt:
+health telemetry is not persistence, safety or authority logic. No open spec
+question or approved implementation decision. Preserve unrelated untracked
+audit/avatar files. Next: start I9 in a new chat after this commit.
 
-Spec digest: L8 §6.2: editable Layer-2 kinds include Zone and Opening. §6.5
-CA4-238 D1: floor Zone suggestion includes only interior Rooms; exterior membership
-is manual. D3: list only Rooms with goals, show `goals.none_offered` if none,
-and show retryable error on `goals/list` failure. §6.6 D2: object-list and goal
-Room labels use `display_name` or id. Choice labels use `choice.<name>.<value>`;
-panel falls back to raw choice value when untranslated. Full candidate Layer-2
-validation owns cross-reference rejection.
+Spec digest: L0 §9 refresh once at bootstrap and once per §4.4 60-second
+continuity tick, off-loop, at most one in flight; an in-flight tick is a failed
+refresh and is published without replay. Probe failure keeps the last reading;
+unsupported fields are absent with capabilities unset, not a failure. `probe_stale`
+is inactive before first publication, opens on failure and closes on success.
+Each publication recomputes `max(32 MiB, 5% × enforceable limit)` (§4.6).
+Cycles record one O(1) sample at meaningful intake/result commit. L0 §10 and
+L8 §14.1 require latest snapshot, source, capabilities/freshness, field absence
+and reasons, effective limits, latency distribution and last failure in diagnostics.
+CA4-237 S6 is I9; CA4-236 S14 awaits the Layer-5 follow-up.
 
 ## Previous slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
 

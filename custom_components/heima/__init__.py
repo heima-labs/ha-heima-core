@@ -20,13 +20,16 @@ from .v3.adapters.ha.info_websocket import register_info_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
 from .v3.adapters.ha.panel import register_panel
-from .v3.adapters.ha.panel_governance_websocket import register_panel_governance_websocket
+from .v3.adapters.ha.panel_governance_websocket import (
+    register_panel_governance_websocket,
+)
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
 from .v3.adapters.ha.reaction_entities import ReactionAutomationFeed
 from .v3.adapters.ha.reaction_governance_websocket import (
     register_reaction_governance_websocket,
 )
 from .v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+from .v3.adapters.ha.resource_probe import HAResourceHealthRefresh
 from .v3.adapters.ha.restart_composition import restage_first_start_composition
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
@@ -36,10 +39,25 @@ from .v3.adapters.ha.system_health_notifications import (
     load_notification_templates,
 )
 from .v3.runtime.health_projection import HealthProjection
+from .v3.runtime.resource_health import RuntimeResourceHealthOwner
+from .v3.runtime.resource_health_publication import RuntimeResourceHealthPublisher
+from .v3.runtime.retry_queue_policy import RetryQueueBudget, retry_queue_budget
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "heima"
 PLATFORMS = ("binary_sensor", "sensor")
+
+
+class _LiveResourceBudget:
+    def __init__(self, hass: "_Hass") -> None:
+        self._hass = hass
+        self.latest = retry_queue_budget(None)
+
+    def publish_budget(self, budget: RetryQueueBudget) -> None:
+        self.latest = budget
+        active = cast("HAActiveCycle | None", self._hass.data.get("heima_active_cycle"))
+        if active is not None:
+            active.publish_resource_budget(budget)
 
 
 class _HAConfig(Protocol):
@@ -85,7 +103,8 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     avatar = HouseAvatarFeed()
     try:
         fallback_texts = cast(
-            "dict[str, str]", await hass.async_add_executor_job(load_notification_fallback_texts)
+            "dict[str, str]",
+            await hass.async_add_executor_job(load_notification_fallback_texts),
         )
         notification_templates = cast(
             "dict[str, dict[str, str]]",
@@ -130,6 +149,17 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     )
     health = HealthProjection(notifications)
     hass.data["heima_health"] = health
+    resource_health = RuntimeResourceHealthOwner()
+    resource_budget = _LiveResourceBudget(hass)
+    resource_publisher = RuntimeResourceHealthPublisher(
+        resource_health,
+        resource_budget,
+        lambda snapshot: health.set_degradation("probe_stale", snapshot.probe_stale),
+    )
+    resource_refresh = HAResourceHealthRefresh(resource_health, resource_publisher)
+    hass.data["heima_resource_health"] = resource_health
+    hass.data["heima_resource_budget"] = resource_budget
+    await resource_refresh.bootstrap()
     hass.data["heima_system_health_notifications"] = notifications
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
     if runtime.stored_composition is None:
@@ -169,7 +199,14 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                 health.activate_manifest(restage_mismatch=runtime.restage_mismatch)
                 if active_cycle is None:
                     owner = HAActiveCycle(
-                        hass, runtime, preview, control=control, notifications=notifications
+                        hass,
+                        runtime,
+                        preview,
+                        control=control,
+                        notifications=notifications,
+                        resource_health=resource_health,
+                        resource_refresh=resource_refresh,
+                        initial_resource_budget=resource_budget.latest,
                     )
                     active_cycle = owner
                     hass.data["heima_active_cycle"] = owner
@@ -180,7 +217,9 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                     active_cycle.set_pending_composition(
                         preview,
                         lambda: occupancy.activate(
-                            preview, active_cycle.committed_states, avatar.declarations()
+                            preview,
+                            active_cycle.committed_states,
+                            avatar.declarations(),
                         ),
                     )
             except Exception:
@@ -230,6 +269,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         hass.data.pop("heima_active_cycle", None)
         hass.data.pop("heima_system_health_notifications", None)
         notifications.close()
+        await resource_refresh.aclose()
         if active_cycle is not None:
             await active_cycle.aclose()
         occupancy.clear()

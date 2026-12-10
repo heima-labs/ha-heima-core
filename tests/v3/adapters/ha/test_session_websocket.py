@@ -253,9 +253,23 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     activated = []
 
     class FakeCycle:
-        def __init__(self, _hass, _runtime, preview, *, control, notifications):
+        def __init__(
+            self,
+            _hass,
+            _runtime,
+            preview,
+            *,
+            control,
+            notifications,
+            resource_health,
+            resource_refresh,
+            initial_resource_budget,
+        ):
             assert control is control_ingress
             assert isinstance(notifications, _Notifications)
+            assert resource_health is not None
+            assert resource_refresh is not None
+            assert initial_resource_budget.capacity_bytes >= 32 * 1024**2
             self.preview = preview
             self.committed_states = object()
             self.pending = None
@@ -274,6 +288,21 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
             closed.append(self)
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
+
+    class FakeResourceRefresh:
+        def __init__(self, _owner, _publisher):
+            pass
+
+        async def bootstrap(self):
+            pass
+
+        def on_tick(self):
+            pass
+
+        async def aclose(self):
+            pass
+
+    monkeypatch.setattr(heima, "HAResourceHealthRefresh", FakeResourceRefresh)
     notification_owners = []
 
     class TrackedNotifications(_Notifications):

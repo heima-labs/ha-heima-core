@@ -16,6 +16,14 @@ from custom_components.heima.v3.runtime.resource_health_publication import (
 FLOOR = 32 * 1024 * 1024
 
 
+class _BudgetPort:
+    def __init__(self, pending: BoundedPendingFacts) -> None:
+        self.pending = pending
+
+    def publish_budget(self, budget) -> None:
+        self.pending.publish_capacity(budget.capacity_bytes)
+
+
 def probe(at: int, limit: int | None) -> RuntimeResourceProbeSnapshot:
     capabilities: set[ResourceCapability] = {"process_cpu_time"}
     if limit is not None:
@@ -39,7 +47,7 @@ def test_publication_recomputes_budget_and_hands_same_snapshot_to_projection():
     owner = RuntimeResourceHealthOwner()
     pending = BoundedPendingFacts(capacity_bytes=FLOOR, reserved_bytes=0)
     projected = []
-    publisher = RuntimeResourceHealthPublisher(owner, pending, projected.append)
+    publisher = RuntimeResourceHealthPublisher(owner, _BudgetPort(pending), projected.append)
 
     owner.accept_probe(probe(1, 2 * 1024 * 1024 * 1024))
     first = publisher.publish(2)
@@ -57,7 +65,7 @@ def test_failed_probe_retains_last_limit_and_projects_staleness():
     owner = RuntimeResourceHealthOwner()
     pending = BoundedPendingFacts(capacity_bytes=FLOOR, reserved_bytes=0)
     projected = []
-    publisher = RuntimeResourceHealthPublisher(owner, pending, projected.append)
+    publisher = RuntimeResourceHealthPublisher(owner, _BudgetPort(pending), projected.append)
     owner.accept_probe(probe(1, 2 * 1024 * 1024 * 1024))
     publisher.publish(2)
     owner.probe_failed("OSError")
@@ -71,7 +79,7 @@ def test_failed_probe_retains_last_limit_and_projects_staleness():
 def test_capacity_shrink_does_not_erase_reserved_metadata():
     owner = RuntimeResourceHealthOwner()
     pending = BoundedPendingFacts(capacity_bytes=FLOOR * 4, reserved_bytes=FLOOR * 2)
-    publisher = RuntimeResourceHealthPublisher(owner, pending, lambda _: None)
+    publisher = RuntimeResourceHealthPublisher(owner, _BudgetPort(pending), lambda _: None)
     owner.accept_probe(probe(1, None))
     publisher.publish(2)
     assert pending.capacity_bytes == FLOOR
@@ -83,7 +91,7 @@ def test_capacity_shrink_does_not_erase_reserved_metadata():
 def test_published_budget_never_below_floor_and_tracks_known_limit(limit):
     owner = RuntimeResourceHealthOwner()
     pending = BoundedPendingFacts(capacity_bytes=FLOOR, reserved_bytes=0)
-    publisher = RuntimeResourceHealthPublisher(owner, pending, lambda _: None)
+    publisher = RuntimeResourceHealthPublisher(owner, _BudgetPort(pending), lambda _: None)
     owner.accept_probe(probe(1, limit))
     publisher.publish(2)
     assert pending.capacity_bytes >= FLOOR

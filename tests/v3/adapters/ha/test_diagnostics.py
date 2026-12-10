@@ -210,6 +210,7 @@ def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup)
             "clock",
             "committed_state_observers",
             "retry_queue",
+            "runtime_health",
             "notification_outbox",
             "observation_continuity",
             "durable_queue_losses",
@@ -237,6 +238,7 @@ def test_entry_points_share_sections_and_versions_with_no_active_manifest(setup)
         "clock",
         "committed_state_observers",
         "retry_queue",
+        "runtime_health",
     ):
         assert queried[name] == {"section_error": "LookupError"}
     assert queried["timing"] == {
@@ -807,6 +809,19 @@ def test_missing_health_projection_is_section_error(setup):
     result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
     assert result["health"] == {"section_error": "LookupError"}
     assert result["generation"]["manifest"] is None
+
+
+def test_runtime_health_builder_failure_is_section_error(setup, monkeypatch):
+    api, hass, _runtime = setup
+    from custom_components.heima.v3.adapters.ha import diagnostics
+
+    def broken(_hass):
+        raise ValueError("private probe detail")
+
+    monkeypatch.setattr(diagnostics, "_runtime_health", broken)
+    result = _query(api, hass, "heima/v3/diagnostics").results[0][1]
+    assert result["runtime_health"] == {"section_error": "ValueError"}
+    assert "private probe detail" not in str(result)
 
 
 def test_versions_section_failure_keeps_generation_and_health(setup, monkeypatch):
