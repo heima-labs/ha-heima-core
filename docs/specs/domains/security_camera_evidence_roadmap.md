@@ -5,7 +5,7 @@
 **Branch:** `feat/security-camera-evidence`
 
 Related spec:
-- [security_camera_evidence_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/domains/security_camera_evidence_spec.md)
+- [security_camera_evidence_spec.md](security_camera_evidence_spec.md)
 
 ## Goal
 

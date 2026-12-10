@@ -674,5 +674,5 @@ vuoto".
 - [easy-floorplan GitHub](https://github.com/nicosandller/easy-floorplan)
 - [Home Assistant Area Registry Docs](https://developers.home-assistant.io/docs/area_registry_index/)
 - [ha-floorplan (alternativa)](https://github.com/ExperienceLovelace/ha-floorplan)
-- Heima `reconciliation.py`: [link locale](file:///Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/custom_components/heima/reconciliation.py)
-- Heima `discovery.py`: [link locale](file:///Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/custom_components/heima/discovery.py)
+- Heima `reconciliation.py`: [link locale](custom_components/heima/reconciliation.py)
+- Heima `discovery.py`: [link locale](custom_components/heima/discovery.py)

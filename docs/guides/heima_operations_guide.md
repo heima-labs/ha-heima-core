@@ -5,8 +5,8 @@ Practical guidance for monitoring Heima over time.
 This guide is for day-to-day operation, not for implementation details.
 
 Canonical references:
-- [heima_monitoring_spec.md](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/specs/core/heima_monitoring_spec.md)
-- [heima_test_lab_dashboard.yaml](/Users/StefanoIOD/MyProjects/heima-labs/ha-heima-component/docs/examples/ha_test_instance/docker/ha_config/dashboards/heima_test_lab_dashboard.yaml)
+- [heima_monitoring_spec.md](../specs/core/heima_monitoring_spec.md)
+- [heima_test_lab_dashboard.yaml](../examples/ha_test_instance/docker/ha_config/dashboards/heima_test_lab_dashboard.yaml)
 
 ## What To Check
 

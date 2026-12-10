@@ -12,13 +12,13 @@ Flow:
 
 Usage:
   python3 scripts/live_tests/047_darkness_assist_fire_live.py \\
-      --ha-url http://192.168.178.75:8123 \\
+      --ha-url http://<ha-host>:8123 \\
       --ha-token <token> \\
       --label-contains "studio"
 
   # or with an explicit ID:
   python3 scripts/live_tests/047_darkness_assist_fire_live.py \\
-      --ha-url http://192.168.178.75:8123 \\
+      --ha-url http://<ha-host>:8123 \\
       --ha-token <token> \\
       --reaction-id b26f1616-de3f-4226-a766-297e06f7ff22
 """
