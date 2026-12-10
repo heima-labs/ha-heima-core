@@ -24,6 +24,11 @@ bash scripts/v3_gates.sh CA4-<n> [CA4-<m> ...]
 Output: one `PASS`/`FAIL`/`INFO` line per gate, plus the last 40 lines of each gate that did not
 pass. Exit status is non-zero if a blocking gate fails. A full run takes about 70 seconds.
 
+## Panel flows (developer decision 2026-12-10)
+
+If the slice changes a panel flow covered by a scenario of `docs/v3/testing/PANEL_E2E.md` (E1-E6),
+also run `npm run e2e` before the commit and write its result in the commit message.
+
 ## On failure
 
 - pytest: rerun only the failing ids with `--tb=short`:

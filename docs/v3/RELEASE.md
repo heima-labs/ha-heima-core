@@ -17,9 +17,9 @@ beta; see [CODE_RULES.md](CODE_RULES.md).
    previous-build test copies that fixture to a temporary path and starts the
    current build on it, asserting that the committed configuration loads.
    Resolve any compatibility failure before release.
-4. Install the candidate on a clean Home Assistant instance and complete the B0
-   acceptance: add Heima, configure one room and a light Reaction, exercise its
-   behavior, and download diagnostics. Record the HA version used. Set
+4. Run `npm run e2e` (panel end-to-end scenarios E1-E5 on a clean Home Assistant
+   container, `docs/v3/testing/PANEL_E2E.md`; E6 from `3.0.0b2`). Then do the manual checks that
+   need a phone (health and consent notifications). Record the HA version used and set
    `homeassistant` in `hacs.json` to that exact version **before tagging**.
 5. Deploy the verified build at home and check it before sending it to testers.
    Deployment requires separate authorization and a specified target.
