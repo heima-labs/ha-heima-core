@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `b16465b3`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `e640214e`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -112,7 +112,32 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-GOALS-EMPTY, complete (2026-12-10)
+## Current slice — GOAL-1 (CA4-239 D2–D4), complete (2026-12-10)
+
+Base `393ebc52`, planning `e640214e`. D2 occupancy evidence prefill now supplies
+`immediate` and has no admission required decision; a bare Sensor form still
+requires admission. D3 goal choice stages or reuses the Room guard profile.
+D4 preview retries after each bound staging failure and returns errors in
+canonical edit order, suppressing missing references to failed edits. Changed
+preview websocket, occupancy prefill, panel source and bundle, Python and Node
+tests, reconciliation and handoff. Focused Python 73 passed, Node 15 passed;
+full gate 6,371 passed, two skipped, Ruff format/check, mypy, economy and diff
+passed. Node suite 194 passed; panel build passed. Spec coverage sees S4/S8/S9;
+S5–S7 pass in Node but are not counted by its Python marker scan. C-08 mutmut
+exempt: admin preview, suggestions and panel presentation, no persistence,
+safety or authority logic. Compound-decision script reports zero changed
+decisions. Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`. No open spec question. Next: GOAL-2 D1
+`ActuatorDefaults` in a new session; no push, merge or deployment in GOAL-1.
+
+Spec digest: L2 §3.4 occupancy evidence: both kinds prefill editable `immediate`;
+Room and kind remain decisions, vacancy stays `required`. L8 §6.5 goal guard:
+reuse exactly one active or pending-add profile of the Room, else add the next
+available `<room_id>_guards[_n]` with no bindings. L8 §6.3 preview: first error
+of each failing edit in canonical order; errors caused only by a failed edit
+are omitted. CA4-239 S4–S9 belong to this slice; S1–S3/S10 to GOAL-2.
+
+## Previous slice — FIX-GOALS-EMPTY, complete (2026-12-10)
 
 Base `1e61e802`, planning `b16465b3`. Changed five HA websocket adapters,
 their tests, one runtime test double and this handoff. The empty-edit goal
@@ -154,39 +179,6 @@ owner events; recovery, count ceiling and `clock_regression` are not codes. L0
 one in flight; in-flight at next tick = failed; publish after every refresh;
 stale = `probe_stale`. L0 §10: per-kind write-outcome records. L3 §5.3: stale
 snapshot gives `capacity_unknown`.
-
-## Previous slice — DIAG-3b2, complete (2026-12-08)
-
-Base `da5a5620`, planning `81ff874a`. Changed
-`storage/read_durable_diagnostics.py`, HA `startup.py`, `diagnostics.py`,
-`active_cycle.py`, runtime `active_cycle_execution.py`, storage/HA diagnostics
-tests, plan, decisions and mutation evidence. One worker read supplies three durable sections;
-live hold-audit and unseeded keys supply current incomplete streams. The plan
-places §10 write failures in FIX-L0-DIAG-EMIT. Focused: 39 passed. Full gate:
-6,285 passed, one skipped; Ruff format/check, mypy, economy, diff check and
-CA4-232/233 coverage passed. C-08: storage 82 killed, two message-only survivors;
-diagnostics 151 killed, eight message-only and one equivalent `setdefault`
-survivor. No open spec question, schema change or deployment. Preserve unrelated
-audit/avatar files. Next: DIAG-4 in a new session.
-
-Spec digest: L0 §10: outbox kind/phase counts, oldest `ready` age and delivery
-retries; continuity watermark, process interruption, per-stream availability;
-retry queue losses and global epochs. L0 §4.4: failed hold audit blocks that
-stream from the transition instant. L8 §14.1 CA4-232/233: person suffixes use
-pseudonyms; non-windowed sections stay complete; mapping failure suppresses
-private sections. Diagnostics run off-cycle. Write failures are deferred to
-FIX-L0-DIAG-EMIT by developer decision 2026-12-08.
-
-## Previous slice — FIX-HISTORY-MAINT HM-2a-fix-2, complete (2026-12-07)
-
-Base `905242a5`, planning `81ff874a`. A multi-batch flush now calls interruption
-closure once. Cancelled post-commit reloads mark authority dirty, complete
-composition publication or governance revision/listeners, then propagate the
-original cancellation. Retry success advances revision and listeners in its
-writer lease. Full gate: 6,198 passed, one skipped; format/check, mypy,
-economy and diff check passed. C-08: 83 killed and 37 survivors, with changed
-control-flow survivors resolved by tests. No open spec question or schema
-change. Evidence is in its signed commit.
 
 ## Relevant decisions and limits
 

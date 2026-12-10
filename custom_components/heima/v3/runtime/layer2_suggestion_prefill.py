@@ -150,10 +150,11 @@ def occupancy_prefill(
         "mapping": {"on": True, "off": False},
         "default": {"kind": "no_default"},
     }
+    definition["physical_evidence_admission"] = "immediate"
     return EntityPrefill(
         "sensor",
         definition,
-        ("/where", "/fact_type", "/physical_evidence_admission"),
+        ("/where", "/fact_type"),
         "layer2.occupancy_evidence",
     )
 

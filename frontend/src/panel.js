@@ -325,9 +325,27 @@ class HeimaV3Panel extends LitElement {
     const descriptor = this._descriptors.find(item =>
       item.reaction_descriptor_id === goal.reaction_descriptor_id && item.version === goal.version);
     if (!descriptor) return;
+    const profiles = candidateObjects('guard_profile', this._items, this._edits);
+    const roomProfiles = profiles.filter(profile => profile.definition?.subject?.scope === 'room' &&
+      profile.definition.subject.room_id === roomId);
+    let guardProfileId;
+    if (roomProfiles.length === 1) guardProfileId = roomProfiles[0].id;
+    else {
+      const taken = new Set(profiles.map(profile => profile.id));
+      const base = `${roomId}_guards`;
+      guardProfileId = base;
+      for (let suffix = 2; taken.has(guardProfileId); suffix++)
+        guardProfileId = `${base}_${suffix}`;
+      this._edits = putEdit(this._edits, makeEdit('guard_profile', guardProfileId, {
+        guard_profile_id: guardProfileId,
+        subject: {scope: 'room', room_id: roomId, zone_id: null, room_ids: null}, bindings: [],
+      }));
+    }
     this._startDraft('reaction', descriptor);
     this._setDraftPayload('/subject', {...this._draft.payload,
-      subject: {scope: 'room', room_id: roomId}});
+      subject: {scope: 'room', room_id: roomId},
+      canonical_descriptor_configuration: {...this._draft.payload.canonical_descriptor_configuration,
+        guard_profile_id: guardProfileId}});
   }
 
   _setAuthorityPerson(id, checked) {

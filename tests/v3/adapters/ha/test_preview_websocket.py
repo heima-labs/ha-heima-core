@@ -71,6 +71,7 @@ def _room_change_set():
     }
 
 
+@pytest.mark.spec("CA4-239/S8")
 @pytest.mark.asyncio
 async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     monkeypatch,
@@ -129,11 +130,35 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     await api.handler(hass, admin, {"id": 4, "change_set": two_rooms})
     assert admin.results[2][1]["errors"][0]["object_id"] == "study"
 
+    two_rooms["edits"][0]["payload"]["floor"] = True
+    await api.handler(hass, admin, {"id": 6, "change_set": two_rooms})
+    assert admin.results[3][1] == {
+        "errors": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "room",
+                "object_id": "living",
+                "field_path": "/floor",
+                "code": "invalid_type",
+                "params": {},
+            },
+            {
+                "owner_layer": "layer2",
+                "object_kind": "room",
+                "object_id": "study",
+                "field_path": "/floor",
+                "code": "invalid_type",
+                "params": {},
+            },
+        ]
+    }
+    two_rooms["edits"][0]["payload"]["floor"] = 0
+
     other["payload"]["floor"] = 0
     other["payload"]["ha_area_id"] = "missing"
     other["payload"]["display_name"] = None
     await api.handler(hass, admin, {"id": 5, "change_set": two_rooms})
-    assert admin.results[3][1]["errors"] == [
+    assert admin.results[4][1]["errors"] == [
         {
             "owner_layer": "layer2",
             "object_kind": "room",
@@ -148,6 +173,76 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
     assert user.errors[0][:2] == (2, "unauthorized")
     assert user.results == []
+
+
+@pytest.mark.spec("CA4-239/S9")
+@pytest.mark.asyncio
+async def test_preview_omits_reference_error_caused_by_failed_sensor(monkeypatch):
+    from custom_components.heima.v3.runtime.staging_error import StagingFailure
+
+    api = _WebsocketAPI()
+    monkeypatch.setattr(preview_websocket, "import_module", lambda _name: api)
+
+    def fail(change_set):
+        edits = change_set["edits"]
+        if any(edit["object_kind"] == "sensor" for edit in edits):
+            raise StagingFailure("invalid_value", "/physical_evidence_vacancy", "bad sensor").bind(
+                "layer2", "sensor", "living_motion"
+            )
+        raise StagingFailure(
+            "unknown_reference",
+            "/canonical_descriptor_configuration/trigger/where",
+            "missing occupancy",
+            {"reference_kind": "occupancy_claim"},
+        ).bind("layer5", "reaction", "light_goal")
+
+    monkeypatch.setattr(preview_websocket, "decode_change_set", fail)
+    runtime = SimpleNamespace(stored_composition=None, active_composition=None)
+    preview_websocket.register_preview_websocket(SimpleNamespace(), runtime)
+    change_set = {
+        "base_composed_generation_id": None,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "sensor",
+                "object_id": "living_motion",
+                "payload": {
+                    "fact_type": "occupancy.evidence.motion.living_motion",
+                    "where": {
+                        "scope": "room",
+                        "room_id": "living",
+                        "zone_id": None,
+                        "room_ids": None,
+                    },
+                },
+            },
+            {
+                "owner_layer": "layer5",
+                "object_kind": "reaction",
+                "object_id": "light_goal",
+                "payload": {"subject": {"scope": "room", "room_id": "living"}},
+            },
+        ],
+    }
+    admin = _Connection()
+    await api.handler(SimpleNamespace(), admin, {"id": 11, "change_set": change_set})
+    assert admin.results == [
+        (
+            11,
+            {
+                "errors": [
+                    {
+                        "owner_layer": "layer2",
+                        "object_kind": "sensor",
+                        "object_id": "living_motion",
+                        "field_path": "/physical_evidence_vacancy",
+                        "code": "invalid_value",
+                        "params": {},
+                    }
+                ]
+            },
+        )
+    ]
 
 
 @pytest.mark.asyncio

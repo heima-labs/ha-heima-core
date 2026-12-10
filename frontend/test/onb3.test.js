@@ -187,6 +187,36 @@ test('CA4-229/S1: goal choice sets Room subject before the second needs query', 
   assert.ok(!calls.some(request => request.type === 'heima/v3/goals/list' && !request.room_id));
 });
 
+for (const [scenario, profiles, expectedId, added] of [
+  ['S5', [], 'cucina_guards', true],
+  ['S6', ['custom'], 'custom', false],
+  ['S7', ['cucina_guards', 'other'], 'cucina_guards_2', true],
+]) test(`CA4-239/${scenario}: goal chooses or adds Room guard profile`, () => {
+  const instance = panel('automations');
+  instance._descriptors = [{reaction_descriptor_id: 'routine.actuation_bundle', version: '1',
+    permitted_direct_envelope: {}, legal_action_intents: ['light_state']}];
+  instance._items.guard_profile = profiles.map(id => ({object_id: id,
+    definition: {guard_profile_id: id, subject: {scope: 'room', room_id: 'cucina'}, bindings: []}}));
+  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle', version: '1'});
+  assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id, expectedId);
+  const edits = instance._edits.filter(edit => edit.object_kind === 'guard_profile');
+  assert.equal(edits.length, added ? 1 : 0);
+  if (added) assert.deepEqual(edits[0].payload, {guard_profile_id: expectedId,
+    subject: {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null}, bindings: []});
+});
+
+test('CA4-239/S6: pending add supplies the only Room guard profile', () => {
+  const instance = panel('automations');
+  instance._descriptors = [{reaction_descriptor_id: 'routine.actuation_bundle', version: '1',
+    permitted_direct_envelope: {}, legal_action_intents: ['light_state']}];
+  instance._edits = [{owner_layer: 'layer5', object_kind: 'guard_profile',
+    object_id: 'pending', operation: 'add', payload: {guard_profile_id: 'pending',
+      subject: {scope: 'room', room_id: 'cucina'}, bindings: []}}];
+  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle', version: '1'});
+  assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id, 'pending');
+  assert.equal(instance._edits.length, 1);
+});
+
 test('CA4-229/S1: Sensor need card takes the Reaction Room', () => {
   const instance = panel('automations');
   const consumer = {kind: 'reaction', payload: {subject: {scope: 'room', room_id: 'cucina'}}};

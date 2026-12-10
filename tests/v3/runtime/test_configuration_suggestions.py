@@ -630,3 +630,14 @@ def test_occupancy_evidence_keeps_linked_room_prefill():
     ]
     assert item.definition["where"]["room_id"] == "corridoio"
     assert item.definition["sensor_id"] == "corridoio_motion"
+    assert item.definition["physical_evidence_admission"] == "immediate"
+    assert "/physical_evidence_admission" not in item.required_decisions
+    template = template_prefill(
+        "layer2.occupancy_evidence",
+        entity,
+        generation,
+        SuggestionHASnapshot((), (), (), (), (entity,), (), ()),
+    )
+    assert template is not None
+    assert template.definition["physical_evidence_admission"] == "immediate"
+    assert "/physical_evidence_admission" not in template.required_decisions

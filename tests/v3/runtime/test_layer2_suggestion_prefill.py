@@ -17,7 +17,6 @@ from custom_components.heima.v3.runtime.layer2_suggestion_prefill import (
     occupancy_prefill,
 )
 from custom_components.heima.v3.runtime.room_staging import Room
-from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
     DeviceSnapshot,
@@ -68,8 +67,8 @@ def _suggestions(generation, snapshot):
     ]
 
 
-@pytest.mark.spec("CA4-196/S16")
-def test_motion_occupancy_prefills_shape_but_requires_admission():
+@pytest.mark.spec("CA4-239/S4")
+def test_motion_occupancy_prefills_immediate_admission():
     prefill = occupancy_prefill(_entity("binary_sensor.pir", "motion"), "living", set())
     assert prefill is not None
     assert prefill.template_id == "layer2.occupancy_evidence"
@@ -77,21 +76,18 @@ def test_motion_occupancy_prefills_shape_but_requires_admission():
     assert prefill.definition["fact_type"] == "occupancy.evidence.motion.living_motion"
     assert prefill.definition["correlation_group"] == "device:dev"
     assert prefill.definition["interpretation"]["mapping"] == {"on": True, "off": False}
-    assert prefill.definition["physical_evidence_admission"] is None
+    assert prefill.definition["physical_evidence_admission"] == "immediate"
     assert prefill.definition["physical_evidence_vacancy"] is None
-    assert "/physical_evidence_admission" in prefill.required_decisions
+    assert "/physical_evidence_admission" not in prefill.required_decisions
     assert "/fact_type" in prefill.required_decisions
 
 
 @pytest.mark.spec("CA4-196/S17")
-def test_occupancy_prefill_requires_admission_at_staging():
+def test_occupancy_prefill_stages_with_immediate_admission():
     prefill = occupancy_prefill(_entity("binary_sensor.pir", "motion"), "living", set())
     assert prefill is not None
     sensor = decode_layer2_definition("sensor", prefill.definition)
-    with pytest.raises(StagingFailure) as error:
-        stage_sensors(sensor)
-    assert error.value.code == "required"
-    assert error.value.field_path == "/physical_evidence_admission"
+    stage_sensors(sensor)
 
 
 @pytest.mark.spec("CA4-196/S18")
