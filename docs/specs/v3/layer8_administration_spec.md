@@ -276,6 +276,25 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
 `away_alarm` is not an Initial-V3 state: `security.alarm_mode` is read only by Layer-5 policies
 (Layer 2 §2.10); a later issue may revisit it (CA4-189 review, deferred topic).
 
+### 5.6 Visual system (CA4-243)
+
+- **V1 HA components.** Panel controls are Home Assistant's own frontend components (cards, buttons,
+  text fields, selects, pickers, expansion panels), so Heima looks and behaves like the rest of HA.
+  Every control has an accessible name: its field label (§5.3), also for HA pickers.
+- **V2 Words of the house.** Section lists, cards and form headings name rooms, devices and
+  automations by their glossary terms (§12). Engine objects and fields (Reaction descriptor and
+  version, guard profile, relation profile, Location ids, channel contracts, adapters) appear only in
+  the closed Advanced section (§6.6) or in System. Each Reaction descriptor label (§12) is written as
+  what the automation does for the house, not as its descriptor id.
+- **V3 Goal flow as steps.** The goal flow (§6.5) shows its steps: one per need (devices), then
+  review. Each step has one primary action; a met need shows as done. Nested forms follow §6.6
+  "Nested creation" (CA4-242).
+- **V4 Lists first.** Each section starts with what is configured, grouped by Room (no Room last);
+  suggestions and "Add" follow. The details column opens only when an item or a form is selected.
+  A section with nothing configured shows one sentence and its primary action, not one card per kind.
+- **V5 One primary action.** A form or card has one filled primary button; others are outlined. The
+  session change set shows as one line, "Review changes (n)", that opens the list and Preview (§6.3).
+
 ## 6. Editing configuration (L8-C4)
 
 ### 6.1 Two kinds of action

@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-243 — Panel visual system
+
+**Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (the clean-HA review showed engine fields and terms on every form, ids as titles, one card per object kind, flat button hierarchy). **Origin:** developer, 2026-12-10, panel design review (artifact "Heima panel review", build `3520d724`). **References:** [Layer 8 §5, §6.5, §6.6, §12](specs/v3/layer8_administration_spec.md). **Review:** [CA4-243](specs/v3/reviews/CA4-243.md).
+
+**Problem.** Layer 8 fixes navigation, states and form presentation but no visual system: control kit, vocabulary on cards and lists, step structure of the goal flow, list order and button hierarchy.
+
+**Approved resolution (2026-12-10).** New §5.6. V1: HA frontend components, every control with an accessible name. V2: rooms, devices and automations by glossary terms; engine objects and fields only in Advanced or System; descriptor labels say what the automation does. V3: goal flow as steps (needs, then review), one primary action per step. V4: sections list what is configured first, by Room, then suggestions and Add; details column only on selection. V5: one primary button; the change set as one "Review changes (n)" line. Overlap: builds on §5.3 accessibility, §6.6 Advanced fields and Nested creation (CA4-242), §12 glossary. No V3 runtime test ran.
+
 #### CA4-242 — Guided goal flow: nested forms and save labels
 
 **Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (in the goal flow the panel swaps the Reaction form for a device form and back with no heading, no return link and no confirmation; "Keep edit in this session" is unclear). **Origin:** developer, 2026-12-10, panel check on clean HA (implementation `3520d724`). **References:** [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md). **Review:** [CA4-242](specs/v3/reviews/CA4-242.md).
