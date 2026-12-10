@@ -291,12 +291,24 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             )
             return
         try:
-            if "change_set" in message:
+            change_set = message.get("change_set")
+            use_active = "change_set" not in message
+            if active is not None:
+                if isinstance(change_set, dict):
+                    if change_set.keys() == {"base_composed_generation_id", "edits"}:
+                        if change_set["edits"] == []:
+                            if (
+                                change_set["base_composed_generation_id"]
+                                != active.producers.manifest.composed_generation_id
+                            ):
+                                raise StaleChangeSetBase()
+                            use_active = True
+            if not use_active:
                 decoded = (
-                    decode_change_set(message["change_set"])
+                    decode_change_set(change_set)
                     if active is None
                     else decode_successor_change_set(
-                        message["change_set"],
+                        change_set,
                         active,
                         consent_authority_person_ids=await runtime.consent_authority_person_ids(),
                     )
@@ -505,14 +517,18 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
 
     websocket_api.async_register_command(
         hass,
-        websocket_api.websocket_command({"type": "heima/v3/objects/list", "object_kind": str})(
-            websocket_api.require_admin(list_objects)
-        ),
+        websocket_api.websocket_command(
+            {"type": "heima/v3/objects/list", voluptuous.Required("object_kind"): str}
+        )(websocket_api.require_admin(list_objects)),
     )
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command(
-            {"type": "heima/v3/objects/get", "object_kind": str, "object_id": str}
+            {
+                "type": "heima/v3/objects/get",
+                voluptuous.Required("object_kind"): str,
+                voluptuous.Required("object_id"): str,
+            }
         )(websocket_api.require_admin(get_object)),
     )
     websocket_api.async_register_command(
@@ -523,17 +539,17 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
     )
     websocket_api.async_register_command(
         hass,
-        websocket_api.websocket_command({"type": "heima/v3/forms/schema", "object_kind": str})(
-            websocket_api.require_admin(get_form_schema)
-        ),
+        websocket_api.websocket_command(
+            {"type": "heima/v3/forms/schema", voluptuous.Required("object_kind"): str}
+        )(websocket_api.require_admin(get_form_schema)),
     )
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command(
             {
                 "type": "heima/v3/forms/template_prefill",
-                "template_id": str,
-                "entity_id": str,
+                voluptuous.Required("template_id"): str,
+                voluptuous.Required("entity_id"): str,
             }
         )(websocket_api.require_admin(get_template_prefill)),
     )
@@ -551,7 +567,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         websocket_api.websocket_command(
             {
                 "type": "heima/v3/goals/list",
-                "room_id": str,
+                voluptuous.Required("room_id"): str,
                 voluptuous.Optional("change_set"): dict,
             }
         )(websocket_api.require_admin(websocket_api.async_response(list_goals))),
@@ -565,8 +581,8 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             websocket_api.websocket_command(
                 {
                     "type": f"heima/v3/suggestions/{command}",
-                    "operation_id": str,
-                    "key": dict,
+                    voluptuous.Required("operation_id"): str,
+                    voluptuous.Required("key"): dict,
                 }
             )(websocket_api.require_admin(websocket_api.async_response(handler))),
         )

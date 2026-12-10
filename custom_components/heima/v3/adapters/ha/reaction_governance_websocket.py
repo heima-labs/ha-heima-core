@@ -46,6 +46,7 @@ def _optional_id(value: object) -> str | None:
 def register_reaction_governance_websocket(hass: object, runtime: HAStartupRuntime) -> None:
     """Expose immediate commands; actor identity always comes from HA."""
     api = import_module("homeassistant.components.websocket_api")
+    voluptuous = import_module("voluptuous")
 
     def authority_handler(command: str):
         async def handle(
@@ -98,11 +99,11 @@ def register_reaction_governance_websocket(hass: object, runtime: HAStartupRunti
             api.websocket_command(
                 {
                     "type": "heima/v3/reactions/" + suffix,
-                    "operation_id": str,
-                    "correlation_id": str,
-                    "reaction_id": str,
-                    "expected_configuration_generation_id": str,
-                    "expected_authority_transition_id": object,
+                    voluptuous.Required("operation_id"): str,
+                    voluptuous.Required("correlation_id"): str,
+                    voluptuous.Required("reaction_id"): str,
+                    voluptuous.Required("expected_configuration_generation_id"): str,
+                    voluptuous.Required("expected_authority_transition_id"): object,
                     **({"household_consent": bool} if command == "set_consent" else {}),
                 }
             )(api.async_response(authority_handler(command))),
@@ -155,11 +156,11 @@ def register_reaction_governance_websocket(hass: object, runtime: HAStartupRunti
         api.websocket_command(
             {
                 "type": "heima/v3/consent_authority/stage",
-                "operation_id": str,
-                "correlation_id": str,
-                "expected_authority_generation_id": object,
-                "person_ids": list,
-                "dispositions": list,
+                voluptuous.Required("operation_id"): str,
+                voluptuous.Required("correlation_id"): str,
+                voluptuous.Required("expected_authority_generation_id"): object,
+                voluptuous.Required("person_ids"): list,
+                voluptuous.Required("dispositions"): list,
             }
         )(api.async_response(stage_authority)),
     )

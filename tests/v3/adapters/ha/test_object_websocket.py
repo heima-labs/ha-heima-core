@@ -268,7 +268,7 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None, sto
         if name == "homeassistant.helpers.storage":
             return SimpleNamespace(Store=lambda *_args: persistent_store)
         if name == "voluptuous":
-            return SimpleNamespace(Optional=lambda key, **_kwargs: key)
+            return SimpleNamespace(Required=lambda key: key, Optional=lambda key, **_kwargs: key)
         raise AssertionError(name)
 
     monkeypatch.setattr(object_websocket, "import_module", import_module)
@@ -860,6 +860,53 @@ def _successor_goals(monkeypatch, edits, *, room_id="living"):
     )
     assert admin.errors == []
     return admin.results[0][1]
+
+
+def test_goals_query_empty_successor_uses_active_room(monkeypatch):
+    base = stage_routine(routine_change_set())
+    monkeypatch.setattr(
+        object_websocket,
+        "snapshot_suggestion_ha",
+        lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
+    )
+    commands, hass = _commands(monkeypatch, active_composition=base)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass,
+            admin,
+            {
+                "id": 1,
+                "room_id": "living",
+                "change_set": {
+                    "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                    "edits": [],
+                },
+            },
+        )
+    )
+    assert admin.errors == []
+    assert admin.results[0][1]["goals"]
+    assert admin.results[0][1]["room_id"] == "living"
+
+
+def test_goals_query_empty_successor_rejects_stale_base(monkeypatch):
+    base = stage_routine(routine_change_set())
+    commands, hass = _commands(monkeypatch, active_composition=base)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass,
+            admin,
+            {
+                "id": 1,
+                "room_id": "living",
+                "change_set": {"base_composed_generation_id": "stale", "edits": []},
+            },
+        )
+    )
+    assert admin.results == []
+    assert admin.errors[0][1] == "conflict"
 
 
 def _base_object(kind, object_id):

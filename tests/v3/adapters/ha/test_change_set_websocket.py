@@ -24,6 +24,8 @@ class _Connection:
 
 
 class _WebsocketAPI:
+    Required = staticmethod(lambda key: key)
+
     def __init__(self):
         self.handler = None
 
@@ -54,6 +56,8 @@ def _registered(monkeypatch, *, stored=None, areas=None):
 
     def imported(name):
         if name == "homeassistant.components.websocket_api":
+            return api
+        if name == "voluptuous":
             return api
         assert name == "homeassistant.helpers.area_registry"
         return area_registry

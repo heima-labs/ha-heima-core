@@ -38,6 +38,7 @@ class _Message(TypedDict):
 def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     """Register admin preview; candidate staging makes no durable write."""
     websocket_api = import_module("homeassistant.components.websocket_api")
+    voluptuous = import_module("voluptuous")
 
     async def preview(_hass: object, connection: _Connection, message: _Message) -> None:
         if runtime.stored_composition is not None and runtime.active_composition is None:
@@ -128,6 +129,6 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command(
-            {"type": "heima/v3/change_set/preview", "change_set": dict}
+            {"type": "heima/v3/change_set/preview", voluptuous.Required("change_set"): dict}
         )(websocket_api.require_admin(websocket_api.async_response(preview))),
     )

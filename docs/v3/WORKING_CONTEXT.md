@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `62b2a9f7`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `b16465b3`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -79,6 +79,8 @@ HEAD changes.
   observer delivery telemetry, plus exact last-transition hold discard status.
 - FIX-CYCLE-CONTINUE-1: pending seed keys stay reserved across backlog cycles;
   one backlog dispatch path serves ordinary and overflow cycles.
+- FIX-GOALS-EMPTY: empty successor goal queries use the active Room after a
+  stale-base check; direct-read websocket fields have required HA schemas.
 - FIX-HISTORY-MAINT HM-2a: active cycles seal queue batches and signal one writer
   coordinator. HM-2a-fix makes settlement effects atomic under `_write_lock`,
   removes the admitted-step set, and fails authority closed after reload errors.
@@ -110,26 +112,26 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — B0-PKG, complete (2026-12-10)
+## Current slice — FIX-GOALS-EMPTY, complete (2026-12-10)
 
-Base `e74b11ba`, planning `62b2a9f7`. Changed manifest, HACS metadata, V3
-README, issue templates, changelog, B0 plan, release procedure and previous-beta
-fixture test/directory. `start_ha_runtime(path)` loads a stored committed
-composition; no SIZE gap. Full gates: 6,354 passed, two skipped; Ruff, mypy,
-economy, diff and compound-decision checks passed. Node: 190 passed; build
-passed. The new compatibility test skips for b1 because no previous beta exists.
-No CA4 scenarios, open spec question or unresolved decision. C-08 mutmut exempt:
-packaging and test wiring change no persistence, safety or authority logic.
-Preserve unrelated untracked audit/avatar and `docs/guides/v3/` files. Next:
-developer handles B0 guide/privacy, then requests clean-HA acceptance and the
-separately authorized home deployment and release steps.
+Base `1e61e802`, planning `b16465b3`. Changed five HA websocket adapters,
+their tests, one runtime test double and this handoff. The empty-edit goal
+regression failed on base with `invalid_format`; 14 command schema cases failed
+on base. Full gates: 6,370 passed, two skipped; Ruff, mypy, economy, diff and
+compound decisions passed. Node: 190 passed. C-08 mutmut exempt: admin query
+and schema registration, with no persistence, safety or authority logic. No
+open spec question or unresolved decision. Planning moved from `62b2a9f7` by a
+repository-link-only commit. Preserve unrelated untracked `audit.json`,
+`audit_home.json` and `docs/assets/heima-avatar-kit/`. Next: clean-HA acceptance
+of the goals query and missing-field responses; deployment needs separate
+authorization.
 
-Spec digest: B0 plan scope is configuration suggestions, room/casa occupancy,
-light Reactions, manual control, panel consent and admin health notifications.
-L8 §14.1 System Download provides pseudonymized JSON; other Heima IDs and HA
-entity IDs remain. L0 §4.7 and CODE_RULES require committed configuration to
-survive beta upgrades. D-PKG-1–3 specify repository, feedback and beta version
-format. No behavior changes or CA4 scenarios in this slice.
+Spec digest: L8 §13 Goals (CA4-229): `goals/list` takes `room_id` and optional
+`change_set`, and reads active generation plus pending edits. Empty edits use
+active generation; a supplied stale base still conflicts (developer decision
+for this slice). L8 §6.4 and §13: apply requires `change_set`,
+`impact_fingerprint`, `operation_id`; fingerprint may be null. HA websocket
+schema requires keys directly indexed by handlers; optional reads stay optional.
 
 ## Previous slice — FIX-L0-DIAG-EMIT (CA4-236), complete (2026-12-08)
 

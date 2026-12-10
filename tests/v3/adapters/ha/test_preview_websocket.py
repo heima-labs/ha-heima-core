@@ -24,6 +24,8 @@ class _Connection:
 
 
 class _WebsocketAPI:
+    Required = staticmethod(lambda key: key)
+
     def __init__(self):
         self.handler = None
 
@@ -78,6 +80,8 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
 
     def imported(name):
         if name == "homeassistant.components.websocket_api":
+            return api
+        if name == "voluptuous":
             return api
         assert name == "homeassistant.helpers.area_registry"
         return area_registry

@@ -3148,6 +3148,8 @@ async def test_validate_edit_accepts_profile_first_then_reaction_revalidations(m
     base, profile_edit = _two_reaction_profile_change()
 
     class WebsocketAPI:
+        Required = staticmethod(lambda key: key)
+
         def websocket_command(self, _schema):
             return lambda handler: handler
 

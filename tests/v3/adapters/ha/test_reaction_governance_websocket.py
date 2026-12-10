@@ -11,6 +11,8 @@ from custom_components.heima.v3.runtime.reaction_authority import (
 
 
 class API:
+    Required = staticmethod(lambda key: key)
+
     def __init__(self):
         self.handlers = {}
 

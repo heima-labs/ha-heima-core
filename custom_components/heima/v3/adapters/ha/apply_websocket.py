@@ -49,6 +49,7 @@ class _Message(TypedDict):
 def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     """Register admin apply; HA's role gate runs before scheduling the coroutine."""
     websocket_api = import_module("homeassistant.components.websocket_api")
+    voluptuous = import_module("voluptuous")
 
     async def apply(_hass: object, connection: _Connection, message: _Message) -> None:
         user = connection.user
@@ -162,9 +163,9 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
         websocket_api.websocket_command(
             {
                 "type": "heima/v3/change_set/apply",
-                "change_set": dict,
-                "impact_fingerprint": object,
-                "operation_id": str,
+                voluptuous.Required("change_set"): dict,
+                voluptuous.Required("impact_fingerprint"): object,
+                voluptuous.Required("operation_id"): str,
             }
         )(websocket_api.require_admin(websocket_api.async_response(apply))),
     )

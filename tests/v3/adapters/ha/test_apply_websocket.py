@@ -25,6 +25,8 @@ class _Connection:
 
 
 class _WebsocketAPI:
+    Required = staticmethod(lambda key: key)
+
     def __init__(self):
         self.handler = None
 
