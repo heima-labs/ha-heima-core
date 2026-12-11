@@ -14,6 +14,14 @@ function markup(value) {
   return value == null ? '' : String(value);
 }
 
+function buttonClick(value, label) {
+  if (Array.isArray(value)) return value.map(item => buttonClick(item, label)).find(Boolean);
+  if (!value?.values) return null;
+  const index = value.values.findIndex(item => item === label);
+  if (index > 0 && typeof value.values[index - 1] === 'function') return value.values[index - 1];
+  return value.values.map(item => buttonClick(item, label)).find(Boolean);
+}
+
 const pairs = [{channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'},
   {channel_kind: 'light', actuation_adapter_id: 'ha_switch_v1'}];
 const descriptor = {member_channel_pairs: {light_state: pairs}, legal_action_intents: ['light_state'],
@@ -57,6 +65,8 @@ test('CA4-244/S1: one choice binds the draft and names Light and Actuator', asyn
   const instance = panel([light('one')]);
   await instance._loadDraftNeed();
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'one');
+  assert.equal(instance._goalStep, 1);
+  instance._goalStep = 0;
   assert.match(markup(instance._renderGoalNeedCards()), /Light: Lamp one.*Change/s);
 });
 
@@ -65,8 +75,11 @@ test('CA4-244/S2: two Actuators require a chosen pair', () => {
   const view = markup(instance._renderGoalNeedCards());
   assert.match(view, /Lamp one.*Lamp two.*Use this Light/s);
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, '');
-  instance._bindGoalNeedChoice(instance._draftNeeds[0], instance._goalChannelChoices(instance._draftNeeds[0])[1]);
+  instance._setGoalChecked(0, [instance._goalPairKey(instance._goalChannelChoices(instance._draftNeeds[0])[1])]);
+  instance._bindGoalNeedChoices(instance._draftNeeds[0],
+    [instance._goalChannelChoices(instance._draftNeeds[0])[1]]);
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'two');
+  assert.equal(instance._goalStep, 1);
 });
 
 test('CA4-244/S3: two channels of one Actuator count as two choices', () => {
@@ -81,6 +94,7 @@ test('CA4-244/S4: an already set member is not automatically rebound', async () 
     action_intent: 'light_state', actuator_id: 'two', controlled_channel: 'on_off'};
   await instance._loadDraftNeed();
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'two');
+  instance._goalStep = 0;
   assert.match(markup(instance._renderGoalNeedCards()), /Light: Lamp two/);
 });
 
@@ -159,8 +173,9 @@ test('CA4-244/S13: empty member asks which Light without a second field caption'
   const instance = panel([light('one'), light('two')]);
   const view = markup(instance._renderGoalNeedCards());
   assert.match(view, /<h3>Which Light\?<\/h3>/);
-  assert.match(view, /<ha-select \.label=Light/);
-  assert.doesNotMatch(view, /<label>Light/);
+  assert.equal((view.match(/<ha-checkbox/g) || []).length, 2);
+  assert.match(view, /<label><ha-checkbox[^]*?Lamp one<\/label>/);
+  assert.doesNotMatch(view, /<ha-select/);
   assert.match(view, /Step 1 of 2/);
 });
 
@@ -189,6 +204,130 @@ test('CA4-244/S15: equal goal and descriptor labels draw one heading', () => {
   instance._draft.goalLabel = null;
   view = markup(instance._renderInspector());
   assert.match(view, /<p>Turn on lights when someone enters<\/p>/);
+});
+
+test('CA4-244/S16: checked Actuators form one intent step and advance to Review', () => {
+  const instance = panel([light('one', ['on_off'], 'A'), light('two', ['on_off'], 'B')], 2);
+  instance._validateDraft = () => {};
+  const choices = instance._goalChannelChoices(instance._draftNeeds[0]);
+  instance._setGoalChecked(0, choices.map(choice => instance._goalPairKey(choice)));
+  assert.match(markup(instance._renderGoalNeedCards()), /Use selection \(2\)/);
+  instance._bindGoalNeedChoices(instance._draftNeeds[0], choices);
+  const bundle = instance._draft.payload.canonical_descriptor_configuration.bundle;
+  assert.deepEqual(bundle.map(member => member.actuator_id), ['one', 'two']);
+  assert.deepEqual(bundle.map(member => member.parameters), [{power: true}, {power: true}]);
+  assert.equal(instance._goalStepNeeds().length, 1);
+  assert.equal(instance._goalStep, 1);
+  assert.match(markup(instance._renderGoalNeedCards()), /Light\s+Done/);
+  instance._goalStep = 0;
+  assert.match(markup(instance._renderGoalNeedCards()), /Light: A and B/);
+  assert.equal(instance._groupChoice().show, true);
+});
+
+test('CA4-244/S17: Change removes one member and cannot clear the step', () => {
+  const instance = panel([light('one'), light('two')], 2);
+  instance._validateDraft = () => {};
+  const choices = instance._goalChannelChoices(instance._draftNeeds[0]);
+  instance._bindGoalNeedChoices(instance._draftNeeds[0], choices);
+  instance._goalStep = 0;
+  instance._goalChangeStep = 0;
+  instance._setGoalChecked(0, [instance._goalPairKey(choices[1])]);
+  instance._bindGoalNeedChoices(instance._draftNeeds[0], [choices[1]]);
+  assert.deepEqual(instance._draft.payload.canonical_descriptor_configuration.bundle
+    .map(member => member.actuator_id), ['two']);
+  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._groupChoice().show, false);
+  instance._goalStep = 0;
+  instance._goalChangeStep = 0;
+  instance._setGoalChecked(0, []);
+  assert.match(markup(instance._renderGoalNeedCards()), /class="primary" \?disabled=true/);
+  instance._bindGoalNeedChoices(instance._draftNeeds[0], []);
+  assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'two');
+});
+
+test('CA4-244/S18: later steps and Review have Back without changing the draft', () => {
+  const instance = panel([light('one'), light('two')]);
+  instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
+  const original = structuredClone(instance._draft.payload);
+  assert.doesNotMatch(markup(instance._renderGoalNeedCards()), />Back<\/ha-button>/);
+  instance._goalStep = 1;
+  let stepView = instance._renderGoalNeedCards();
+  let view = markup(stepView);
+  assert.match(view, />Back<\/ha-button>/);
+  assert.equal((view.match(/class="primary"/g) || []).length, 1);
+  buttonClick(stepView, 'Back')();
+  assert.equal(instance._goalStep, 0);
+  instance._goalStep = 2;
+  stepView = instance._renderGoalNeedCards();
+  view = markup(instance._renderInspector());
+  assert.match(view, />Back<\/ha-button>/);
+  assert.equal((view.match(/class="primary"/g) || []).length, 1);
+  buttonClick(stepView, 'Back')();
+  assert.equal(instance._goalStep, 1);
+  assert.deepEqual(instance._draft.payload, original);
+});
+
+test('CA4-244/S19: full bundle disables extra pair choices', () => {
+  const instance = panel([light('one'), light('two'), light('three')], 2);
+  instance._draft.descriptor = {...descriptor, max_actuation_members: 2};
+  const bundle = instance._draft.payload.canonical_descriptor_configuration.bundle;
+  bundle[0].actuator_id = 'one';
+  bundle[0].controlled_channel = 'on_off';
+  bundle[1].actuator_id = 'two';
+  bundle[1].controlled_channel = 'on_off';
+  instance._goalChangeStep = 0;
+  const view = markup(instance._renderGoalNeedCards());
+  assert.match(view, /\.checked=false\s+\?disabled=true[^]*?Lamp three/);
+});
+
+test('CA4-244/S20: first answer skips auto-bound Light; later reload keeps Back position', async () => {
+  const instance = panel([light('one')]);
+  instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
+  await instance._loadDraftNeed();
+  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'one');
+  instance._goalStep = 0;
+  await instance._loadDraftNeed();
+  assert.equal(instance._goalStep, 0);
+  assert.match(markup(instance._renderGoalNeedCards()), /Light: Lamp one.*Change/s);
+});
+
+test('CA4-244/S21: nested Sensor name is inside closed Advanced', () => {
+  const instance = panel();
+  instance._draft = {kind: 'sensor', deviceFlow: true, payload: {display_name: null},
+    requiredDecisions: [], schema: {fields: [{field_path: '/display_name', widget: 'text',
+      advanced: true}]}};
+  const view = markup(instance._renderSchemaFields(instance._draft.schema.fields, instance._draft.payload));
+  assert.match(view, /<ha-expansion-panel[^]*?Name[^]*?<\/ha-expansion-panel>/);
+  assert.ok(view.indexOf('Name') > view.indexOf('<ha-expansion-panel'));
+});
+
+test('CA4-244/S22: nested suggestion names the HA entity in title and summary', () => {
+  const instance = panel();
+  instance.hass.states['binary_sensor.motion_studio'] = {attributes: {friendly_name: 'Movimento studio'}};
+  instance._deviceFlow = {consumer: instance._draft};
+  instance._draft = {kind: 'sensor', deviceFlow: true, payload: {}, suggestion: {
+    object_kind: 'sensor', key: {source: 'discovery_entity', source_id: 'binary_sensor.motion_studio'},
+    definition: {binding: {entity_id: 'binary_sensor.motion_studio'}}}};
+  const view = markup(instance._nestedHeading());
+  assert.equal((view.match(/Movimento studio/g) || []).length, 2);
+  assert.doesNotMatch(view, /binary_sensor\.motion_studio/);
+});
+
+test('CA4-244/S23: nested save advances; nested Back retains the step', () => {
+  const instance = panel();
+  instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
+  instance._goalStep = 1;
+  instance._validateDraft = () => {};
+  const consumer = instance._draft;
+  instance._deviceFlow = {kind: 'sensor', consumer, goalStep: 1};
+  instance._finishDeviceFlow({sensor_id: 'motion'});
+  assert.equal(instance._goalStep, 2);
+  instance._goalStep = 1;
+  instance._deviceFlow = {kind: 'sensor', consumer, goalStep: 1};
+  instance._draft = {kind: 'sensor', deviceFlow: true, payload: {sensor_id: 'motion'}};
+  instance._cancelDeviceFlow();
+  assert.equal(instance._goalStep, 1);
 });
 
 test('goal Review stays rendered while edited needs reload', async () => {

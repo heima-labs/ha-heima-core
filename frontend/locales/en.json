@@ -107,6 +107,8 @@
   "goal_step_counter": "Step {step} of {total}",
   "goal_which": "Which {step}?",
   "goal_use_this": "Use this {step}",
+  "goal_use_selection": "Use selection ({count})",
+  "goal_back": "Back",
   "change": "Change",
   "choice.channel_kind.light": "Light",
   "goal_step_need": "Device {count}",

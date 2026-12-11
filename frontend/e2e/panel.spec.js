@@ -121,7 +121,6 @@ test.describe('clean HA panel', () => {
       if (!(await checkbox.isChecked())) await checkbox.check({force: true}); // ha-checkbox hides its input under an icon
     }
     await button(page, 'add_to_consumer').click();
-    await button(page, 'goal_step_next').click();
 
     await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();

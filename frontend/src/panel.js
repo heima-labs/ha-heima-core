@@ -77,8 +77,7 @@ class HeimaV3Panel extends LitElement {
     _showChanges: {state: true},
     _goalStep: {state: true},
     _goalChangeStep: {state: true},
-    _goalChoiceStep: {state: true},
-    _goalChoiceIndex: {state: true},
+    _goalCheckedPairs: {state: true},
     _draftNeedsLoading: {state: true},
     _overview: {state: true},
     _todo: {state: true},
@@ -156,6 +155,7 @@ class HeimaV3Panel extends LitElement {
     this._busyChange = false;
     this._showChanges = false;
     this._goalStep = 0;
+    this._goalCheckedPairs = {};
     this._operationId = null;
     this._overview = null;
     this._todo = null;
@@ -426,6 +426,7 @@ class HeimaV3Panel extends LitElement {
     }
     this._startDraft('reaction', descriptor);
     this._goalStep = 0;
+    this._goalCheckedPairs = {};
     this._draft = {...this._draft, goalLabel: this._t(goal.label_key)};
     const subject = {scope: 'room', room_id: roomId, zone_id: null, room_ids: null};
     const configuration = structuredClone(this._draft.payload.canonical_descriptor_configuration);
@@ -783,7 +784,8 @@ class HeimaV3Panel extends LitElement {
     const name = suggestion.definition.display_name ||
       (suggestion.key.source === 'floor'
         ? this._t('suggestion.floor_zone', {level: suggestion.key.source_id})
-        : this._suggestionEntityId(suggestion) || suggestion.key.source_id);
+        : this._entityName(this._suggestionEntityId(suggestion)) ||
+          this._suggestionEntityId(suggestion) || suggestion.key.source_id);
     return `${this._t(`kind.${suggestion.object_kind}`)} · ${name}`;
   }
 
@@ -801,7 +803,7 @@ class HeimaV3Panel extends LitElement {
       (definition.room_ids || []).map(id => objectLabel('room', id)));
     if (['discovery_entity', 'device_sibling', 'actuator_entity'].includes(source)) {
       const id = this._suggestionEntityId(suggestion);
-      return [this.hass?.states?.[id]?.attributes?.friendly_name || id,
+      return [this._entityName(id) || id,
         suggestion.template_id ? this._t(`template.${suggestion.template_id}`) : '',
         suggestion.suggested_location ? locationLabel(suggestion.suggested_location,
           objectLabel, key => this._t(key), language) : ''].filter(Boolean).join(' · ');
@@ -1235,6 +1237,7 @@ class HeimaV3Panel extends LitElement {
         room_id: payload.subject.room_id,
         change_set: changeSet(this._baseGeneration, putEdit(this._edits, edit))});
       if (serial !== this._needSerial || !this._needMatchesDraft(binding)) return;
+      const firstAnswer = !this._draft.needsAnswered;
       this._draft = {...this._draft, needsAnswered: true};
       if (response.errors?.length || response.goals == null) {
         this._draftNeed = null; this._draftNeeds = []; this._draftNeedsLoading = false; return;
@@ -1245,9 +1248,14 @@ class HeimaV3Panel extends LitElement {
       this._draftNeedsLoading = false;
       for (const need of this._draftNeeds.filter(item => item.kind === 'channel')) {
         const member = this._goalNeedMember(need);
-        if (member.actuator_id) continue;
+        if (member.actuator_id || this._goalStepMembers(need).some(item => item.actuator_id)) continue;
         const choices = this._goalChannelChoices(need);
         if (choices.length === 1) { this._bindGoalNeedChoice(need, choices[0]); break; }
+      }
+      if (firstAnswer && draft.goalLabel) {
+        const steps = this._goalStepNeeds();
+        this._goalStep = steps.findIndex(item => !this._goalStepDone(item));
+        if (this._goalStep < 0) this._goalStep = steps.length;
       }
     } catch { if (serial === this._needSerial && this._needMatchesDraft(binding)) {
       this._draft = {...this._draft, needsAnswered: true};
@@ -1273,7 +1281,8 @@ class HeimaV3Panel extends LitElement {
 
   async _startDeviceFlow(path, kind, pairs = [], need = null) {
     if (!await this._ensureDeviceSchema(kind)) return;
-    this._deviceFlow = {path, kind, pairs, showAll: false, goalNeed: !!need, need};
+    this._deviceFlow = {path, kind, pairs, showAll: false, goalNeed: !!need, need,
+      goalStep: this._draft?.goalLabel ? this._goalStep : null};
     try {
       this._deviceEntities = await this.hass.callWS({type: 'config/entity_registry/list'});
     } catch { this._deviceEntities = []; }
@@ -1326,7 +1335,7 @@ class HeimaV3Panel extends LitElement {
 
   _chooseGoalNeedSuggestion(suggestion) {
     this._deviceFlow = {path: null, kind: suggestion.object_kind, pairs: [], showAll: false,
-      goalNeed: true};
+      goalNeed: true, goalStep: this._goalStep};
     this._chooseDeviceSuggestion(suggestion);
   }
 
@@ -1349,6 +1358,41 @@ class HeimaV3Panel extends LitElement {
       : this._memberKindLabel(this._goalNeedMember(need));
   }
 
+  _goalStepNeeds() {
+    const seen = new Set();
+    return (this._draftNeeds || []).filter(need => {
+      if (need.kind !== 'channel') return true;
+      const intent = this._goalNeedMember(need).action_intent;
+      if (seen.has(intent)) return false;
+      seen.add(intent);
+      return true;
+    });
+  }
+
+  _goalStepMembers(need) {
+    const intent = this._goalNeedMember(need).action_intent;
+    return (this._draft.payload.canonical_descriptor_configuration.bundle || [])
+      .filter(member => member.action_intent === intent);
+  }
+
+  _goalStepDone(need) {
+    return need.kind === 'channel' ? this._goalStepMembers(need).some(member => member.actuator_id)
+      : need.met;
+  }
+
+  _goalPairKey(pair) {
+    return JSON.stringify([pair.actuator_id, pair.controlled_channel]);
+  }
+
+  _goalChecked(need, step) {
+    return this._goalCheckedPairs?.[step] || this._goalStepMembers(need)
+      .filter(member => member.actuator_id).map(member => this._goalPairKey(member));
+  }
+
+  _setGoalChecked(step, checked) {
+    this._goalCheckedPairs = {...this._goalCheckedPairs, [step]: checked};
+  }
+
   _memberKindLabel(member) {
     return new Intl.ListFormat(this.hass?.locale?.language || 'en', {type: 'disjunction'})
       .format([...new Set((this._draft?.descriptor?.member_channel_pairs?.[
@@ -1361,6 +1405,12 @@ class HeimaV3Panel extends LitElement {
       this._draft.descriptor, this._items, this._edits, id => this._entityName(id));
   }
 
+  _goalActuatorName(id) {
+    const actuator = candidateObjects('actuator', this._items, this._edits)
+      .find(item => item.id === id);
+    return this._objectName('actuator', actuator?.definition, id);
+  }
+
   _bindGoalNeedChoice(need, choice) {
     const bundle = this._draft.payload.canonical_descriptor_configuration.bundle;
     const member = this._goalNeedMember(need);
@@ -1371,14 +1421,35 @@ class HeimaV3Panel extends LitElement {
       controlled_channel: choice.controlled_channel};
     this._setDraftPayload('/canonical_descriptor_configuration/bundle',
       setPayloadField(this._draft.payload, '/canonical_descriptor_configuration/bundle', updated));
+  }
+
+  _bindGoalNeedChoices(need, choices, advance = true) {
+    if (!choices.length) return;
+    const bundle = this._draft.payload.canonical_descriptor_configuration.bundle;
+    const members = this._goalStepMembers(need);
+    const index = bundle.indexOf(members[0]);
+    if (index < 0 || bundle.length - members.length + choices.length >
+      this._draft.descriptor.max_actuation_members) return;
+    const byPair = new Map(members.filter(member => member.actuator_id)
+      .map(member => [this._goalPairKey(member), member]));
+    const template = members[0];
+    const replacements = choices.map(choice => byPair.get(this._goalPairKey(choice)) ||
+      {...template, actuator_id: choice.actuator_id,
+        controlled_channel: choice.controlled_channel,
+        parameters: structuredClone(template.parameters)});
+    const updated = [...bundle];
+    updated.splice(index, members.length, ...replacements);
+    this._setDraftPayload('/canonical_descriptor_configuration/bundle',
+      setPayloadField(this._draft.payload, '/canonical_descriptor_configuration/bundle', updated));
     this._goalChangeStep = null;
-    this._goalChoiceIndex = null;
+    this._goalCheckedPairs = {};
+    if (advance) this._goalStep += 1;
   }
 
   _renderGoalNeedCards() {
     if (!this._draft?.goalLabel) return '';
     if (this._draftNeedsLoading) return html`<section class="goal-steps"><p>${this._t('loading')}</p></section>`;
-    const needs = this._draftNeeds || [];
+    const needs = this._goalStepNeeds();
     const step = Math.min(this._goalStep || 0, needs.length);
     const need = needs[step];
     const keys = new Set((need?.suggestion_keys || [])
@@ -1390,41 +1461,49 @@ class HeimaV3Panel extends LitElement {
       ? '/canonical_descriptor_configuration/trigger' : null;
     const member = need?.kind === 'channel' ? this._goalNeedMember(need) : null;
     const choices = member ? this._goalChannelChoices(need) : [];
-    const chosen = member?.actuator_id ? choices.find(choice =>
-      choice.actuator_id === member.actuator_id &&
-      choice.controlled_channel === member.controlled_channel) : null;
+    const members = member ? this._goalStepMembers(need) : [];
+    const bound = members.filter(item => item.actuator_id);
     const changing = this._goalChangeStep === step;
     const name = need ? this._goalNeedLabel(need) : '';
+    const checked = member ? this._goalChecked(need, step) : [];
+    const selected = choices.filter(choice => checked.includes(this._goalPairKey(choice)));
+    const available = member ? this._draft.descriptor.max_actuation_members -
+      (this._draft.payload.canonical_descriptor_configuration.bundle.length - members.length) : 0;
+    const back = step > 0 ? html`<ha-button @click=${() => { this._goalStep = step - 1;
+      this._goalChangeStep = null; this._goalCheckedPairs = {}; }}>${this._t('goal_back')}</ha-button>` : '';
     return html`<section class="goal-steps"><nav aria-label=${this._t('goal_steps')}>
       <p>${this._t('goal_step_counter', {step: step + 1, total: needs.length + 1})}</p>
       ${needs.map((item, index) => html`<ha-button aria-current=${index === step ? 'step' : 'false'}
-        @click=${() => { this._goalStep = index; }}>${this._goalNeedLabel(item)}
-        ${(item.kind === 'channel' ? !!this._goalNeedMember(item).actuator_id : item.met)
-          ? this._t('goal_step_done') : ''}</ha-button>`)}
+        @click=${() => { this._goalStep = index; this._goalChangeStep = null;
+          this._goalCheckedPairs = {}; }}>${this._goalNeedLabel(item)}
+        ${this._goalStepDone(item) ? this._t('goal_step_done') : ''}</ha-button>`)}
       <ha-button aria-current=${step === needs.length ? 'step' : 'false'}
         @click=${() => { this._goalStep = needs.length; }}>${this._t('goal_step_review')}</ha-button></nav>
-      ${need ? html`<div class="suggestions"><h3>${chosen ? `${name}: ${chosen.label}`
-        : member && !member.actuator_id && choices.length > 1
+      ${need ? html`<div class="suggestions"><h3>${bound.length
+        ? `${name}: ${new Intl.ListFormat(this.hass?.locale?.language || 'en',
+          {type: 'conjunction'}).format(bound.map(item => this._goalActuatorName(item.actuator_id)))}`
+        : member && choices.length > 1
           ? this._t('goal_which', {step: name}) : name}</h3>
-      ${member && (changing || (!member.actuator_id && choices.length > 1))
-        ? html`<ha-select .label=${name} .value=${this._goalChoiceStep === step
-          ? String(this._goalChoiceIndex ?? '') : ''}
-          @change=${event => { this._goalChoiceStep = step;
-            this._goalChoiceIndex = event.target.value === '' ? null : Number(event.target.value); }}>
-          <option value=""></option>${choices.map((choice, index) => html`<option value=${index}
-            >${choice.label}</option>`)}</ha-select>
-          <ha-button class="primary" ?disabled=${this._goalChoiceStep !== step ||
-            this._goalChoiceIndex == null}
-            @click=${() => this._bindGoalNeedChoice(need, choices[this._goalChoiceIndex])}>
-            ${this._t('goal_use_this', {step: name})}</ha-button>`
-        : chosen ? html`<p>${this._t('goal_step_done')}</p>
-          <ha-button @click=${() => { this._goalChangeStep = step; this._goalChoiceIndex = null; }}
+      ${member && (changing || (!bound.length && choices.length > 1))
+        ? html`${choices.map(choice => html`<label><ha-checkbox
+          .checked=${checked.includes(this._goalPairKey(choice))}
+          ?disabled=${!checked.includes(this._goalPairKey(choice)) && checked.length >= available}
+          @change=${event => { const key = this._goalPairKey(choice);
+            this._setGoalChecked(step, event.target.checked
+              ? [...checked, key] : checked.filter(item => item !== key)); }}></ha-checkbox>
+          ${choice.label}</label>`)}
+          <ha-button class="primary" ?disabled=${!selected.length}
+            @click=${() => this._bindGoalNeedChoices(need, selected)}>
+            ${this._t(selected.length > 1 ? 'goal_use_selection' : 'goal_use_this',
+              selected.length > 1 ? {count: selected.length} : {step: name})}</ha-button>${back}`
+        : bound.length ? html`<p>${this._t('goal_step_done')}</p>
+          <ha-button @click=${() => { this._goalChangeStep = step; this._goalCheckedPairs = {}; }}
             >${this._t('change')}</ha-button>
           <ha-button class="primary" @click=${() => { this._goalStep = step + 1; }}
-            >${this._t('goal_step_next')}</ha-button>`
+            >${this._t('goal_step_next')}</ha-button>${back}`
         : need.met && !member ? html`<p>${this._t('goal_step_done')}</p>
           <ha-button class="primary" @click=${() => { this._goalStep = step + 1; }}
-            >${this._t('goal_step_next')}</ha-button>`
+            >${this._t('goal_step_next')}</ha-button>${back}`
         : offers.map((item, index) => html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
         <p>${this._suggestionSummary(item)}</p><ha-button
         class=${index === 0 ? 'primary' : ''}
@@ -1432,7 +1511,7 @@ class HeimaV3Panel extends LitElement {
         @click=${() => this._chooseGoalNeedSuggestion(item)}>${this._t(this._isSuggestionStaged(item)
           ? 'suggestion_staged' : 'accept_suggestion')}</ha-button>
       </div>`)}
-      ${!member?.actuator_id && !choices.length && !offers.length && !need.met
+      ${!bound.length && !choices.length && !offers.length && !need.met
         ? html`<ha-button class="primary"
         @click=${() => {
           this._startDeviceFlow(flowPath,
@@ -1442,7 +1521,8 @@ class HeimaV3Panel extends LitElement {
         }}>
         ${this._t('create_from_ha_entity')}</ha-button>` : ''}
       ${this._deviceFlow && (this._deviceFlow.goalNeed ? this._deviceFlow.need === need
-        : this._deviceFlow.path === flowPath) ? this._renderDeviceOffers() : ''}</div>` : ''}</section>`;
+        : this._deviceFlow.path === flowPath) ? this._renderDeviceOffers() : ''}
+      ${!bound.length && !choices.length ? back : ''}</div>` : back}</section>`;
   }
 
   _chooseDeviceTemplate(templateId, entityId = null) {
@@ -1471,9 +1551,12 @@ class HeimaV3Panel extends LitElement {
     }
     this._deviceFlow = null;
     this._draft = {...flow.consumer, payload: consumerPayload};
+    if (flow.goalStep != null && flow.consumer.goalLabel) this._goalStep = flow.goalStep + 1;
     this._syncGroupChoice();
     this._addedToConsumer = this._t('added_to_consumer',
-      {object: payload.display_name || payload.entity_id || payload.sensor_id || payload.actuator_id});
+      {object: payload.display_name || this._entityName(payload.entity_id ||
+        payload.binding?.entity_id) || payload.entity_id || payload.binding?.entity_id ||
+        payload.sensor_id || payload.actuator_id});
     this._errors = [];
     this._validateDraft();
   }
@@ -2086,8 +2169,7 @@ class HeimaV3Panel extends LitElement {
       const prefilled = this._draft?.suggestion && this._draft?.decisionBaseline &&
         path.slice(1).split('/').reduce((part, key) => part?.[key],
           this._draft.decisionBaseline) != null;
-      const visible = name === 'display_name' ||
-        this._draft?.deviceFlow && path === '/hold_duration' ||
+      const visible = this._draft?.deviceFlow && path === '/hold_duration' ||
         field.widget === 'variant' && value?.[name]?.scope === 'room' ||
         value?.scope === 'room' && ['room_id', 'scope'].includes(name);
       return !visible && !requiredDecision(this._draft?.requiredDecisions || [], path) &&
@@ -2693,7 +2775,9 @@ class HeimaV3Panel extends LitElement {
     const key = roomId !== null ? 'nested_heading_room' : 'nested_heading';
     return html`<h2>${this._t(key, {consumer: kind,
       label: label || this._t('new_object', {kind: this._t(`kind.${consumer.kind}`)}),
-      room: roomId ? this._roomName(roomId) : this._t('no_room'), kind: childKind})}</h2>`;
+      room: roomId ? this._roomName(roomId) : this._t('no_room'), kind: childKind})}</h2>
+      ${this._draft?.suggestion ? html`<p><strong>${this._suggestionTitle(this._draft.suggestion)}</strong></p>
+        <p>${this._suggestionSummary(this._draft.suggestion)}</p>` : ''}`;
   }
 
   _nestedBackLabel() {
@@ -2879,7 +2963,7 @@ class HeimaV3Panel extends LitElement {
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
       ${this._renderGoalNeedCards()}
       ${!this._draft.goalLabel || (!this._draftNeedsLoading &&
-        this._goalStep >= (this._draftNeeds || []).length) ? html`
+        this._goalStep >= this._goalStepNeeds().length) ? html`
       ${this._groupChoice().show ? this._groupChoice().forced
         ? html`<p>${this._t('group.automatic_notice', {count:
           this._draft.payload.canonical_descriptor_configuration.bundle.filter(member => member.actuator_id).length,

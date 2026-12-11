@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `74838e2e`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `82b62c55`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -116,12 +116,43 @@ HEAD changes.
   change moves the unchanged one-member rule into descriptor metadata.
 - GOAL-STEPS-FIX restores multi-channel choice suffixes and keeps Review visible
   during goal needs reloads. Node 240 passed; e2e 6/6; V3 gate 6,410 passed, two skipped.
+- GOAL-STEPS-MULTI: same-intent needs form one step; checked pairs edit bundle
+  members, binding advances, Back preserves edits, and nested suggestion forms
+  show effective names and return to the next step. CA4-244 S16–S23 have Node
+  tests; Node 251 passed, e2e 6/6; V3 gate 6,410 passed, two skipped.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
+## Current slice — GOAL-STEPS-MULTI (CA4-244 S16–S23), complete (2026-12-11)
+
+Base `66d8018a`, planning `82b62c55`. Changed panel, en/it locales, CA4-244
+Node tests, panel e2e, generated bundle/build record and this handoff. No Python,
+HA public contract or persisted schema changed. `npm test`: 251 passed;
+`npm run build`: passed; `npm run e2e`: 6/6. V3 gate with CA4-244: 6,410
+passed, 2 skipped; Ruff, mypy, economy, diff and compound checks passed.
+Spec coverage reports S1–S9 and S11–S23 uncovered because its pytest-only
+checker does not read Node case names; S10 has a pytest marker. An enforced
+coverage run failed for that reason; the requested gate command reports INFO.
+C-08 mutmut exempt (panel only). No spec gap or unresolved decision. Preserve
+untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`.
+Next: UI-2c (CA4-243 V1, remove `_syncHaControls`) after the developer's
+home check; regenerate its prompt for current line numbers in a new chat.
+
+Spec digest: L8 §5.6 V3: goals/list has one channel need per member; same
+`action_intent` forms one step, with Review counted. Several choices use checked
+pairs; first binds existing member, further pairs add members with same intent
+and parameters in choice order, bounded by `max_actuation_members`. Change
+replaces that step's checked pairs and keeps at least one. Binding advances at
+once; first answer opens first undone step, later reload keeps selected step.
+Bound step names Actuators with locale conjunction; Done means a bound member.
+Back on every later step preserves edits. §6.6: nested accepted suggestion
+shows title and summary with effective HA entity name; `display_name` is Advanced.
+Nested save advances to next step; nested Back retains current step. Review
+CA4-244 S16–S23 specifies the regression cases.
+
+## Previous slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
 
 Base `609b0d13`, planning `74838e2e`. Scope: panel, en/it locales, Node tests,
 panel bundle/build record and this handoff. S13–S15 Node regressions failed on
@@ -141,51 +172,6 @@ marker": channel step done only when member bound; generated-producer done
 when its need met. L8 §5.6 V2 last sentence: omit equal descriptor label under
 the goal heading; keep it outside goal flow. CA4-244 review S13–S15 tests
 these cases. §5.6 also retains "Use this <step name>" as the primary action.
-
-## Previous slice — UI-2b (CA4-243 V1 and review findings), complete (2026-12-11)
-
-Commit `4bcabe41`, base `c7228f2e`, planning `fb220de0`. Native panel controls
-became HA button, input, select, checkbox, expansion panel and card (only the
-top section tab button stays native). Need steps are named; skipped-member
-goal binding fixed; guard profiles moved to a third System page. `npm test`
-224 passed; build passed; full `v3_gates.sh CA4-243` 6,410 passed, 2 skipped;
-`npm run e2e` 6/6 (run by Claude outside the sandbox). C-08 exempt: panel
-presentation. Pushed and deployed to prod 2026-12-11 09:58Z with no errors.
-Debt carried to UI-2c: `_syncHaControls`.
-
-## Previous slice — FIX-CYCLE-START, complete (2026-12-11)
-
-Base `5c7fc9c5`, planning `fb220de0`. Preserve unrelated untracked
-`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
-The preceding FIX-GOAL-FLOW context was stale: its listed files were committed
-at base; Git has no tracked changes from that slice.
-
-A requested ordinary cycle while HA is not running keeps `_pending`, listens
-once for `EVENT_HOMEASSISTANT_STARTED`, then drains when running. Deadlines
-still run independently; close removes the listener. The runtime invariant
-guard and real-failure `_blocked` path are unchanged. Changed files:
-`adapters/ha/active_cycle.py`, `tests/v3/adapters/ha/test_active_cycle.py`,
-and this handoff. No public HA or persisted contract changed.
-
-Regression failed on base because `_pending` was cleared. The start and close
-cases pass; the close case also verifies deadline execution while waiting.
-Active-cycle tests: 105 passed. Full `bash scripts/v3_gates.sh`: 6,408 passed,
-2 skipped; Ruff format/check, mypy, economy, diff and compound checks passed.
-Compound decisions on changed lines: 0. C-08 exempt: HA cycle scheduling, no
-persistence-integrity, safety or authority change. `npm run e2e` not run (no
-panel flow); Claude runs it after the commit. Next: Claude runs e2e against
-the committed fix; the next slice starts in a new chat.
-
-Spec digest: L0 §4.6 Progressive re-seed: a new complete HA intake establishes
-a `CycleInputBarrier` with valid source health; an unavailable device does not
-delay intake. The spec does not require the engine to block before HA start.
-No open spec question or new approved implementation decision.
-
-## Previous slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
-
-Base `7e287ac0`, planning `89692bf2`. Goal Locations and System Health were
-fixed in `3520d724`; full gate: 6,405 passed, 2 skipped. The E2E contract and
-Playwright dependency followed in `d14b378b` and `c794dcc7`.
 
 ## Relevant decisions and limits
 

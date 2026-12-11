@@ -107,6 +107,8 @@
   "goal_step_counter": "Passo {step} di {total}",
   "goal_which": "Quale {step}?",
   "goal_use_this": "Usa questa {step}",
+  "goal_use_selection": "Usa la selezione ({count})",
+  "goal_back": "Indietro",
   "change": "Cambia",
   "choice.channel_kind.light": "Luce",
   "goal_step_need": "Dispositivo {count}",
