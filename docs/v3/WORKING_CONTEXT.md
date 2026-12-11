@@ -112,32 +112,38 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-GOAL-NITS, implementation ready (2026-12-11)
+## Current slice — UI-2 (CA4-243 V5, V4, V3), e2e handoff (2026-12-11)
 
-Base `bbbda423`, planning `fb220de0`. New identity fields are editable;
-Recipient missing/extra keys report their own pointer and unmatched errors name
-the field; successive goal light cards bind distinct members. Changed:
-`frontend/src/{forms,panel}.js`, panel bundle, `frontend/test/{forms,recipient}.test.js`,
-`runtime/layer6_recipient_staging.py`, `tests/v3/adapters/ha/test_recipient_generation.py`,
-this handoff. Preserve unrelated untracked files. No public HA or persisted
-schema change; no open spec question or new approved implementation decision.
+Base `acfc8200`, planning `fb220de0`. The prior handoff described
+FIX-GOAL-NITS as uncommitted; Git shows it in the base commit. Only unrelated
+`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/` are untracked.
+V5 collapses the change set to "Review changes (n)" and opens its list and
+Preview; V4 puts configured objects before suggestions and Add, groups by Room
+name with No room last, and hides idle details. V3 adds need and Review steps
+to goal Reaction drafts; met needs show Done. Form-level errors name labels.
+Changed: panel source, en/it locales, panel bundle, Node/e2e tests, this handoff
+and CA4 row. No backend, staging, public HA, or persisted schema change.
 
-New focused Node regressions failed on base and passed after the fix; Recipient
-shape tests: 3 passed. `npm test`: 210 passed; `npm run build`: passed.
-`bash scripts/v3_gates.sh CA4-229 CA4-242`: 6,410 passed, 2 skipped;
-Ruff format/check, mypy, economy, diff and compound checks passed.
-Spec coverage informational: CA4-229 S1,S3–S8,S10–S13,S15–S17,S19 and
-CA4-242 S1–S8 lack scenario markers in this slice; these three review fixes
-do not implement the full scenarios. C-08 exempt: panel presentation and typed
-staging error paths. `npm run e2e` not run here. Next: Claude runs e2e,
-reviews the diff and coverage note, then makes the DCO commit. Tree stays
-uncommitted for that step.
+V1 size stop: 129 native control sites remain in `frontend/src/panel.js`:
+81 buttons, 24 inputs, 24 selects; no textarea or file input exists. Replacement
+and e2e selector updates exceed V5–V3 together. No native control has been
+retained as an approved exception; all 129 sites are remaining V1 work.
+`npm test`: 218 passed; `npm run build`: passed. Final
+`bash scripts/v3_gates.sh CA4-243`: 6,410 passed, 2 skipped; Ruff format/check,
+mypy, economy, diff and compound checks passed. CA4-243 coverage is INFO:
+S1–S7 appear uncovered to the Python marker checker; Node tests cover
+S1–S5 and S7 across UI-1/UI-2. S6's en/it label remains from UI-1.
+C-08 exempt: panel presentation only. `npm run e2e` was not
+run (Chromium cannot start in this sandbox). No open spec question or new
+approved decision. Next: Claude reviews the uncommitted diff, runs e2e outside
+the sandbox, then makes the DCO commit with coverage and exemption notes.
 
-Spec digest: L8 §6.2 Definition encoding and §16 CA4-193: missing/extra payload
-field rejects with a staging pointer into the payload. L8 §6.6 CA4-242: field
-error appears after edit or save; form-level error names its cause. L8 §6.5
-CA4-229: a goal channel need is met by an Actuator channel paired with the
-intent by the translation table.
+Spec digest: L8 §5.6 CA4-243 V1 names every control; V2 form errors name a
+field label; V3 goal needs each have a step followed by Review, one primary
+action and Done when met; V4 configured lists lead, grouped by Room name with
+No room last, no idle details; V5 one filled primary per form/card and a single
+Review changes line opens list plus Preview. L8 §6.6 nested forms return to
+their Reaction consumer; §6.3 Preview does not mutate the change set.
 
 ## Previous slice — FIX-CYCLE-START, complete (2026-12-11)
 

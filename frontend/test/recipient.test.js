@@ -101,5 +101,5 @@ test('CA4-242/D5: unmatched Recipient field error names the extra key', () => {
   const errors = topErrors(instance._errors, instance._draft.payload, instance._errorOwner(), schema);
   assert.equal(errors.length, 1);
   assert.ok(templates(instance._renderError(errors[0], true)).some(item =>
-    item.values.includes('/ha_user_id')));
+    item.values.includes('field.ha_user_id')));
 });

@@ -491,6 +491,7 @@ test('CA4-219/S2 preview names the trial consequence for each replacement', () =
   panel._conflicts = [];
   panel._preview = {errors: [], impact: {entries: []}, changes: ['a', 'b'].map(object_id =>
     ({object_kind: 'reaction', object_id, operation: 'replace', fields: []}))};
+  panel._showChanges = true;
   const rendered = textOf(panel._renderChanges());
   assert.match(rendered, /Reaction a returns to trial[\s\S]*Reaction b returns to trial/);
 });

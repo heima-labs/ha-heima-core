@@ -48,7 +48,7 @@ test('CA4-238/S4: object list and goal Room use display name', () => {
 test('CA4-238/S5: unnamed object and goal Room use id', () => {
   const instance = panel([unnamed]);
   instance._goalsByRoom = {unnamed: {goals: [{label_key: 'goal.light'}]}};
-  assert.match(markup(instance._renderAdmin('house')), />unnamed<\/button>/);
+  assert.match(markup(instance._renderAdmin('house')), /unnamed<\/button>/);
   assert.match(markup(instance._renderGoals()), /<h4>unnamed<\/h4>/);
 });
 

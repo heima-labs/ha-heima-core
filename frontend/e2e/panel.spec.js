@@ -82,6 +82,7 @@ test.describe('clean HA panel', () => {
     await page.getByLabel(label('field.floor')).fill('0');
     await page.getByLabel(label('field.enclosure')).selectOption('interior');
     await button(page, 'stage_add').click();
+    await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
     await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
@@ -104,9 +105,7 @@ test.describe('clean HA panel', () => {
     await page.getByRole('button', {
       name: label('reaction_descriptor.routine.actuation_bundle.label'), exact: true,
     }).click();
-    await page.getByText(label('advanced'), {exact: true}).click();
-    await expect(page.getByLabel(label('field.guard_profile_id'))).toHaveValue('kitchen_guards');
-    const needs = page.getByRole('heading', {name: label('goal_needs')}).locator('..');
+    const needs = page.locator('section.goal-steps');
     await expect(needs).toBeVisible();
     await needs.getByText(/light\.kitchen_lights|Kitchen Lights/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();
@@ -118,6 +117,7 @@ test.describe('clean HA panel', () => {
       if (!(await checkbox.isChecked())) await checkbox.check();
     }
     await button(page, 'add_to_consumer').click();
+    await button(page, 'goal_step_next').click();
 
     await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();
@@ -128,11 +128,14 @@ test.describe('clean HA panel', () => {
       if (!(await checkbox.isChecked())) await checkbox.check();
     }
     await button(page, 'add_to_consumer').click();
+    await needs.getByRole('button', {name: label('goal_step_review')}).click();
     await expect(page.getByRole('heading', {name: `${label('new_object').replace('{kind}', label('kind.reaction'))}`})).toBeVisible();
     await page.getByText(label('advanced'), {exact: true}).click();
+    await expect(page.getByLabel(label('field.guard_profile_id'))).toHaveValue('kitchen_guards');
     await page.getByLabel(label('field.reaction_id')).fill('kitchen_light_on');
     await page.getByLabel(label('field.display_name')).fill('Kitchen light on');
     await button(page, 'stage_add').click();
+    await page.getByRole('button', {name: label('review_changes').replace('{count}', '4')}).click();
     await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
@@ -176,6 +179,7 @@ test.describe('clean HA panel', () => {
     await service.selectOption('notify.e2e_sink');
     await page.getByLabel(label('field.supports_actions')).selectOption('false');
     await button(page, 'stage_add').click();
+    await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
     await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();

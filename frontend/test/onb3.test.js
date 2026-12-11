@@ -163,7 +163,8 @@ test('CA4-229/S17: Skip derives next step from configured objects for this visit
 test('CA4-229/S1: staged goal need shows disabled staged button', () => {
   const instance = panel('automations');
   const item = suggestion('light.one');
-  instance._draft = {kind: 'reaction', payload: {subject: {scope: 'room', room_id: 'cucina'}}};
+  instance._draft = {kind: 'reaction', goalLabel: 'Light in Kitchen',
+    payload: {subject: {scope: 'room', room_id: 'cucina'}}};
   instance._draftNeeds = [{suggestion_keys: [item.key]}];
   instance._suggestions = [item];
   instance._edits = [{object_kind: 'actuator', object_id: item.definition.actuator_id,
