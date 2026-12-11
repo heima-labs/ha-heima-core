@@ -41,7 +41,7 @@ test('backend normalized labels form one entry that opens to independent members
   panel._groupLabels = {};
   panel._errors = [];
   const view = panel._renderAutomations(['administrator']);
-  assert.match(markupOf(view), /<details><summary>/);
+  assert.match(markupOf(view), /<ha-expansion-panel><summary>/);
   assert.match(markupOf(view), /Café[\s\S]*2 members[\s\S]*a[\s\S]*b[\s\S]*c/);
 });
 
@@ -504,7 +504,7 @@ test('CA4-219/S5 different delay values show a blank common input', () => {
   const panel = groupPanel(saved);
   const markup = markupOf(panel._renderAutomations(['administrator']));
   assert.match(markup, /Different values/);
-  assert.doesNotMatch(markup, /<input[^>]*value="120"/);
+  assert.doesNotMatch(markup, /<ha-input[^>]*value="120"/);
 });
 
 test('CA4-219/S7 editable_fields makes one member read-only for delay', async () => {

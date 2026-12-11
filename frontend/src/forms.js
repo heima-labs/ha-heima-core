@@ -4,7 +4,8 @@ export const formKinds = Object.freeze({
   house: ['room', 'zone'],
   devices: ['sensor', 'actuator', 'fusion_rule', 'actuator_defaults'],
   people: ['person'],
-  automations: ['guard_profile', 'reaction', 'sensor', 'fusion_rule'],
+  automations: ['reaction', 'sensor', 'fusion_rule'],
+  system: ['guard_profile'],
   notifications: ['recipient'],
 });
 

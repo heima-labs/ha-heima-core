@@ -79,16 +79,20 @@ test('CA4-243/S7: no selection means no details column', () => {
 test('CA4-243/V3: pending, met and review goal steps', () => {
   const instance = panel();
   instance._draft = {kind: 'reaction', goalLabel: 'Light in Kitchen', payload: {
-    subject: {scope: 'room', room_id: 'kitchen'}}};
-  instance._draftNeeds = [{kind: 'channel', met: false, suggestion_keys: []}];
+    subject: {scope: 'room', room_id: 'kitchen'}, canonical_descriptor_configuration: {
+      bundle: [{action_intent: 'light_state', actuator_id: ''}]}},
+  descriptor: {member_channel_pairs: {light_state: [{actuation_adapter_id: 'light'}]}}};
+  instance._draftNeeds = [{kind: 'channel', met: false, suggestion_keys: [],
+    actuation_adapter_ids: ['light']}];
   instance._goalStep = 0;
-  assert.match(markup(instance._renderGoalNeedCards()), /Device 1.*Create from an HA entity/s);
-  instance._deviceFlow = {path: '/canonical_descriptor_configuration/bundle/0'};
+  assert.match(markup(instance._renderGoalNeedCards()), /Set light state.*Create from an HA entity/s);
+  instance._deviceFlow = {goalNeed: true, need: instance._draftNeeds[0]};
   instance._renderDeviceOffers = () => 'Device choices';
   assert.match(markup(instance._renderGoalNeedCards()), /Device choices/);
   instance._deviceFlow = null;
-  instance._draftNeeds = [{kind: 'channel', met: true, suggestion_keys: []}];
-  assert.match(markup(instance._renderGoalNeedCards()), /Device 1.*Done.*Next/s);
+  instance._draftNeeds = [{kind: 'channel', met: true, suggestion_keys: [],
+    actuation_adapter_ids: ['light']}];
+  assert.match(markup(instance._renderGoalNeedCards()), /Set light state.*Done.*Next/s);
   instance._goalStep = 1;
   assert.doesNotMatch(markup(instance._renderGoalNeedCards()), /<div class="suggestions">/);
   assert.match(markup(instance._renderGoalNeedCards()), /Review/);

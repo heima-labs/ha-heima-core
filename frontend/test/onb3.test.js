@@ -60,7 +60,7 @@ test('CA4-229/S1: Room devices start closed with count five', () => {
   const instance = panel();
   instance._suggestions = Array.from({length: 5}, (_, i) => suggestion(`light.${i}`));
   const view = markup(instance._renderSuggestions('devices'));
-  assert.match(view, /<details><summary>Other devices in this room \(5\)/);
+  assert.match(view, /<ha-expansion-panel><summary>Other devices in this room \(5\)/);
   assert.equal((view.match(/class="suggestion"/g) || []).length, 5);
 });
 
@@ -73,7 +73,7 @@ test('CA4-229/S1: pending goal needs open two cards and leave three closed', () 
     suggestion_keys: instance._suggestions.slice(0, 2).map(item => item.key)}]}]}};
   const view = markup(instance._renderSuggestions('devices'));
   assert.match(view, /Other devices in this room \(3\)/);
-  assert.equal(view.indexOf('light.0') < view.indexOf('<details>'), true);
+  assert.equal(view.indexOf('light.0') < view.indexOf('<ha-expansion-panel>'), true);
 });
 
 test('CA4-229/S9: empty goal list leaves temperature under other devices', () => {
@@ -106,7 +106,7 @@ test('CA4-229/S13: Room Dismiss all targets only other cards inside details', as
   let reloads = 0;
   instance._loadObjects = async () => { reloads += 1; };
   const view = instance._renderSuggestions('devices');
-  assert.match(markup(view), /<details>[\s\S]*Dismiss all[\s\S]*<\/details>/);
+  assert.match(markup(view), /<ha-expansion-panel>[\s\S]*Dismiss all[\s\S]*<\/ha-expansion-panel>/);
   const [dismissAll] = templateValues(view, '@click=').filter(value =>
     typeof value === 'function' && value.toString().includes('_dismissAllSuggestions'));
   assert.ok(dismissAll);

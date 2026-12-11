@@ -4,9 +4,9 @@ const types = Object.freeze({
   house: {room: true, opening: true, zone: true, map: false},
   devices: {sensor: true, actuator: true, fusion_rule: true, actuator_defaults: true},
   people: {person: true, consent_authority: false},
-  automations: {reaction: true, proposal: true, guard_profile: true},
+  automations: {reaction: true, proposal: true},
   notifications: {recipient: true},
-  system: {info: false, health: false},
+  system: {info: false, health: false, guard_profile: true},
 });
 
 export const sections = Object.freeze(Object.keys(types).filter(section => section !== 'todo'));

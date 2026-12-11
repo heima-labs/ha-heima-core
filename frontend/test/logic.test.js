@@ -14,16 +14,17 @@ test('stable addresses encode identities and reject unknown routes', () => {
   assert.deepEqual(parseAddress('/heima/devices/unknown/x'), {section: 'overview'});
 });
 
-test('guard profile list and object addresses use the approved automation type', () => {
-  assert.equal(addressFor('automations', 'guard_profile'), '/heima/automations/guard_profile');
-  const path = addressFor('automations', 'guard_profile', 'living/occupancy');
-  assert.equal(path, '/heima/automations/guard_profile/living%2Foccupancy');
+test('guard profile list and object addresses stay within System', () => {
+  assert.equal(addressFor('system', 'guard_profile'), '/heima/system/guard_profile');
+  const path = addressFor('system', 'guard_profile', 'living/occupancy');
+  assert.equal(path, '/heima/system/guard_profile/living%2Foccupancy');
   assert.deepEqual(parseAddress(path), {
-    section: 'automations', type: 'guard_profile', id: 'living/occupancy',
+    section: 'system', type: 'guard_profile', id: 'living/occupancy',
   });
-  assert.deepEqual(parseAddress('/heima/automations/guard_profile'), {
-    section: 'automations', type: 'guard_profile',
+  assert.deepEqual(parseAddress('/heima/system/guard_profile'), {
+    section: 'system', type: 'guard_profile',
   });
+  assert.equal(addressFor('automations', 'guard_profile'), '/heima/overview');
   assert.deepEqual(parseAddress('/heima/system/info'), {section: 'system', type: 'info'});
   assert.equal(addressFor('system', 'info'), '/heima/system/info');
 });

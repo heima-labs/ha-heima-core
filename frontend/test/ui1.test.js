@@ -71,7 +71,7 @@ test('CA4-243/S1-S2: Reaction engine fields are in Advanced', () => {
       bundle: [{actuator_id: 'light'}], guard_profile_id: 'guard'}});
   const rendered = instance._renderReactionFields();
   const values = templates(rendered);
-  assert.ok(values.some(item => item.strings.join('').includes('<details')));
+  assert.ok(values.some(item => item.strings.join('').includes('<ha-expansion-panel')));
   assert.ok(values.some(item => item.values.includes('Room: Kitchen')));
   assert.ok(values.some(item => item.values.includes('Advanced')));
 });

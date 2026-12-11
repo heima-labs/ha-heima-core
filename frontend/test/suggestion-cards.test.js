@@ -207,7 +207,7 @@ test('ONB-2b-fix CA4-229/S11: row vacancy staging error sits at row two field', 
   assert.match(textOf(vacancyLabels[1]), /This value is required/);
   const errorSlot = vacancyLabels[1].values.findIndex(value =>
     textOf(value).includes('This value is required'));
-  assert.match(vacancyLabels[1].strings[errorSlot], /<\/select>$/);
+  assert.match(vacancyLabels[1].strings[errorSlot], /<\/ha-select>$/);
   assert.match(vacancyLabels[1].strings[errorSlot + 1], /^<\/label>/);
   assert.equal(templates(rows[1]).filter(item => item.strings.join('').includes('field-error')).length, 1);
 });

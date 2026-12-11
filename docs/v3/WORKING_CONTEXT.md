@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-10
+## Verified state — 2026-12-11
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -112,38 +112,34 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — UI-2 (CA4-243 V5, V4, V3), e2e handoff (2026-12-11)
+## Current slice — UI-2b (CA4-243 V1 and review findings), in progress (2026-12-11)
 
-Base `acfc8200`, planning `fb220de0`. The prior handoff described
-FIX-GOAL-NITS as uncommitted; Git shows it in the base commit. Only unrelated
-`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/` are untracked.
-V5 collapses the change set to "Review changes (n)" and opens its list and
-Preview; V4 puts configured objects before suggestions and Add, groups by Room
-name with No room last, and hides idle details. V3 adds need and Review steps
-to goal Reaction drafts; met needs show Done. Form-level errors name labels.
-Changed: panel source, en/it locales, panel bundle, Node/e2e tests, this handoff
-and CA4 row. No backend, staging, public HA, or persisted schema change.
-
-V1 size stop: 129 native control sites remain in `frontend/src/panel.js`:
-81 buttons, 24 inputs, 24 selects; no textarea or file input exists. Replacement
-and e2e selector updates exceed V5–V3 together. No native control has been
-retained as an approved exception; all 129 sites are remaining V1 work.
-`npm test`: 218 passed; `npm run build`: passed. Final
+Base `c7228f2e`, planning `fb220de0`. Only unrelated `audit.json`,
+`audit_home.json`, and `docs/assets/heima-avatar-kit/` were untracked at start.
+Panel controls changed to HA button, input, select, checkbox, expansion panel,
+and card. The sole retained native control is the top section tab button; no
+file input exists. HA select options and selected values are synchronized in
+`updated`. Goal steps use intent or Presence sensor labels; goal channel flow
+has no member index path. Guard profiles are on a third System page, with
+Automations list membership and addresses changed. E2e selectors updated.
+Changed files: `frontend/src/{panel,forms,addresses}.js`, en/it locales,
+panel bundle/build record, e2e and Node tests, this handoff and CA4 row.
+`npm test`: 224 passed; `npm run build`: passed. Final
 `bash scripts/v3_gates.sh CA4-243`: 6,410 passed, 2 skipped; Ruff format/check,
-mypy, economy, diff and compound checks passed. CA4-243 coverage is INFO:
-S1–S7 appear uncovered to the Python marker checker; Node tests cover
-S1–S5 and S7 across UI-1/UI-2. S6's en/it label remains from UI-1.
-C-08 exempt: panel presentation only. `npm run e2e` was not
-run (Chromium cannot start in this sandbox). No open spec question or new
-approved decision. Next: Claude reviews the uncommitted diff, runs e2e outside
-the sandbox, then makes the DCO commit with coverage and exemption notes.
+mypy, economy, diff and compound checks passed. An earlier full run had one
+unchanged active-cycle test fail; it passed alone and in the final full run.
+CA4-243 spec coverage is INFO: S1–S7 lack Python markers; Node tests cover
+panel scenarios. C-08 exempt: panel presentation. `npm run e2e` not run here
+(Chromium cannot start in this sandbox). No open spec question or new approved
+decision. No backend, websocket, staging, or persisted schema change. Next:
+Claude reviews this uncommitted diff, runs e2e outside the sandbox, then makes
+the DCO commit with coverage and exemption notes. Preserve unrelated untracked
+`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/`.
 
-Spec digest: L8 §5.6 CA4-243 V1 names every control; V2 form errors name a
-field label; V3 goal needs each have a step followed by Review, one primary
-action and Done when met; V4 configured lists lead, grouped by Room name with
-No room last, no idle details; V5 one filled primary per form/card and a single
-Review changes line opens list plus Preview. L8 §6.6 nested forms return to
-their Reaction consumer; §6.3 Preview does not mutate the change set.
+Spec digest: L8 §5.6 V1 uses named HA controls; V2 keeps engine objects in
+Advanced or System; V3 uses a named step per need then Review. L8 §6.5 goal
+needs skip bundle members without channel needs. §6.6 nested forms return to
+their Reaction consumer. L8 §6.3 Preview does not mutate the change set.
 
 ## Previous slice — FIX-CYCLE-START, complete (2026-12-11)
 

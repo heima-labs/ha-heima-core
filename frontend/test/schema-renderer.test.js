@@ -482,7 +482,7 @@ test('staged Actuator edit again renders its schema Location select', async () =
   panel._renderFields = () => { throw new Error('free-text fallback rendered'); };
   const rendered = panel._renderInspector();
   const markup = templates(rendered).map(item => item.strings.join('')).join(' ');
-  assert.match(markup, /<select/);
+  assert.match(markup, /<ha-select/);
   assert.ok(selectedOption(rendered, 'room'));
 });
 
@@ -518,7 +518,7 @@ test('Room reference selection updates an Actuator Location', () => {
     item_fields: [{field_path: '/room_id', widget: 'choice', reference: 'room', choices: ['soggiorno']}]}]};
   const rendered = panel._renderSchemaField(field, panel._draft.payload, '');
   const roomSelect = templates(rendered).find(item => item.values.includes('field.room_id') &&
-    item.strings.join('').includes('<select'));
+    item.strings.join('').includes('<ha-select'));
   assert.ok(roomSelect);
   handler(roomSelect, '@change')({target: {value: 'soggiorno'}});
   assert.equal(panel._draft.payload.where.room_id, 'soggiorno');
@@ -574,7 +574,7 @@ test('CA4-213/S7: map rows add and rename their free text keys', () => {
   assert.deepEqual(panel._draft.payload.interpretation.mapping, {on: null});
   const rendered = panel._renderSchemaField(field,
     panel._draft.payload.interpretation, '/interpretation');
-  const variant = templates(rendered).find(item => item.strings.join('').includes('<select'));
+  const variant = templates(rendered).find(item => item.strings.join('').includes('<ha-select'));
   handler(variant, '@change')({target: {value: 'string'}});
   assert.deepEqual(panel._draft.payload.interpretation.mapping, {on: ''});
 });
@@ -595,7 +595,7 @@ test('CA4-212/S7: a list item error opens that items Advanced section', () => {
   const rendered = panel._renderSchemaField({field_path: '/items', widget: 'list',
     item_fields: [{field_path: '/technical', widget: 'text', advanced: true}]},
   panel._draft.payload, '');
-  assert.ok(templates(rendered).some(item => item.strings.join('').includes('<details') &&
+  assert.ok(templates(rendered).some(item => item.strings.join('').includes('<ha-expansion-panel') &&
     item.values.includes(true)));
 });
 
@@ -604,7 +604,7 @@ test('CA4-214/S3: weights render editable key and value rows', () => {
   const rendered = panel._renderSchemaField({field_path: '/weights', widget: 'list',
     item_fields: [{field_path: '/key', widget: 'text'},
       {field_path: '/value', widget: 'number'}]}, panel._draft.payload, '');
-  const scalars = templates(rendered).filter(item => item.strings.join('').includes('<input type='));
+  const scalars = templates(rendered).filter(item => item.strings.join('').includes('<ha-input type='));
   assert.ok(scalars.some(item => item.values.includes('number')));
   assert.ok(scalars.some(item => item.values.includes('text')));
 });
@@ -954,10 +954,10 @@ test('schema renderer labels typed fields and groups advanced fields', () => {
     {field_path: '/technical', widget: 'text', default: 'ready', advanced: true},
   ], panel._draft.payload);
   const markup = templates(rendered).map(template => template.strings.join('')).join(' ');
-  assert.match(markup, /<input type=/);
-  assert.match(markup, /<input type="number"/);
-  assert.match(markup, /<select/);
-  assert.match(markup, /<details/);
+  assert.match(markup, /<ha-input type=/);
+  assert.match(markup, /<ha-input type="number"/);
+  assert.match(markup, /<ha-select/);
+  assert.match(markup, /<ha-expansion-panel/);
   assert.ok(templates(rendered).some(item => item.values.includes('field.name · required_field')));
   assert.ok(templates(rendered).some(item => item.values.includes('choice.mode.on')));
   panel._errors = [{field_path: '/technical'}];
@@ -970,7 +970,7 @@ test('required decisions remain visible and mandatory when empty', () => {
   const panel = panelWith({admission: null});
   const rendered = panel._renderSchemaField({field_path: '/admission', widget: 'choice',
     choices: ['immediate'], default: null, required_decision: true}, panel._draft.payload, '');
-  const select = templates(rendered).find(item => item.strings.join('').includes('<select'));
+  const select = templates(rendered).find(item => item.strings.join('').includes('<ha-select'));
   assert.ok(select);
   assert.ok(select.values.includes(true));
   assert.ok(templates(rendered).some(item => item.values.includes('field.admission · required_field')));
@@ -982,7 +982,7 @@ test('prefilled required decisions stay outside Advanced', () => {
   const rendered = panel._renderSchemaFields([{field_path: '/hold_duration', widget: 'variant',
     advanced: true, variants: [{variant: 'null', match: {}, widget: 'text', default: null}]}],
   panel._draft.payload);
-  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('<details')).length, 0);
+  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('<ha-expansion-panel')).length, 0);
   assert.ok(templates(rendered).some(item => item.values.includes('field.hold_duration · required_field')));
 });
 
@@ -1018,7 +1018,7 @@ test('variant selection replaces the value and suppresses matched members', () =
   handler(rendered, '@change')({target: {value: 'null'}});
   assert.equal(panel._draft.payload.profile, null);
   rendered = panel._renderSchemaField(field, panel._draft.payload, '');
-  assert.doesNotMatch(templates(rendered).map(item => item.strings.join('')).join(' '), /<input/);
+  assert.doesNotMatch(templates(rendered).map(item => item.strings.join('')).join(' '), /<ha-input/);
   handler(rendered, '@change')({target: {value: 'room'}});
   assert.deepEqual(panel._draft.payload.profile, {kind: 'room', room_id: ''});
 });

@@ -7,6 +7,10 @@ import en from '../locales/en.json' with {type: 'json'};
 const results = resolve('test-results');
 const label = key => en[key];
 const button = (page, key) => page.getByRole('button', {name: label(key), exact: true});
+async function select(page, field, option) {
+  await page.getByLabel(label(field)).click();
+  await page.getByRole('menuitem', {name: option, exact: true}).click();
+}
 let context;
 let page;
 let consoleErrors = [];
@@ -80,7 +84,7 @@ test.describe('clean HA panel', () => {
     await expect(kitchen).toBeVisible();
     await kitchen.locator('..').getByRole('button', {name: label('accept_suggestion')}).click();
     await page.getByLabel(label('field.floor')).fill('0');
-    await page.getByLabel(label('field.enclosure')).selectOption('interior');
+    await select(page, 'field.enclosure', label('choice.enclosure.interior'));
     await button(page, 'stage_add').click();
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
     await button(page, 'preview_changes').click();
@@ -97,9 +101,9 @@ test.describe('clean HA panel', () => {
     const person = page.getByRole('button', {name: new RegExp(`^${label('field.ha_person_id')}`)});
     await person.click();
     await page.getByRole('option', {name: 'Admin'}).click();
-    await page.getByText(label('advanced'), {exact: true}).click();
+    await button(page, 'advanced').click();
     await expect(page.getByLabel(label('field.ha_user_id'))).not.toHaveValue('');
-    await page.getByLabel(label('field.household_role')).selectOption('resident');
+    await select(page, 'field.household_role', label('choice.household_role.resident'));
     await button(page, 'stage_add').click();
     await page.getByRole('tab', {name: label('automations')}).click();
     await page.getByRole('button', {
@@ -114,23 +118,25 @@ test.describe('clean HA panel', () => {
     for (const checkbox of await page.getByRole('checkbox', {
       name: new RegExp(label('confirm_decision').split('{')[0]),
     }).all()) {
-      if (!(await checkbox.isChecked())) await checkbox.check();
+      if (!(await checkbox.isChecked())) await checkbox.check({force: true}); // ha-checkbox hides its input under an icon
     }
     await button(page, 'add_to_consumer').click();
     await button(page, 'goal_step_next').click();
 
     await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();
-    await expect(page.getByLabel(label('field.physical_evidence_admission'))).toHaveValue('immediate');
+    await page.getByRole('complementary').getByRole('button', {name: label('advanced'), exact: true}).click();
+    await expect(page.getByRole('button', {name: new RegExp(`^${label('field.physical_evidence_admission')}.*${
+      label('choice.physical_evidence_admission.immediate')}`)})).toBeVisible();
     for (const checkbox of await page.getByRole('checkbox', {
       name: new RegExp(label('confirm_decision').split('{')[0]),
     }).all()) {
-      if (!(await checkbox.isChecked())) await checkbox.check();
+      if (!(await checkbox.isChecked())) await checkbox.check({force: true}); // ha-checkbox hides its input under an icon
     }
     await button(page, 'add_to_consumer').click();
     await needs.getByRole('button', {name: label('goal_step_review')}).click();
     await expect(page.getByRole('heading', {name: `${label('new_object').replace('{kind}', label('kind.reaction'))}`})).toBeVisible();
-    await page.getByText(label('advanced'), {exact: true}).click();
+    await button(page, 'advanced').click();
     await expect(page.getByLabel(label('field.guard_profile_id'))).toHaveValue('kitchen_guards');
     await page.getByLabel(label('field.reaction_id')).fill('kitchen_light_on');
     await page.getByLabel(label('field.display_name')).fill('Kitchen light on');
@@ -142,7 +148,7 @@ test.describe('clean HA panel', () => {
     await expect(page.getByText(label('mode.notification_only'), {exact: true})).toBeVisible();
     await page.getByRole('tab', {name: label('people')}).click();
     const authority = page.getByRole('heading', {name: label('consent_authority')}).locator('..');
-    await authority.getByRole('checkbox').check();
+    await authority.getByRole('checkbox').check({force: true}); // ha-checkbox hides its input under an icon
     await button(page, 'stage_authority').click();
     await page.getByRole('dialog', {name: label('confirm_action')})
       .getByRole('button', {name: label('confirm_action')}).click();
@@ -165,19 +171,17 @@ test.describe('clean HA panel', () => {
   test('E3 adds a recipient with a listed person and notify service', async () => {
     await page.getByRole('tab', {name: label('notifications')}).click();
     await page.getByRole('button', {name: label('add_object').replace('{kind}', label('kind.recipient'))}).click();
-    await page.getByLabel(label('field.administrator')).selectOption('true');
+    await select(page, 'field.administrator', label('yes'));
     await page.getByLabel(label('field.recipient_id')).fill('e2e_resident');
-    await page.getByText(label('advanced'), {exact: true}).click();
+    await button(page, 'advanced').click();
     const person = page.getByRole('button', {name: new RegExp(`^${label('field.ha_person_id')}`)});
     await person.click();
     await expect(page.getByRole('option', {name: 'Admin'})).toBeVisible();
     await page.getByRole('option', {name: 'Admin'}).click();
     const endpoints = page.getByRole('group', {name: label('field.endpoints')});
     await endpoints.getByRole('button', {name: label('add_item')}).click();
-    const service = page.getByLabel(label('field.service'));
-    await expect(service.getByRole('option', {name: 'notify.e2e_sink'})).toBeAttached();
-    await service.selectOption('notify.e2e_sink');
-    await page.getByLabel(label('field.supports_actions')).selectOption('false');
+    await select(page, 'field.service', 'notify.e2e_sink');
+    await select(page, 'field.supports_actions', label('no'));
     await button(page, 'stage_add').click();
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
     await button(page, 'preview_changes').click();
@@ -188,7 +192,7 @@ test.describe('clean HA panel', () => {
 
   test('E4 downloads 24 h diagnostics without section errors', async () => {
     await page.getByRole('tab', {name: label('system')}).click();
-    await page.getByLabel(label('diagnostics_window')).selectOption('24h');
+    await select(page, 'diagnostics_window', label('diagnostics_24h'));
     const downloadPromise = page.waitForEvent('download');
     await button(page, 'diagnostics_download').click();
     const download = await downloadPromise;

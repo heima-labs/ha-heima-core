@@ -193,6 +193,7 @@ class HeimaV3Panel extends LitElement {
   }
 
   updated(changed) {
+    this._syncHaControls();
     if (changed.has('hass')) {
       if (this.hass?.connection?.connected === false) this._reachable = false;
       else if (!this._session || !this._reachable) this._loadSession();
@@ -206,6 +207,50 @@ class HeimaV3Panel extends LitElement {
       this._loadSetupProgress();
     }
     if (changed.has('_items') || changed.has('_edits')) this._loadGoals();
+  }
+
+  _syncHaControls() {
+    const fieldLabel = element => {
+      const wrapper = element.closest('label');
+      const label = element.getAttribute('aria-label') ||
+        [...(wrapper?.childNodes || [])].filter(node => node.nodeType === 3)
+          .map(node => node.textContent.trim()).filter(Boolean).join(' ');
+      return label.replace(` · ${this._t('required_field')}`, '');
+    };
+    for (const select of this.shadowRoot.querySelectorAll('ha-select')) {
+      if (!select.label) select.label = fieldLabel(select);
+      select.options = [...select.querySelectorAll('option')].map(option =>
+        ({value: option.value, label: option.textContent.trim()}));
+      if (!select.hasAttribute('data-selected-listener')) {
+        select.addEventListener('selected', event => {
+          select.value = event.detail.value;
+          select.dispatchEvent(new Event('change', {bubbles: true}));
+        });
+        select.setAttribute('data-selected-listener', '');
+      }
+    }
+    for (const input of this.shadowRoot.querySelectorAll('ha-input')) {
+      if (!input.label) input.label = fieldLabel(input);
+      Promise.resolve(input.updateComplete).then(async () => {
+        const inner = input.shadowRoot?.querySelector('wa-input');
+        await inner?.updateComplete;
+        inner?.shadowRoot?.querySelector('input')?.setAttribute('aria-label', input.label);
+      });
+    }
+    for (const toggle of this.shadowRoot.querySelectorAll('ha-checkbox, ha-switch')) {
+      if (!toggle.hasAttribute('aria-label')) toggle.setAttribute('aria-label', fieldLabel(toggle));
+      Promise.resolve(toggle.updateComplete).then(() => {
+        toggle.shadowRoot?.querySelector('input')?.setAttribute('aria-label',
+          toggle.getAttribute('aria-label'));
+      });
+    }
+    for (const button of this.shadowRoot.querySelectorAll('ha-button')) {
+      button.appearance = button.classList.contains('primary') ? 'filled' : 'outlined';
+    }
+    for (const panel of this.shadowRoot.querySelectorAll('ha-expansion-panel')) {
+      panel.header = panel.querySelector('summary')?.textContent.trim() || '';
+      if (panel.hasAttribute('open')) panel.expanded = true;
+    }
   }
 
   async _loadSession() {
@@ -737,16 +782,18 @@ class HeimaV3Panel extends LitElement {
       (this._items[kind] || []).map(item => item.definition?.device_id).filter(Boolean)));
     const groups = suggestionGroups(this._suggestions, section, registeredDevices);
     if (!['house', 'devices', 'people'].includes(section)) return '';
-    if (section === 'devices') return html`<section class="suggestions">
+    if (section === 'devices') return html`<ha-card><section class="suggestions">
       <h3>${this._t('suggestions')}</h3>
-      <label class="suggestion-toggle"><input type="checkbox" .checked=${this._showDismissed}
-        @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}>
+      <label class="suggestion-toggle"><ha-checkbox aria-label=${this._t('show_dismissed')}
+        .checked=${this._showDismissed}
+        @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}></ha-checkbox>
         ${this._t('show_dismissed')}</label>
       ${groups.length ? groups.map(group => this._renderDeviceSuggestionGroup(group))
-        : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section>`;
-    return html`<section class="suggestions"><h3>${this._t('suggestions')}</h3>
-      <label class="suggestion-toggle"><input type="checkbox" .checked=${this._showDismissed}
-        @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}>
+        : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section></ha-card>`;
+    return html`<ha-card><section class="suggestions"><h3>${this._t('suggestions')}</h3>
+      <label class="suggestion-toggle"><ha-checkbox aria-label=${this._t('show_dismissed')}
+        .checked=${this._showDismissed}
+        @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}></ha-checkbox>
         ${this._t('show_dismissed')}</label>
       ${groups.length ? groups.map(group => html`<article class="suggestion-group">
         ${group.key.startsWith('room:') ? html`<h4>${this._t('suggested_room',
@@ -760,24 +807,24 @@ class HeimaV3Panel extends LitElement {
               suggestion.key.source === 'discovery_entity' &&
               (suggestion.template_id === 'layer2.occupancy_evidence' ||
                 suggestion.template_id?.startsWith('layer2.environmental.'))))
-            ? html`<input type="checkbox" ?disabled=${this._isSuggestionStaged(suggestion)}
+            ? html`<ha-checkbox ?disabled=${this._isSuggestionStaged(suggestion)}
               .checked=${this._suggestionSelection.includes(
               `${suggestion.key.source}\0${suggestion.key.source_id}`)}
               aria-label=${this._t('select_suggestion')}
-              @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}>` : '')}
+              @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}></ha-checkbox>` : '')}
           <strong>${this._suggestionTitle(suggestion)}</strong>
           <p>${this._suggestionSummary(suggestion)}</p>
           ${(suggestion.required_decisions || []).map(path => html`<p>
             ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
           </p>`)}
           ${suggestion.question ? html`<p>${this._t(suggestion.question)}</p>` : ''}
-          ${suggestion.dismissed ? html`<button class="primary" @click=${() => this._dismissSuggestion(suggestion, true)}>
-            ${this._t('restore_suggestion')}</button>` : html`<button
+          ${suggestion.dismissed ? html`<ha-button class="primary" @click=${() => this._dismissSuggestion(suggestion, true)}>
+            ${this._t('restore_suggestion')}</ha-button>` : html`<ha-button
             class="primary"
             ?disabled=${this._isSuggestionStaged(suggestion)}
             @click=${() => this._startSuggestion(suggestion)}>${this._t(this._isSuggestionStaged(suggestion)
-              ? 'suggestion_staged' : 'accept_suggestion')}</button><button @click=${() => this._dismissSuggestion(suggestion)}>
-            ${this._t('dismiss_suggestion')}</button>`}
+              ? 'suggestion_staged' : 'accept_suggestion')}</ha-button><ha-button @click=${() => this._dismissSuggestion(suggestion)}>
+            ${this._t('dismiss_suggestion')}</ha-button>`}
         </div>`)}
         ${group.items.length > 1 && (group.key.startsWith('actuator:') || group.key === 'rooms:areas' ||
           (group.key.startsWith('room:') && group.key.endsWith(':sensor'))) ? (() => {
@@ -786,34 +833,34 @@ class HeimaV3Panel extends LitElement {
               (item.template_id === 'layer2.occupancy_evidence' ||
                 item.template_id?.startsWith('layer2.environmental.')) : true) &&
             this._suggestionSelection.includes(`${item.key.source}\0${item.key.source_id}`));
-          return html`<button ?disabled=${selected.length < 2}
+          return html`<ha-button ?disabled=${selected.length < 2}
             @click=${() => group.key.startsWith('actuator:')
               ? this._startSuggestionBatch(selected) : group.key.endsWith(':sensor')
                 ? this._startSensorBatch(selected) : this._startSuggestionQueue(selected)}>
-            ${this._t('accept_group', {count: selected.length})}</button>`;
+            ${this._t('accept_group', {count: selected.length})}</ha-button>`;
         })() : ''}
-      </article>`) : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section>`;
+      </article>`) : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section></ha-card>`;
   }
 
   _renderDeviceSuggestionCard(suggestion, selectable = false) {
     return html`<div class="suggestion">
-      ${selectable ? html`<input type="checkbox" ?disabled=${this._isSuggestionStaged(suggestion)}
+      ${selectable ? html`<ha-checkbox ?disabled=${this._isSuggestionStaged(suggestion)}
         .checked=${this._suggestionSelection.includes(
           `${suggestion.key.source}\0${suggestion.key.source_id}`)}
         aria-label=${this._t('select_suggestion')}
-        @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}>` : ''}
+        @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}></ha-checkbox>` : ''}
       <strong>${this._suggestionTitle(suggestion)}</strong>
       <p>${this._suggestionSummary(suggestion)}</p>
       ${(suggestion.required_decisions || []).map(path => html`<p>${this._t('confirm_decision',
         {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}</p>`)}
       ${suggestion.question ? html`<p>${this._t(suggestion.question)}</p>` : ''}
-      ${suggestion.dismissed ? html`<button class="primary" @click=${() => this._dismissSuggestion(suggestion, true)}
-        >${this._t('restore_suggestion')}</button>` : html`<button
+      ${suggestion.dismissed ? html`<ha-button class="primary" @click=${() => this._dismissSuggestion(suggestion, true)}
+        >${this._t('restore_suggestion')}</ha-button>` : html`<ha-button
         class="primary"
         ?disabled=${this._isSuggestionStaged(suggestion)}
         @click=${() => this._startSuggestion(suggestion)}>${this._t(this._isSuggestionStaged(suggestion)
-          ? 'suggestion_staged' : 'accept_suggestion')}</button><button
-        @click=${() => this._dismissSuggestion(suggestion)}>${this._t('dismiss_suggestion')}</button>`}
+          ? 'suggestion_staged' : 'accept_suggestion')}</ha-button><ha-button
+        @click=${() => this._dismissSuggestion(suggestion)}>${this._t('dismiss_suggestion')}</ha-button>`}
     </div>`;
   }
 
@@ -845,14 +892,14 @@ class HeimaV3Panel extends LitElement {
         ? this._t('no_room') : group.key.startsWith('device:')
           ? this._t('suggested_device', {id: group.key.slice(7)}) : ''}</h4>
       ${open.map(item => this._renderDeviceSuggestionCard(item))}
-      ${group.key.startsWith('room:') || group.key === 'no-room' ? html`<details><summary>${this._t('other_devices_in_room',
+      ${group.key.startsWith('room:') || group.key === 'no-room' ? html`<ha-expansion-panel><summary>${this._t('other_devices_in_room',
         {count: other.filter(item => !item.dismissed).length})}</summary>
         ${other.map(item => this._renderDeviceSuggestionCard(item, selectable(item)))}
-        <button ?disabled=${!(actuatorBatch || sensorBatch)} @click=${() => actuatorBatch
+        <ha-button ?disabled=${!(actuatorBatch || sensorBatch)} @click=${() => actuatorBatch
           ? this._startSuggestionBatch(selected) : this._startSensorBatch(selected)}
-          >${this._t('accept_group', {count: selected.length})}</button>
-        <button @click=${() => this._dismissAllSuggestions(other)}
-          >${this._t('dismiss_all')}</button></details>`
+          >${this._t('accept_group', {count: selected.length})}</ha-button>
+        <ha-button @click=${() => this._dismissAllSuggestions(other)}
+          >${this._t('dismiss_all')}</ha-button></ha-expansion-panel>`
         : other.map(item => this._renderDeviceSuggestionCard(item))}
     </article>`;
   }
@@ -1175,9 +1222,9 @@ class HeimaV3Panel extends LitElement {
     } catch { this._validationUnavailable = true; return false; }
   }
 
-  async _startDeviceFlow(path, kind, pairs = []) {
+  async _startDeviceFlow(path, kind, pairs = [], need = null) {
     if (!await this._ensureDeviceSchema(kind)) return;
-    this._deviceFlow = {path, kind, pairs, showAll: false};
+    this._deviceFlow = {path, kind, pairs, showAll: false, goalNeed: !!need, need};
     try {
       this._deviceEntities = await this.hass.callWS({type: 'config/entity_registry/list'});
     } catch { this._deviceEntities = []; }
@@ -1189,8 +1236,9 @@ class HeimaV3Panel extends LitElement {
     if (this._deviceFlow.kind === 'sensor') return generatedProducerOffers(
       this._needMatchesDraft(this._draftNeedBinding) ? this._draftNeed : null,
       this._suggestions, this._formSchemas.sensor?.templates).templates;
-    const {path} = this._deviceFlow;
-    const member = path.slice(1).split('/').reduce((value, part) => value?.[part], this._draft.payload);
+    const {path, need} = this._deviceFlow;
+    const member = need ? this._goalNeedMember(need)
+      : path.slice(1).split('/').reduce((value, part) => value?.[part], this._draft.payload);
     return memberChannelOffers(member, this._draft.payload.subject, this._draft.descriptor,
       this._suggestions, this._formSchemas.actuator?.templates,
       this._items, this._edits).templates;
@@ -1201,8 +1249,8 @@ class HeimaV3Panel extends LitElement {
     const deviceClass = row.device_class || state?.attributes?.device_class;
     const flow = this._deviceFlow;
     if (flow.kind === 'actuator') {
-      const member = flow.path.slice(1).split('/').reduce((value, part) => value?.[part],
-        this._draft.payload);
+      const member = flow.need ? this._goalNeedMember(flow.need)
+        : flow.path.slice(1).split('/').reduce((value, part) => value?.[part], this._draft.payload);
       return memberPickerTemplateFor(member, this._draft.descriptor,
         this._formSchemas.actuator?.templates, row.entity_id, deviceClass);
     }
@@ -1233,6 +1281,22 @@ class HeimaV3Panel extends LitElement {
     this._chooseDeviceSuggestion(suggestion);
   }
 
+  _goalNeedMember(need) {
+    const bundle = this._draft?.payload?.canonical_descriptor_configuration?.bundle || [];
+    const adapters = need?.actuation_adapter_ids || [];
+    return bundle.find(member => !member.actuator_id &&
+      (this._draft?.descriptor?.member_channel_pairs?.[member.action_intent] || [])
+        .some(pair => adapters.includes(pair.actuation_adapter_id))) ||
+      {action_intent: (this._draft?.descriptor?.legal_action_intents || []).find(intent =>
+        (this._draft?.descriptor?.member_channel_pairs?.[intent] || [])
+          .some(pair => adapters.includes(pair.actuation_adapter_id)))};
+  }
+
+  _goalNeedLabel(need) {
+    return need.kind === 'generated_producer' ? this._t('goal_need_presence_sensor')
+      : this._t(`action_intent.${this._goalNeedMember(need).action_intent}`);
+  }
+
   _renderGoalNeedCards() {
     if (!this._draft?.goalLabel) return '';
     const needs = this._draftNeeds || [];
@@ -1244,32 +1308,32 @@ class HeimaV3Panel extends LitElement {
       item.room_id === this._draft.payload.subject.room_id &&
       keys.has(`${item.key.source}\0${item.key.source_id}`));
     const flowPath = need?.kind === 'generated_producer'
-      ? '/canonical_descriptor_configuration/trigger'
-      : `/canonical_descriptor_configuration/bundle/${step}`;
+      ? '/canonical_descriptor_configuration/trigger' : null;
     return html`<section class="goal-steps"><nav aria-label=${this._t('goal_steps')}>
-      ${needs.map((item, index) => html`<button aria-current=${index === step ? 'step' : 'false'}
-        @click=${() => { this._goalStep = index; }}>${this._t('goal_step_need', {count: index + 1})}
-        ${item.met ? this._t('goal_step_done') : ''}</button>`)}
-      <button aria-current=${step === needs.length ? 'step' : 'false'}
-        @click=${() => { this._goalStep = needs.length; }}>${this._t('goal_step_review')}</button></nav>
-      ${need ? html`<div class="suggestions"><h3>${this._t('goal_step_need', {count: step + 1})}</h3>
+      ${needs.map((item, index) => html`<ha-button aria-current=${index === step ? 'step' : 'false'}
+        @click=${() => { this._goalStep = index; }}>${this._goalNeedLabel(item)}
+        ${item.met ? this._t('goal_step_done') : ''}</ha-button>`)}
+      <ha-button aria-current=${step === needs.length ? 'step' : 'false'}
+        @click=${() => { this._goalStep = needs.length; }}>${this._t('goal_step_review')}</ha-button></nav>
+      ${need ? html`<div class="suggestions"><h3>${this._goalNeedLabel(need)}</h3>
       ${need.met ? html`<p>${this._t('goal_step_done')}</p>` : offers.map((item, index) => html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
-        <p>${this._suggestionSummary(item)}</p><button
+        <p>${this._suggestionSummary(item)}</p><ha-button
         class=${index === 0 ? 'primary' : ''}
         ?disabled=${this._isSuggestionStaged(item)}
         @click=${() => this._chooseGoalNeedSuggestion(item)}>${this._t(this._isSuggestionStaged(item)
-          ? 'suggestion_staged' : 'accept_suggestion')}</button>
+          ? 'suggestion_staged' : 'accept_suggestion')}</ha-button>
       </div>`)}
-      ${need.met ? html`<button class="primary" @click=${() => { this._goalStep = step + 1; }}>
-        ${this._t('goal_step_next')}</button>` : !offers.length ? html`<button class="primary"
+      ${need.met ? html`<ha-button class="primary" @click=${() => { this._goalStep = step + 1; }}>
+        ${this._t('goal_step_next')}</ha-button>` : !offers.length ? html`<ha-button class="primary"
         @click=${() => {
-          const member = this._draft.payload.canonical_descriptor_configuration?.bundle?.[step];
           this._startDeviceFlow(flowPath,
           need.kind === 'generated_producer' ? 'sensor' : 'actuator',
-          this._draft.descriptor?.member_channel_pairs?.[member?.action_intent] || []);
+            this._draft.descriptor?.member_channel_pairs?.[this._goalNeedMember(need).action_intent] || [],
+            need.kind === 'channel' ? need : null);
         }}>
-        ${this._t('create_from_ha_entity')}</button>` : ''}
-      ${this._deviceFlow?.path === flowPath ? this._renderDeviceOffers() : ''}</div>` : ''}</section>`;
+        ${this._t('create_from_ha_entity')}</ha-button>` : ''}
+      ${this._deviceFlow && (this._deviceFlow.goalNeed ? this._deviceFlow.need === need
+        : this._deviceFlow.path === flowPath) ? this._renderDeviceOffers() : ''}</div>` : ''}</section>`;
   }
 
   _chooseDeviceTemplate(templateId, entityId = null) {
@@ -1756,27 +1820,27 @@ class HeimaV3Panel extends LitElement {
   _renderChanges() {
     if (!this._edits.length) return '';
     const preview = this._preview;
-    return html`<section class="change-set" aria-label=${this._t('change_set')}>
-      <button class="change-summary" aria-expanded=${String(this._showChanges)}
+    return html`<ha-card class="change-set" aria-label=${this._t('change_set')}>
+      <ha-button class="change-summary" aria-expanded=${String(this._showChanges)}
         @click=${() => { this._showChanges = !this._showChanges; }}>
-        ${this._t('review_changes', {count: this._edits.length})}</button>
+        ${this._t('review_changes', {count: this._edits.length})}</ha-button>
       ${this._showChanges ? html`
       <ul class="rows">${this._edits.map(edit => html`<li class="row">
         <span class="nm">${this._t(`operation.${edit.operation}`)} ${this._t(`kind.${edit.object_kind}`)}
           <code>${edit.object_id}</code></span>
-        ${edit.operation === 'add' ? html`<button @click=${() => this._editStagedAdd(edit)}>
-          ${this._t('edit_again')}</button>` : ''}
-        <button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</button>
+        ${edit.operation === 'add' ? html`<ha-button @click=${() => this._editStagedAdd(edit)}>
+          ${this._t('edit_again')}</ha-button>` : ''}
+        <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</ha-button>
       </li>`)}</ul>
-      <button ?disabled=${this._busyChange || !!this._conflicts.length}
-        @click=${() => this._previewChanges()}>${this._t('preview_changes')}</button>
+      <ha-button ?disabled=${this._busyChange || !!this._conflicts.length}
+        @click=${() => this._previewChanges()}>${this._t('preview_changes')}</ha-button>
       ${this._changeError ? html`<p role="alert">${this._t(this._changeError)}</p>` : ''}
       ${this._conflicts.map(({edit, current}) => html`<p role="alert">
         ${this._t('edit_conflict', {kind: this._t(`kind.${edit.object_kind}`), id: edit.object_id})}
         ${current ? this._t('current_definition', {value: JSON.stringify(current.definition)}) : this._t('object_removed')}
-        ${edit.operation === 'add' ? html`<button @click=${() => this._editStagedAdd(edit)}>
-          ${this._t('edit_again')}</button>` : ''}
-        <button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</button></p>`)}
+        ${edit.operation === 'add' ? html`<ha-button @click=${() => this._editStagedAdd(edit)}>
+          ${this._t('edit_again')}</ha-button>` : ''}
+        <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</ha-button></p>`)}
       ${preview ? html`<div class="preview">
         <section><h3>${this._t('what_changes')}</h3>
           ${(preview.changes || []).map(change => html`<article><strong>${this._t(`kind.${change.object_kind}`)} ${change.object_id}</strong>
@@ -1796,24 +1860,24 @@ class HeimaV3Panel extends LitElement {
               return html`<p>
               ${this._t(canAdopt ? `impact.${entry.classification}_reaction`
                 : `impact.${entry.classification}`, {id: entry.consumer_id})}
-              ${canAdopt ? html`<button ?disabled=${this._busyChange}
-                @click=${() => this._adoptReactions([entry.consumer_id])}>${this._t('adopt_change')}</button>` : ''}
-            <button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}>
-              ${this._t('open_related')}</button></p>`;
-            })}${adoptable.length > 0 ? html`<button ?disabled=${this._busyChange}
-              @click=${() => this._adoptReactions(adoptable)}>${this._t('adopt_all')}</button>` : ''}`;
+              ${canAdopt ? html`<ha-button ?disabled=${this._busyChange}
+                @click=${() => this._adoptReactions([entry.consumer_id])}>${this._t('adopt_change')}</ha-button>` : ''}
+            <ha-button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}>
+              ${this._t('open_related')}</ha-button></p>`;
+            })}${adoptable.length > 0 ? html`<ha-button ?disabled=${this._busyChange}
+              @click=${() => this._adoptReactions(adoptable)}>${this._t('adopt_all')}</ha-button>` : ''}`;
           })()}` : html`<p class="hint">${this._t('no_effects')}</p>`}</section>
         <section><h3>${this._t('blocking_errors')}</h3>
           ${preview.errors.length ? preview.errors.map(error => html`<p role="alert">
             ${error.params?.reference_kind === 'household_consent_authority'
               ? html`${this._t('remove_consent_authority_first', {id: error.object_id})}
-                <button @click=${() => this._navigate('people')}>${this._t('open_related')}</button>`
+                <ha-button @click=${() => this._navigate('people')}>${this._t('open_related')}</ha-button>`
               : html`${this._errorObject(error)} ${this._errorText(error)}`}
             ${error.field_path || ''}</p>`) : html`<p class="ok-item">${this._t('no_errors')}</p>`}</section>
-        <button class="primary" ?disabled=${this._busyChange || !previewReady(preview)}
-          @click=${() => this._applyChanges()}>${this._t('apply_changes')}</button>
+        <ha-button class="primary" ?disabled=${this._busyChange || !previewReady(preview)}
+          @click=${() => this._applyChanges()}>${this._t('apply_changes')}</ha-button>
       </div>` : ''}` : ''}
-    </section>`;
+    </ha-card>`;
   }
 
   // The object whose form shows the errors; others keep their own reference (Layer 8 §6.3).
@@ -1862,7 +1926,7 @@ class HeimaV3Panel extends LitElement {
     return html`<div class="suggestion producer-requirement" data-source=${key.source}
       data-source-id=${key.source_id}>
       <p>${subject} · ${consumer}</p>
-      <button @click=${() => this._startProducerFlow(path, requirement)}>${this._t('accept_suggestion')}</button>
+      <ha-button @click=${() => this._startProducerFlow(path, requirement)}>${this._t('accept_suggestion')}</ha-button>
     </div>`;
   }
 
@@ -1929,9 +1993,9 @@ class HeimaV3Panel extends LitElement {
         (this._draft?.saveAttempted || (this._draft?.touchedPaths || []).some(touched =>
           touched === path || touched.startsWith(`${path}/`))));
     });
-    return [...regular, html`<details ?open=${hasAdvancedError}><summary>${this._t('advanced')}</summary>
+    return [...regular, html`<ha-expansion-panel ?open=${hasAdvancedError}><summary>${this._t('advanced')}</summary>
       ${advanced.map(field => this._renderSchemaField(field, value, prefix, true, parentName,
-        mapValue, variantLabel))}</details>`];
+        mapValue, variantLabel))}</ha-expansion-panel>`];
   }
 
   _renderSchemaField(field, parent, prefix, advancedMode = false, parentName = '', mapValue = false,
@@ -1954,21 +2018,21 @@ class HeimaV3Panel extends LitElement {
           const itemPath = `${path}/${index}`;
           return html`<div class="array-item">${this._renderErrors(itemPath)}
             ${this._renderSchemaFields(field.item_fields || [], item, itemPath, false, name, false, variantLabel)}
-            ${!readonly && !fixed ? html`<button @click=${() => this._removeSchemaItem(path, index)}>${this._t('remove_item')}</button>` : ''}
+            ${!readonly && !fixed ? html`<ha-button @click=${() => this._removeSchemaItem(path, index)}>${this._t('remove_item')}</ha-button>` : ''}
           </div>`;
         })}
-        ${!readonly && !fixed ? html`<button @click=${() => this._addSchemaItem(path, field.item_fields || [])}>${this._t('add_item')}</button>` : ''}
+        ${!readonly && !fixed ? html`<ha-button @click=${() => this._addSchemaItem(path, field.item_fields || [])}>${this._t('add_item')}</ha-button>` : ''}
       </fieldset>`;
     }
     if (field.widget === 'map') return html`<fieldset><legend>${label}</legend>${this._renderErrors(path)}
       ${Object.entries(value || {}).map(([key, item]) => {
         const itemPath = `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
-        return html`<div class="array-item"><input aria-label=${this._t('map_key')}
-          .value=${key} ?readonly=${readonly} @change=${event => this._renameMapKey(path, key, event.target.value)}>
+        return html`<div class="array-item"><ha-input aria-label=${this._t('map_key')}
+          .value=${key} ?readonly=${readonly} @change=${event => this._renameMapKey(path, key, event.target.value)}></ha-input>
           ${this._renderSchemaFields(field.item_fields || [], item, itemPath, false, name, true, variantLabel)}
-          ${!readonly ? html`<button @click=${() => this._removeMapItem(path, key)}>${this._t('remove_item')}</button>` : ''}</div>`;
+          ${!readonly ? html`<ha-button @click=${() => this._removeMapItem(path, key)}>${this._t('remove_item')}</ha-button>` : ''}</div>`;
       })}
-      ${!readonly ? html`<button @click=${() => this._addMapItem(path, field.item_fields || [])}>${this._t('add_item')}</button>` : ''}
+      ${!readonly ? html`<ha-button @click=${() => this._addMapItem(path, field.item_fields || [])}>${this._t('add_item')}</ha-button>` : ''}
     </fieldset>`;
     if (field.widget === 'variant') {
       const selected = schemaVariantFor(field, value);
@@ -1976,19 +2040,19 @@ class HeimaV3Panel extends LitElement {
         const environmentalWhere = path === '/where' && this._draft?.kind === 'sensor' &&
           [this._draft.suggestion?.template_id, this._draft.templateChoice]
             .some(id => id?.startsWith('layer2.environmental.'));
-        return html`<details><summary>${this._t('room_summary',
+        return html`<ha-expansion-panel><summary>${this._t('room_summary',
           {room: this._roomName(value.room_id)})} · ${this._t('change_room')}</summary>
-          <select aria-label=${label} .value=${selected.variant}
+          <ha-select .label=${this._t(`field.${name}`)} .value=${selected.variant}
             @change=${event => this._replaceSchemaValue(path,
               field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
             ${(field.variants || []).map(item => html`<option value=${item.variant}
               ?selected=${selected.variant === item.variant}>${this._t(environmentalWhere && item.variant === 'casa'
                 ? 'scope.casa.outdoor' : `variant.${name}.${item.variant}`) ||
-                this._t(`variant.${item.variant}`)}</option>`)}</select>
+                this._t(`variant.${item.variant}`)}</option>`)}</ha-select>
           ${environmentalWhere ? html`<p class="hint">${this._t('scope.casa.outdoor.help')}</p>` : ''}
           ${this._renderSchemaFields((selected.item_fields || []).filter(item =>
             !['/zone_id', '/room_ids'].includes(item.field_path)), value, path, false, name)}
-          ${this._renderErrors(path)}</details>`;
+          ${this._renderErrors(path)}</ha-expansion-panel>`;
       }
       const environmentalWhere = path === '/where' && this._draft?.kind === 'sensor' &&
         [this._draft.suggestion?.template_id, this._draft.templateChoice]
@@ -1996,12 +2060,12 @@ class HeimaV3Panel extends LitElement {
       const variantKey = variant => environmentalWhere && variant === 'casa'
         ? 'scope.casa.outdoor' : `variant.${name}.${variant}`;
       return html`<fieldset>${mapValue ? '' : html`<legend>${label}</legend>`}
-        <select aria-label=${label} .value=${selected?.variant || ''} ?disabled=${readonly}
+        <ha-select .label=${this._t(`field.${name}`)} .value=${selected?.variant || ''} ?disabled=${readonly}
           @change=${event => this._replaceSchemaValue(path,
             field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
           <option value="">${this._t('choose_variant')}</option>${(field.variants || []).map(item => html`
             <option value=${item.variant} ?selected=${selected?.variant === item.variant}>
-              ${this._t(variantKey(item.variant)) || this._t(`variant.${item.variant}`)}</option>`)}</select>
+              ${this._t(variantKey(item.variant)) || this._t(`variant.${item.variant}`)}</option>`)}</ha-select>
         ${environmentalWhere ? html`<p class="hint">${this._t('scope.casa.outdoor.help')}</p>` : ''}
         ${selected?.widget === 'list' ? this._renderSchemaField({...field, widget: 'list',
           item_fields: selected.item_fields, default: selected.default}, parent, prefix) : ''}
@@ -2029,6 +2093,7 @@ class HeimaV3Panel extends LitElement {
 
   _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`),
     hideLabel = false, variantLabel = '') {
+    const controlLabel = this._t(`field.${name}`);
     if (this._draft?.templateChoice &&
       ((this._draft.kind === 'sensor' && path === '/binding/entity_id') ||
         (this._draft.kind === 'actuator' && path === '/entity_id'))) return '';
@@ -2036,17 +2101,18 @@ class HeimaV3Panel extends LitElement {
       const offered = field.reference ? referenceChoices(field, value, this._items, this._edits) :
         {choices: field.choices || [], values: field.choice_values, selected: value ?? ''};
       const language = this.hass?.locale?.language || 'en';
-      return html`<label>${hideLabel ? '' : label}<select aria-label=${hideLabel ? label : undefined} .value=${offered.selected}
+      return html`<label>${hideLabel ? '' : label}<ha-select .label=${controlLabel}
+         .value=${offered.selected}
         ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path,
           event.target.value, {...field, choices: offered.choices, choice_values: offered.values})}>
         <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}
           ?selected=${choice === offered.selected}>
           ${field.reference ? referenceLabel(field, choice, name, this._items || {}, this._edits || [],
             key => this._t(key), language) :
-            (this._t(`choice.${name}.${choice}`) || choice)}</option>`)}</select>
+            (this._t(`choice.${name}.${choice}`) || choice)}</option>`)}</ha-select>
         ${this._renderErrors(path)}</label>${field.requirement?.fusion && !readonly ? html`
-          <button @click=${() => this._startProducerFlow(path, field.requirement)}
-            >${this._t('create_from_ha_entity')}</button>` : ''}
+          <ha-button @click=${() => this._startProducerFlow(path, field.requirement)}
+            >${this._t('create_from_ha_entity')}</ha-button>` : ''}
         ${field.requirement && !readonly ? this._producerRequirementCard(path, field.requirement,
           variantLabel) : ''}`;
     }
@@ -2078,19 +2144,19 @@ class HeimaV3Panel extends LitElement {
         ?disabled=${readonly} ?required=${required} @value-changed=${changed}>
         </ha-generic-picker>${this._renderErrors(path)}</label>`;
     }
-    if (field.widget === 'boolean') return html`<label>${hideLabel ? '' : label}<select
-      aria-label=${hideLabel ? label : undefined} .value=${value === null ? '' : String(value)}
+    if (field.widget === 'boolean') return html`<label>${hideLabel ? '' : label}<ha-select
+      .label=${controlLabel}  .value=${value === null ? '' : String(value)}
       ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path, event.target.value, field)}>
       <option value=""></option><option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option>
-      </select>${this._renderErrors(path)}</label>`;
-    if (field.widget === 'duration') return html`<label>${hideLabel ? '' : label}<input type="number"
-      aria-label=${hideLabel ? label : undefined}
+      </ha-select>${this._renderErrors(path)}</label>`;
+    if (field.widget === 'duration') return html`<label>${hideLabel ? '' : label}<ha-input type="number"
+      .label=${controlLabel} 
       .value=${value?.seconds ?? ''} ?readonly=${readonly} @input=${event => this._setField(`${path}/seconds`,
-        event.target.value === '' ? null : Number(event.target.value))}>${this._renderErrors(path)}</label>`;
-    return html`<label>${hideLabel ? '' : label}<input type=${field.widget === 'number' ? 'number' : 'text'}
-      aria-label=${hideLabel ? label : undefined}
+        event.target.value === '' ? null : Number(event.target.value))}></ha-input>${this._renderErrors(path)}</label>`;
+    return html`<label>${hideLabel ? '' : label}<ha-input type=${field.widget === 'number' ? 'number' : 'text'}
+      .label=${controlLabel} 
       .value=${value ?? ''} ?required=${required} ?readonly=${readonly}
-      @input=${event => this._setSchemaField(path, event.target.value, field)}>${this._renderErrors(path)}</label>`;
+      @input=${event => this._setSchemaField(path, event.target.value, field)}></ha-input>${this._renderErrors(path)}</label>`;
   }
 
   async _setHAPickerField(path, value, registry) {
@@ -2195,28 +2261,29 @@ class HeimaV3Panel extends LitElement {
     const offers = flow.kind === 'sensor' ? generatedProducerOffers(
       this._needMatchesDraft(this._draftNeedBinding) ? this._draftNeed : null,
       this._suggestions, this._formSchemas.sensor?.templates).suggestions : (() => {
-      const member = flow.path.slice(1).split('/').reduce((value, part) => value?.[part],
-        this._draft.payload);
+      const member = flow.need ? this._goalNeedMember(flow.need)
+        : flow.path.slice(1).split('/').reduce((value, part) => value?.[part], this._draft.payload);
       return memberChannelOffers(member, this._draft.payload.subject, this._draft.descriptor,
         this._suggestions, this._formSchemas.actuator?.templates,
         this._items, this._edits).suggestions;
     })();
     const rows = flow.showAll ? this._deviceEntities.filter(row => this._deviceTemplateFor(row)) : [];
     return html`<div class="device-offers">
-      ${offers.map(item => html`<button @click=${() => this._chooseDeviceSuggestion(item)}
-        >${item.definition.display_name || item.key.source_id}</button>`)}
-      ${templates.map(item => html`<button @click=${() => this._chooseDeviceTemplate(item.template_id)}
-        >${this._t(`template.${item.template_id}`)}</button>`)}
-      <label><input type="checkbox" .checked=${flow.showAll}
+      ${offers.map(item => html`<ha-button @click=${() => this._chooseDeviceSuggestion(item)}
+        >${item.definition.display_name || item.key.source_id}</ha-button>`)}
+      ${templates.map(item => html`<ha-button @click=${() => this._chooseDeviceTemplate(item.template_id)}
+        >${this._t(`template.${item.template_id}`)}</ha-button>`)}
+      <label><ha-checkbox aria-label=${this._t('producer_show_all')} .checked=${flow.showAll}
         @change=${event => { this._deviceFlow = {...flow, showAll: event.target.checked}; }}
-        >${this._t('producer_show_all')}</label>
-      ${flow.showAll ? html`<select @change=${event => {
+        ></ha-checkbox>${this._t('producer_show_all')}</label>
+      ${flow.showAll ? html`<ha-select .label=${this._t('create_from_ha_entity')}
+        @change=${event => {
         const row = this._deviceEntities.find(item => item.entity_id === event.target.value);
         const template = row && this._deviceTemplateFor(row);
         if (template) this._chooseDeviceTemplate(template.template_id, row.entity_id);
       }}><option value=""></option>${rows.map(row => html`<option value=${row.entity_id}
-        >${row.name || row.entity_id}</option>`)}</select>` : ''}
-      <button @click=${() => { this._deviceFlow = null; }}>${this._t('cancel')}</button>
+        >${row.name || row.entity_id}</option>`)}</ha-select>` : ''}
+      <ha-button @click=${() => { this._deviceFlow = null; }}>${this._t('cancel')}</ha-button>
     </div>`;
   }
 
@@ -2230,7 +2297,7 @@ class HeimaV3Panel extends LitElement {
       item.controlled_channel === member.controlled_channel);
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
-    return html`<label>${this._t('field.actuator_channel')}<select
+    return html`<label>${this._t('field.actuator_channel')}<ha-select
       ?disabled=${readonly} @change=${event => {
         const choice = choices[Number(event.target.value)];
         if (!choice) return;
@@ -2238,12 +2305,12 @@ class HeimaV3Panel extends LitElement {
         payload = setPayloadField(payload, `${memberPath}/controlled_channel`, choice.controlled_channel);
         this._setDraftPayload(memberPath, payload);
       }}><option value="-1" ?selected=${selected < 0}></option>${choices.map((choice, index) => html`
-        <option value=${String(index)} ?selected=${selected === index}>${choice.label}</option>`)}</select>
+        <option value=${String(index)} ?selected=${selected === index}>${choice.label}</option>`)}</ha-select>
       ${this._renderErrors(path)}${this._renderErrors(`${memberPath}/controlled_channel`)}
       ${this._renderErrors(memberPath)}</label>
-      ${!readonly ? html`<button @click=${() => this._startDeviceFlow(memberPath, 'actuator',
+      ${!readonly ? html`<ha-button @click=${() => this._startDeviceFlow(memberPath, 'actuator',
         this._draft.descriptor?.member_channel_pairs?.[member.action_intent] || [])}
-        >${this._t('create_from_ha_entity')}</button>` : ''}
+        >${this._t('create_from_ha_entity')}</ha-button>` : ''}
       ${this._deviceFlow?.path === memberPath ? this._renderDeviceOffers() : ''}`;
   }
 
@@ -2254,8 +2321,8 @@ class HeimaV3Panel extends LitElement {
     const need = this._draftNeed;
     const path = '/canonical_descriptor_configuration/trigger';
     return html`<p>${this._t(need.met ? 'generated_producer_met' : 'generated_producer_unmet')}</p>
-      ${!need.met ? html`<button @click=${() => this._startDeviceFlow(path, 'sensor')}
-        >${this._t('create_from_ha_entity')}</button>` : ''}
+      ${!need.met ? html`<ha-button @click=${() => this._startDeviceFlow(path, 'sensor')}
+        >${this._t('create_from_ha_entity')}</ha-button>` : ''}
       ${this._deviceFlow?.path === path ? this._renderDeviceOffers() : ''}`;
   }
 
@@ -2280,28 +2347,29 @@ class HeimaV3Panel extends LitElement {
         return html`<section class="sensor-batch-section">
         <h3>${this._t(`sensor_batch.${section.kind}`)}</h3>
         ${whereField?.widget === 'variant' ? html`<label>${this._t('field.where')}
-          <select .value=${section.where?.scope || ''}
+          <ha-select .value=${section.where?.scope || ''}
             @change=${event => this._setSensorBatchWhere(sectionIndex,
               structuredClone(whereField.variants.find(item => item.variant === event.target.value)?.default || null))}>
             ${(whereField.variants || []).filter(item => item.variant === 'room' ||
               (section.kind === 'environmental' && item.variant === 'casa')).map(item => html`<option value=${item.variant}
               ?selected=${section.where?.scope === item.variant}>${this._t(item.variant === 'casa' &&
                 section.kind === 'environmental' ? 'scope.casa.outdoor' : `variant.where.${item.variant}`)}</option>`)}
-          </select>${section.where?.scope === 'room' ? '' : errorAt(sectionIds, '/where')}</label>` : ''}
+          </ha-select>${section.where?.scope === 'room' ? '' : errorAt(sectionIds, '/where')}</label>` : ''}
         ${section.where?.scope === 'room' ? html`
         <label>${this._t('field.where')} · ${this._t('required_field')}
-          <select .value=${section.where?.room_id || ''} required
+          <ha-select .value=${section.where?.room_id || ''} required
             @change=${event => this._setSensorBatchWhere(sectionIndex,
               {...section.where, scope: 'room', room_id: event.target.value})}>
             <option value=""></option>${rooms.map(room => html`<option value=${room.id}
               ?selected=${room.id === section.where?.room_id}>${room.definition?.display_name || room.id}</option>`)}
-          </select>${errorAt(sectionIds, '/where')}</label>` : ''}
-        <label class="suggestion-decision"><input type="checkbox" required
+          </ha-select>${errorAt(sectionIds, '/where')}</label>` : ''}
+        <label class="suggestion-decision"><ha-checkbox
+          aria-label=${this._t('confirm_decision', {field: this._t('field.where')})} required
           .checked=${section.confirmed} @change=${event => {
             const updated = structuredClone(this._draft.sensorBatch);
             updated[sectionIndex].confirmed = event.target.checked;
             this._draft = {...this._draft, sensorBatch: updated};
-          }}>${this._t('confirm_decision', {field: this._t('field.where')})}</label>
+          }}></ha-checkbox>${this._t('confirm_decision', {field: this._t('field.where')})}</label>
         ${section.rows.map((row, rowIndex) => {
           const rowId = sectionEdits[rowIndex].object_id;
           const rowErrors = this._errors.filter(error => error.object_id === rowId &&
@@ -2312,42 +2380,44 @@ class HeimaV3Panel extends LitElement {
           ${rowErrors.map(error => html`<p role="alert">${this._errorText(error)}</p>`)}
           ${section.kind === 'evidence' ? html`
             <label>${this._t('sensor_batch.kind')}
-              <input type="text" .value=${row.kind} required
-                @input=${event => this._setSensorBatchKind(sectionIndex, rowIndex, event.target.value)}>
+              <ha-input type="text" .value=${row.kind} required
+                @input=${event => this._setSensorBatchKind(sectionIndex, rowIndex, event.target.value)}></ha-input>
               ${errorAt([rowId], '/fact_type')}</label>
             ${(row.suggestion.required_decisions || []).filter(path =>
               path !== '/where' && path !== '/physical_evidence_admission' &&
               !(path === '/fact_type' && row.kind !== row.suggestion.definition.fact_type?.split('.')[2]))
               .map(path => html`
-              <label class="suggestion-decision"><input type="checkbox" required
+              <label class="suggestion-decision"><ha-checkbox
+                aria-label=${this._t('confirm_decision', {field: this._t(`field.${path.split('/').at(-1)}`)})}
+                required
                 .checked=${row.confirmed.includes(path)} @change=${event => {
                   const updated = structuredClone(this._draft.sensorBatch);
                   const confirmed = new Set(updated[sectionIndex].rows[rowIndex].confirmed);
                   if (event.target.checked) confirmed.add(path); else confirmed.delete(path);
                   updated[sectionIndex].rows[rowIndex].confirmed = [...confirmed];
                   this._draft = {...this._draft, sensorBatch: updated};
-                }}>${this._t('confirm_decision', {field: this._t(`field.${path.split('/').at(-1)}`)})}</label>`)}
+                }}></ha-checkbox>${this._t('confirm_decision', {field: this._t(`field.${path.split('/').at(-1)}`)})}</label>`)}
             <label>${this._t('field.physical_evidence_admission')} · ${this._t('required_field')}
-              <select .value=${row.payload.physical_evidence_admission || ''} required
+              <ha-select .value=${row.payload.physical_evidence_admission || ''} required
                 @change=${event => this._setSensorBatchRow(sectionIndex, rowIndex,
                   'physical_evidence_admission', event.target.value || null)}>
                 <option value=""></option>${admissionChoices.map(choice => html`<option value=${choice}
                   ?selected=${choice === row.payload.physical_evidence_admission}
                   >${this._t(`choice.physical_evidence_admission.${choice}`)}</option>`)}
-              </select>${errorAt([rowId], '/physical_evidence_admission')}</label>
+              </ha-select>${errorAt([rowId], '/physical_evidence_admission')}</label>
             <label>${this._t('field.physical_evidence_vacancy')}
-              <select .value=${row.payload.physical_evidence_vacancy}
+              <ha-select .value=${row.payload.physical_evidence_vacancy}
                 @change=${event => this._setSensorBatchRow(sectionIndex, rowIndex,
                   'physical_evidence_vacancy', event.target.value)}>
                 ${vacancyChoices.map(choice => html`<option value=${choice}
                   ?selected=${choice === row.payload.physical_evidence_vacancy}
                   >${this._t(`choice.physical_evidence_vacancy.${choice}`)}</option>`)}
-              </select>${errorAt([rowId], '/physical_evidence_vacancy')}</label>` : ''}
+              </ha-select>${errorAt([rowId], '/physical_evidence_vacancy')}</label>` : ''}
         </div>`;})}
       </section>`;})}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      <button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_add')}</button>
-      <button @click=${() => this._cancelDraft()}>${this._t('cancel')}</button>`;
+      <ha-button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_add')}</ha-button>
+      <ha-button @click=${() => this._cancelDraft()}>${this._t('cancel')}</ha-button>`;
   }
 
   _renderField(key, value, path, groupDescriptor = null, blank = false) {
@@ -2359,42 +2429,49 @@ class HeimaV3Panel extends LitElement {
     if (blank) value = null;
     const groupMode = !this._draft && this._openGroupKey !== null;
     const required = requiredDecision(this._draft?.requiredDecisions || [], path);
-    const fieldLabel = `${this._t(`field.${key}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
+    const controlLabel = this._t(`field.${key}`);
+    const fieldLabel = `${controlLabel}${required ? ` · ${this._t('required_field')}` : ''}`;
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
     if (value?.scope === 'room' && value.room_id &&
-      (key === 'subject' || key === 'where')) return html`<details>
+      (key === 'subject' || key === 'where')) return html`<ha-expansion-panel>
         <summary>${this._t('room_summary', {room: this._roomName(value.room_id)})} ·
           ${this._t('change_room')}</summary>
         ${this._renderField('scope', value.scope, `${path}/scope`)}
         ${this._renderField('room_id', value.room_id, `${path}/room_id`)}
-        ${this._renderErrors(path)}</details>`;
+        ${this._renderErrors(path)}</ha-expansion-panel>`;
     if (key === 'default' && path === '/interpretation/default') return html`<label>${fieldLabel}
-      <select .value=${value && typeof value === 'object' ? 'no_default'
+      <ha-select .label=${controlLabel} 
+        .value=${value && typeof value === 'object' ? 'no_default'
         : typeof value === 'boolean' ? 'boolean_default' : 'string_default'}
         ?disabled=${readonly}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="no_default">${this._t('kind.no_default')}</option>
         <option value="boolean_default">${this._t('yes_no_default')}</option>
-        <option value="string_default">${this._t('text_default')}</option></select>
+        <option value="string_default">${this._t('text_default')}</option></ha-select>
       ${value && typeof value === 'object' ? '' : typeof value === 'boolean'
-        ? html`<select .value=${String(value)} ?disabled=${readonly} @change=${event => this._setField(path, event.target.value === 'true')}>
-          <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`
-        : html`<input .value=${String(value)} ?readonly=${readonly} @input=${event => this._setField(path, event.target.value)}>`}
+        ? html`<ha-select .label=${this._t('yes_no_default')}
+          .value=${String(value)}
+          ?disabled=${readonly} @change=${event => this._setField(path, event.target.value === 'true')}>
+          <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></ha-select>`
+        : html`<ha-input .label=${controlLabel} 
+          .value=${String(value)} ?readonly=${readonly} @input=${event => this._setField(path, event.target.value)}></ha-input>`}
       ${this._renderErrors(path)}</label>`;
     if (key === 'kind') {
       const unionPath = path.slice(0, path.lastIndexOf('/'));
       const choices = this._unionKinds(unionPath);
-      if (choices.length) return html`<label>${fieldLabel}<select .value=${value} ?required=${required}
+      if (choices.length) return html`<label>${fieldLabel}<ha-select
+        .label=${controlLabel}  .value=${value} ?required=${required}
         ?disabled=${readonly}
         @change=${event => this._setField(path, event.target.value)}>
-        ${choices.map(choice => html`<option value=${choice} ?selected=${choice === value}>${this._t(`kind.${choice}`)}</option>`)}</select>
+        ${choices.map(choice => html`<option value=${choice} ?selected=${choice === value}>${this._t(`kind.${choice}`)}</option>`)}</ha-select>
         ${this._renderErrors(path)}</label>`;
     }
     if (key === 'stability' && value === null && path === '/stability') return html`<label>${fieldLabel}
-      <select .value="" ?disabled=${readonly} @change=${event => event.target.value && this._setField('/stability/kind', event.target.value)}>
+      <ha-select .label=${controlLabel} 
+        .value="" ?disabled=${readonly} @change=${event => event.target.value && this._setField('/stability/kind', event.target.value)}>
         <option value=""></option><option value="window">${this._t('kind.window')}</option>
-        <option value="stability">${this._t('kind.stability')}</option></select></label>`;
+        <option value="stability">${this._t('kind.stability')}</option></ha-select></label>`;
     if (Array.isArray(value)) return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
       ${this._renderErrors(path)}
       ${value.map((item, index) => html`<div class="array-item">
@@ -2402,9 +2479,9 @@ class HeimaV3Panel extends LitElement {
         ${item !== null && typeof item === 'object'
           ? this._renderFields(item, `${path}/${index}`)
           : this._renderField(key, item, `${path}/${index}`)}
-        ${!readonly && (value.length > 1 || path === '/bindings') ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
+        ${!readonly && (value.length > 1 || path === '/bindings') ? html`<ha-button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</ha-button>` : ''}</div>`)}
       ${!readonly && value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || this._draft?.groupCreate || value.length < this._draft?.descriptor?.max_actuation_members)
-        ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
+        ? html`<ha-button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</ha-button>` : ''}
     </fieldset>`;
     if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
       <p>${this._t('descriptor_provided')}</p>${this._renderErrors(path)}</fieldset>`;
@@ -2414,35 +2491,42 @@ class HeimaV3Panel extends LitElement {
       ${path === '/canonical_descriptor_configuration/trigger' ? this._renderTriggerNeed() : ''}</fieldset>`;
     return html`<label>${fieldLabel}
       ${readonly
-        ? html`<input .value=${value === null ? '' : String(value)} readonly>`
-        : key === 'action_intent' ? html`<select .value=${value}
+        ? html`<ha-input .label=${controlLabel} 
+          .value=${value === null ? '' : String(value)} readonly></ha-input>`
+        : key === 'action_intent' ? html`<ha-select .label=${controlLabel}
+           .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
           ${blank ? html`<option value=""></option>` : ''}
           ${(this._draft?.descriptor?.legal_action_intents || groupDescriptor?.legal_action_intents || []).map(intent => html`
-            <option value=${intent} ?selected=${intent === value}>${this._t(`action_intent.${intent}`)}</option>`)}</select>`
-        : key === 'timing_path_id' ? html`<select .value=${value || ''}
+            <option value=${intent} ?selected=${intent === value}>${this._t(`action_intent.${intent}`)}</option>`)}</ha-select>`
+        : key === 'timing_path_id' ? html`<ha-select .label=${controlLabel}
+           .value=${value || ''}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="">${this._t('timing_path.none')}</option>
         ${Object.keys(this._draft?.descriptor?.delay_timer_paths || groupDescriptor?.delay_timer_paths || {}).map(id => html`
-          <option value=${id} ?selected=${id === value}>${this._t(`timing_path.${id}`)}</option>`)}</select>`
-        : key === 'scope' ? html`<select .value=${value} ?required=${required}
+          <option value=${id} ?selected=${id === value}>${this._t(`timing_path.${id}`)}</option>`)}</ha-select>`
+        : key === 'scope' ? html`<ha-select .label=${controlLabel}
+           .value=${value} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
           ${blank ? html`<option value=""></option>` : ''}
           <option value="room">${this._t('scope.room')}</option>
-          <option value="casa">${this._t('scope.casa')}</option></select>`
-        : key === 'physical_evidence_vacancy' && originalValue !== null ? html`<select .value=${value ?? ''} ?required=${required}
+          <option value="casa">${this._t('scope.casa')}</option></ha-select>`
+        : key === 'physical_evidence_vacancy' && originalValue !== null ? html`<ha-select
+          .label=${controlLabel}  .value=${value ?? ''} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
           ${blank ? html`<option value=""></option>` : ''}
           <option value="required">${this._t('vacancy.required')}</option>
-          <option value="sufficient">${this._t('vacancy.sufficient')}</option></select>`
-        : typeof originalValue === 'boolean' ? html`<select .value=${value === null ? '' : String(value)} ?required=${required}
+          <option value="sufficient">${this._t('vacancy.sufficient')}</option></ha-select>`
+        : typeof originalValue === 'boolean' ? html`<ha-select .label=${controlLabel}
+           .value=${value === null ? '' : String(value)} ?required=${required}
         @change=${event => this._setField(path, event.target.value)}>
         ${blank ? html`<option value=""></option>` : ''}
-        <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`
-        : html`<input .value=${value === null ? '' : String(value)} ?required=${required}
+        <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></ha-select>`
+        : html`<ha-input .label=${controlLabel} 
+          .value=${value === null ? '' : String(value)} ?required=${required}
           type=${typeof originalValue === 'number' || numericNullableFields.includes(key) ? 'number' : 'text'}
           @input=${event => { if (!groupMode) this._setField(path, event.target.value); }}
-          @change=${event => { if (groupMode) this._setField(path, event.target.value); }}>`}
+          @change=${event => { if (groupMode) this._setField(path, event.target.value); }}></ha-input>`}
       ${this._renderErrors(path)}</label>`;
   }
 
@@ -2505,14 +2589,14 @@ class HeimaV3Panel extends LitElement {
       (this._draft.saveAttempted || (this._draft.touchedPaths || []).some(touched =>
         touched === path || touched.startsWith(`${path}/`)))));
     return html`${visible.map(([key, value, path]) => this._renderField(key, value, path))}
-      <details ?open=${hasError}><summary>${this._t('advanced')}</summary>
+      <ha-expansion-panel ?open=${hasError}><summary>${this._t('advanced')}</summary>
         ${advanced.map(([key, value, path]) => this._renderField(key, value, path))}
-      </details>`;
+      </ha-expansion-panel>`;
   }
 
   _renderInfo() {
     if (this._infoError) return html`<p role="alert">${this._t('info_load_error')}
-      <button @click=${() => this._loadInfo()}>${this._t('retry')}</button></p>`;
+      <ha-button @click=${() => this._loadInfo()}>${this._t('retry')}</ha-button></p>`;
     const info = this._info;
     if (!info) return html`<p>${this._t('info_loading')}</p>`;
     const language = this.hass?.locale?.language || 'en';
@@ -2537,7 +2621,7 @@ class HeimaV3Panel extends LitElement {
     ];
     const display = value => value === true ? this._t('yes')
       : value === false ? this._t('no') : value == null ? this._t('info_unknown') : String(value);
-    return html`<div class="object-list"><dl>${rows.map(([key, value]) => html`
+    return html`<ha-card class="object-list"><dl>${rows.map(([key, value]) => html`
       <dt>${this._t(`info_${key}`)}</dt><dd><code>${display(value)}</code></dd>`)}</dl>
       <h3>${this._t('info_persisted_schemas')}</h3>
       <ul>${Object.entries(info.persisted_schemas || {}).map(([key, value]) => html`
@@ -2548,40 +2632,40 @@ class HeimaV3Panel extends LitElement {
           <li><code>${key}: ${value}</code></li>`)}</ul>`)}
       ${Object.entries(info.errors || {}).map(([part]) => html`
         <p role="alert">${this._t(`info_error_${part}`)}</p>`)}
-    </div>`;
+    </ha-card>`;
   }
 
   _renderDiagnosticsDownload() {
-    return html`<section class="object-list">
+    return html`<ha-card class="object-list">
       <label>${this._t('diagnostics_window')}
-        <select .value=${this._diagnosticsWindow}
+        <ha-select .value=${this._diagnosticsWindow}
           @change=${event => { this._diagnosticsWindow = event.target.value; }}>
           <option value="24h">${this._t('diagnostics_24h')}</option>
           <option value="7d">${this._t('diagnostics_7d')}</option>
-        </select></label>
-      <button ?disabled=${this._diagnosticsBusy}
-        @click=${() => this._downloadDiagnostics()}>${this._t('diagnostics_download')}</button>
+        </ha-select></label>
+      <ha-button ?disabled=${this._diagnosticsBusy}
+        @click=${() => this._downloadDiagnostics()}>${this._t('diagnostics_download')}</ha-button>
       ${this._diagnosticsError ? html`<p role="alert">${this._t('diagnostics_error')}
-        <button @click=${() => this._downloadDiagnostics()}>${this._t('retry')}</button></p>` : ''}
-    </section>`;
+        <ha-button @click=${() => this._downloadDiagnostics()}>${this._t('retry')}</ha-button></p>` : ''}
+    </ha-card>`;
   }
 
   _renderHealth() {
     if (this._healthError) return html`<p role="alert">${this._t('health_load_error')}
-      <button @click=${() => this._loadHealth(true)}>${this._t('retry')}</button></p>`;
+      <ha-button @click=${() => this._loadHealth(true)}>${this._t('retry')}</ha-button></p>`;
     if (!this._health) return html`<p>${this._t('health_loading')}</p>`;
-    return html`<section class="object-list"><h3>${this._t('system_health')}</h3>
+    return html`<ha-card class="object-list"><h3>${this._t('system_health')}</h3>
       <p>${this._t(`health_chip_${this._health.state}`) || this._health.state}</p>
-      ${this._healthSentences().map(sentence => html`<p>${sentence}</p>`)}</section>`;
+      ${this._healthSentences().map(sentence => html`<p>${sentence}</p>`)}</ha-card>`;
   }
 
   _renderAdmin(section) {
     const kinds = formKinds[section];
     if (!kinds) return html`<div class="empty"><p>${this._t('section_later')}</p></div>`;
     if (this._dataError) return html`<div role="alert">${this._t('load_error')}
-      <button @click=${() => this._loadObjects()}>${this._t('retry')}</button></div>`;
+      <ha-button @click=${() => this._loadObjects()}>${this._t('retry')}</ha-button></div>`;
     const visibleKinds = section === 'automations' ? kinds.filter(kind =>
-      kind === 'guard_profile' || kind === 'reaction') : kinds;
+      kind === 'reaction') : kinds;
     const configured = visibleKinds.flatMap(kind => (kind === 'reaction' ? []
       : this._items[kind] || []).map(item => ({kind, item})));
     const hasConfigured = configured.length > 0 || (section === 'automations' &&
@@ -2589,11 +2673,11 @@ class HeimaV3Panel extends LitElement {
     const addChoices = visibleKinds.flatMap(kind => kind === 'reaction'
       ? this._descriptors.map(descriptor => ({kind, descriptor}))
       : kind === 'actuator_defaults' ? [] : [{kind}]);
-    const addButton = ({kind, descriptor}, primary) => html`<button
+    const addButton = ({kind, descriptor}, primary) => html`<ha-button
       class=${primary ? 'primary' : ''}
       ?disabled=${this._loadingData || this._baseGeneration === undefined}
       @click=${() => this._startDraft(kind, descriptor)}>${this._t('add_object',
-        {kind: descriptor ? this._t(descriptor.label_key) : this._t(`kind.${kind}`)})}</button>`;
+        {kind: descriptor ? this._t(descriptor.label_key) : this._t(`kind.${kind}`)})}</ha-button>`;
     const rooms = new Map();
     for (const entry of configured) {
       const location = entry.item.definition?.where || entry.item.definition?.subject;
@@ -2603,38 +2687,38 @@ class HeimaV3Panel extends LitElement {
     }
     const roomIds = [...rooms.keys()].sort((a, b) => a === null ? 1 : b === null ? -1
       : this._roomName(a).localeCompare(this._roomName(b)));
-    return html`${configured.length ? html`<section class="object-list">
+    return html`${configured.length ? html`<ha-card class="object-list">
       ${roomIds.map(roomId => html`<div class="room-group"><h3>${roomId === null
         ? this._t('no_room') : this._roomName(roomId)}</h3>
-        ${rooms.get(roomId).map(({kind, item}) => html`<button class="item"
+        ${rooms.get(roomId).map(({kind, item}) => html`<ha-button class="item"
           @click=${() => this._navigate(section, kind, item.object_id)}>
-          ${item.definition?.display_name || item.object_id}</button>`)}</div>`)}</section>`
+          ${item.definition?.display_name || item.object_id}</ha-button>`)}</div>`)}</ha-card>`
       : hasConfigured ? '' : html`<div class="empty"><p>${this._t('nothing_configured')}</p>
         ${addChoices.length ? addButton(addChoices[0], true) : ''}</div>`}
       ${this._renderSuggestions(section)}${section === 'automations' ? this._renderGoals() : ''}
-      ${addChoices.length > (hasConfigured ? 0 : 1) ? html`<section class="object-list">
+      ${addChoices.length > (hasConfigured ? 0 : 1) ? html`<ha-card class="object-list">
         <h3>${this._t('add')}</h3>${addChoices.slice(hasConfigured ? 0 : 1)
-          .map((choice, index) => addButton(choice, hasConfigured && index === 0))}</section>` : ''}`;
+          .map((choice, index) => addButton(choice, hasConfigured && index === 0))}</ha-card>` : ''}`;
   }
 
   _renderGoals() {
     const rooms = candidateObjects('room', this._items, this._edits).filter(room =>
       this._goalsByRoom?.[room.id]?.goals?.length > 0);
-    return html`<section class="object-list"><h3>${this._t('add_goal_for_room')}</h3>
+    return html`<ha-card class="object-list"><h3>${this._t('add_goal_for_room')}</h3>
       ${this._goalsError ? html`<div role="alert">${this._t('goals.load_error')}
-        <button @click=${() => this._loadGoals()}>${this._t('retry')}</button></div>`
+        <ha-button @click=${() => this._loadGoals()}>${this._t('retry')}</ha-button></div>`
         : rooms.length ? rooms.map(room => html`<div><h4>${room.definition?.display_name || room.id}</h4>
-        ${(this._goalsByRoom?.[room.id]?.goals || []).map((goal, index) => html`<button
+        ${(this._goalsByRoom?.[room.id]?.goals || []).map((goal, index) => html`<ha-button
           class=${index === 0 ? 'primary' : ''}
-          @click=${() => this._chooseGoal(room.id, goal)}>${this._t(goal.label_key)}</button>`)}
+          @click=${() => this._chooseGoal(room.id, goal)}>${this._t(goal.label_key)}</ha-button>`)}
       </div>`) : html`<p>${this._t('goals.none_offered')}</p>`}
       ${this._setupActive && this._setupStep === 'automations'
-        ? html`<button @click=${() => this._skipGoals()}>${this._t('skip_goals')}</button>` : ''}
-    </section>`;
+        ? html`<ha-button @click=${() => this._skipGoals()}>${this._t('skip_goals')}</ha-button>` : ''}
+    </ha-card>`;
   }
 
   _hasInspector(section, isAdmin) {
-    return !!(isAdmin && section !== 'system' &&
+    return !!(isAdmin && (section !== 'system' || this._address.type === 'guard_profile') &&
       (this._selected || this._draft || this._producerFlow || this._deviceFlow));
   }
 
@@ -2642,19 +2726,20 @@ class HeimaV3Panel extends LitElement {
     if (this._producerFlow?.step === 'input') return html`
       ${this._nestedHeading()}
       <h3>${this._t('producer_choose_input')}</h3>
-      ${this._producerInputs().map(item => html`<button class="item"
+      ${this._producerInputs().map(item => html`<ha-button class="item"
         @click=${() => this._startFusionProducer({fact_type: item.definition.fact_type,
           where: item.definition.where, unit: item.definition.unit})}
-        >${item.definition.fact_type}</button>`)}
-      <label>${this._t('create_from_ha_entity')}<select
+        >${item.definition.fact_type}</ha-button>`)}
+      <label>${this._t('create_from_ha_entity')}<ha-select
         @change=${event => { if (event.target.value) this._createProducerSensor(event.target.value); }}>
         <option value=""></option>
         ${this._producerEntityChoices().map(row => html`<option value=${row.entity_id}
-          >${row.name || row.entity_id}</option>`)}</select></label>
-      <label><input type="checkbox" .checked=${this._producerFlow.showAll}
+          >${row.name || row.entity_id}</option>`)}</ha-select></label>
+      <label><ha-checkbox aria-label=${this._t('producer_show_all')}
+        .checked=${this._producerFlow.showAll}
         @change=${event => { this._producerFlow = {...this._producerFlow,
-          showAll: event.target.checked}; }}>${this._t('producer_show_all')}</label>
-      <button @click=${() => this._cancelProducerFlow()}>${this._nestedBackLabel()}</button>`;
+          showAll: event.target.checked}; }}></ha-checkbox>${this._t('producer_show_all')}</label>
+      <ha-button @click=${() => this._cancelProducerFlow()}>${this._nestedBackLabel()}</ha-button>`;
     if (this._draft?.sensorBatch) return this._renderSensorBatch();
     if (this._draft) return html`${this._nestedHeading() || html`<h2>${this._draft.current ? this._t('edit_object',
       {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
@@ -2666,16 +2751,17 @@ class HeimaV3Panel extends LitElement {
       ${!this._draft.goalLabel || this._goalStep >= (this._draftNeeds || []).length ? html`
       ${this._draft.kind === 'reaction' && this._draft.descriptor && !this._draft.current &&
         Array.isArray(this._draft.payload.canonical_descriptor_configuration?.bundle)
-        ? html`<label><input type="checkbox" .checked=${!!this._draft.groupCreate}
-          @change=${event => this._setGroupMode(event.target.checked)}>
+        ? html`<label><ha-checkbox aria-label=${this._t('group.one_per_member')}
+          .checked=${!!this._draft.groupCreate}
+          @change=${event => this._setGroupMode(event.target.checked)}></ha-checkbox>
           ${this._t('group.one_per_member')}</label>` : ''}
       ${this._draft.templateChoice !== null && this._draft.templateChoice !== undefined ? html`
-        <label>${this._t('purpose_template')}<select .value=${this._draft.templateChoice}
+        <label>${this._t('purpose_template')}<ha-select .value=${this._draft.templateChoice}
           @change=${event => this._chooseTemplate(event.target.value)}>
           <option value="">${this._t('empty_form')}</option>
           ${(this._draft.schema.templates || []).map(template => html`<option value=${template.template_id}
             ?selected=${template.template_id === this._draft.templateChoice}>
-            ${this._t(`template.${template.template_id}`)}</option>`)}</select></label>
+            ${this._t(`template.${template.template_id}`)}</option>`)}</ha-select></label>
         ${this._draft.templateChoice ? (() => {
           const picker = this._draft.schema.templates.find(template =>
             template.template_id === this._draft.templateChoice)?.picker || {};
@@ -2690,22 +2776,24 @@ class HeimaV3Panel extends LitElement {
               ? html`<span role="alert">${this._draft.templateError}</span>` : ''}</label>`;
         })() : ''}` : ''}
       ${this._draft.question ? html`<p>${this._t(this._draft.question)}</p><label>
-        ${this._t('suggestion_answer')}<select .value=${this._draft.questionAnswer || ''}
+        ${this._t('suggestion_answer')}<ha-select .value=${this._draft.questionAnswer || ''}
           required @change=${event => this._answerSuggestionQuestion(event.target.value)}>
           <option value=""></option><option value="yes">${this._t('yes')}</option>
-          <option value="no">${this._t('no')}</option></select></label>` : ''}
+          <option value="no">${this._t('no')}</option></ha-select></label>` : ''}
       ${this._draft.suggestionBatch ? html`<p>${this._t('suggestion_batch_count',
         {count: this._draft.suggestionBatch.length})}</p>` : ''}
       ${(this._draft.requiredDecisions || []).filter(path => this._decisionNeedsConfirmation(path))
         .map(path => html`<label class="suggestion-decision">
-        <input type="checkbox" .checked=${(this._draft.confirmedDecisions || []).includes(path)}
-          required @change=${event => this._confirmSuggestionDecision(path, event.target.checked)}>
+        <ha-checkbox aria-label=${this._t('confirm_decision',
+          {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
+          .checked=${(this._draft.confirmedDecisions || []).includes(path)}
+          required @change=${event => this._confirmSuggestionDecision(path, event.target.checked)}></ha-checkbox>
         ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
         ${this._renderErrors(path)}</label>`)}
       ${this._draft.kind === 'guard_profile' || this._draft.groupCreate ? html`
-        <label>${this._t(this._draft.groupCreate ? 'group.base_id' : 'object_id')}<input
+        <label>${this._t(this._draft.groupCreate ? 'group.base_id' : 'object_id')}<ha-input
           .value=${this._draft.groupCreate ? this._draft.groupBaseId : this._draft.id}
-          ?readonly=${!!this._draft.current} @input=${this._setId}>
+          ?readonly=${!!this._draft.current} @input=${this._setId}></ha-input>
           ${this._draft.groupCreate ? this._renderErrors('/reaction_id') : ''}</label>` : ''}
       ${this._draft.kind === 'guard_profile' && this._draft.current ? html`
         <section class="guard-profile-impact"><h3>${this._t('guard_profile_used_by')}</h3>
@@ -2723,74 +2811,74 @@ class HeimaV3Panel extends LitElement {
         : this._draft.kind === 'reaction' ? this._renderReactionFields() : this._renderFields(this._draft.payload)}
       ${this._draft.groupCreate ? this._draft.payload.canonical_descriptor_configuration.bundle.map(
         (member, index) => html`<label>${this._t('group.member_name', {id: member.actuator_id})}
-          <input .value=${this._draft.memberNames[index] ?? `${this._draft.payload.group_label || ''} · ${referenceLabel(
+          <ha-input .value=${this._draft.memberNames[index] ?? `${this._draft.payload.group_label || ''} · ${referenceLabel(
             {reference: 'actuator'}, member.actuator_id, '', this._items, this._edits,
             () => member.actuator_id, this.hass?.locale?.language || 'en')}`}
             @input=${event => { const memberNames = [...this._draft.memberNames];
               memberNames[index] = event.target.value;
-              this._draft = {...this._draft, memberNames}; }}></label>`) : ''}
+              this._draft = {...this._draft, memberNames}; }}></ha-input></label>`) : ''}
       ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
-        binding.capability.capability_id === 'ambient_dark') ? html`<button @click=${() => {
+        binding.capability.capability_id === 'ambient_dark') ? html`<ha-button @click=${() => {
           this._draft = {...this._draft, payload: addAmbientDark(this._draft.payload)};
           this._validateDraft();
-        }}>${this._t('add_ambient_dark')}</button>` : ''}
+        }}>${this._t('add_ambient_dark')}</ha-button>` : ''}
       ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
-        binding.capability.capability_id === 'occupancy') ? html`<button @click=${() => {
+        binding.capability.capability_id === 'occupancy') ? html`<ha-button @click=${() => {
           this._draft = {...this._draft, payload: addOccupancy(this._draft.payload)};
           this._validateDraft();
-        }}>${this._t('add_occupancy')}</button>` : ''}
-      <button class="primary" ?disabled=${this._draft.templateLoading ||
+        }}>${this._t('add_occupancy')}</ha-button>` : ''}
+      <ha-button class="primary" ?disabled=${this._draft.templateLoading ||
         Boolean(this._draft.templateChoice && !this._draft.suggestion)}
         @click=${() => this._stageDraft()}>${this._nestedFlow()
-          ? this._nestedSaveLabel() : this._t(this._draft.current ? 'stage_replace' : 'stage_add')}</button>
-      <button @click=${() => this._cancelDraft()}>${this._nestedFlow()
-        ? this._nestedBackLabel() : this._t('cancel')}</button>` : ''}`;
+          ? this._nestedSaveLabel() : this._t(this._draft.current ? 'stage_replace' : 'stage_add')}</ha-button>
+      <ha-button @click=${() => this._cancelDraft()}>${this._nestedFlow()
+        ? this._nestedBackLabel() : this._t('cancel')}</ha-button>` : ''}`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p class="hint">${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p><code>${this._selected.object_id}</code></p>
       <h3>${this._t('saved_definition')}</h3>
       <pre class="saved-definition">${JSON.stringify(unwrap(this._selected.definition), null, 2)}</pre>
-      <button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</button>
-      ${this._selected.authored === false ? '' : html`<button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</button>`}
+      <ha-button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</ha-button>
+      ${this._selected.authored === false ? '' : html`<ha-button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</ha-button>`}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, {}, this._errorOwner()).map(error => this._renderError(error))}
       ${this._address.type === 'reaction' ? html`
         <label>${this._t('field.display_name')}
-          <input .value=${this._renameName} @input=${event => {
+          <ha-input .value=${this._renameName} @input=${event => {
             this._renameName = event.target.value;
             this._errors = [];
-          }}>
+          }}></ha-input>
           ${this._renderErrors('/display_name')}</label>
         <label>${this._t('group.label')}
-          <input .value=${this._renameGroup} @input=${event => {
+          <ha-input .value=${this._renameGroup} @input=${event => {
             this._renameGroup = event.target.value;
             this._errors = [];
-          }}>
+          }}></ha-input>
           ${this._renderErrors('/group_label')}</label>
         ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
         ${topErrors(this._errors, {display_name: this._renameName}, this._errorOwner()).map(error => this._renderError(error))}
-        <button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</button>` : ''}`;
+        <ha-button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</ha-button>` : ''}`;
     return html`<h2>${this._t('inspector')}</h2><p class="hint">${this._t('select_item')}</p>
       ${this._edits.length ? html`<p class="hint">${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
   }
 
   _renderAutomationCard(item, isAdmin) {
-    return html`<article class="auto">
+    return html`<ha-card class="auto">
       <div class="hd"><span class="pill ${modeTone(item.mode)}">${this._t(`mode.${item.mode}`)}</span>
         <strong>${item.display_name}</strong></div>
       <div>${this._t(`why.${item.mode}`)}</div>
       ${isAdmin ? html`<code class="tech">${item.reaction_id} · ${item.mode}</code>` : ''}
       <div class="actions">
-      ${isAdmin ? html`<button @click=${() => this._navigate('automations', 'reaction', item.reaction_id)}>
-        ${this._t('open_related')}</button>` : ''}
-      ${this._canOfferAction('promote', item) ? html`<button
-        @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</button>` : ''}
-      ${this._canOfferAction('disable', item) ? html`<button
-        @click=${() => this._prepareAction('disable', item)}>${this._t('disable')}</button>` : ''}
-      ${this._canOfferAction('revoke', item) ? html`<button
-        @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</button>` : ''}
-      </div></article>`;
+      ${isAdmin ? html`<ha-button @click=${() => this._navigate('automations', 'reaction', item.reaction_id)}>
+        ${this._t('open_related')}</ha-button>` : ''}
+      ${this._canOfferAction('promote', item) ? html`<ha-button
+        @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</ha-button>` : ''}
+      ${this._canOfferAction('disable', item) ? html`<ha-button
+        @click=${() => this._prepareAction('disable', item)}>${this._t('disable')}</ha-button>` : ''}
+      ${this._canOfferAction('revoke', item) ? html`<ha-button
+        @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</ha-button>` : ''}
+      </div></ha-card>`;
   }
 
   _renderGroupFields(entry, saved) {
@@ -2799,16 +2887,16 @@ class HeimaV3Panel extends LitElement {
     const descriptor = (this._descriptors || []).find(item =>
       item.reaction_descriptor_id === saved[0].definition.reaction_descriptor_id &&
       item.version === saved[0].definition.reaction_descriptor_version);
-    return html`<section class="group-fields"><button @click=${() => {
+    return html`<section class="group-fields"><ha-button @click=${() => {
       this._openGroupKey = this._openGroupKey === entry.key ? null : entry.key;
-    }}>${this._t(this._openGroupKey === entry.key ? 'group.close_form' : 'group.edit_common')}</button>
+    }}>${this._t(this._openGroupKey === entry.key ? 'group.close_form' : 'group.edit_common')}</ha-button>
       ${this._openGroupKey === entry.key ? html`<div>${fields.map(field => {
         const name = field.path.split('/').at(-1);
         return html`<div>${field.different ? html`<span>${this._t('group.different_values')}</span>` : ''}
           ${field.editableMemberIds.length
             ? this._renderField(name, field.value, field.path, descriptor, field.different)
-            : html`<label>${this._t(`field.${name}`)}<input readonly
-              .value=${field.different ? '' : field.value ?? ''}></label>`}
+            : html`<label>${this._t(`field.${name}`)}<ha-input readonly
+              .value=${field.different ? '' : field.value ?? ''}></ha-input></label>`}
           ${field.readonlyMemberIds.length ? html`<p>${this._t('group.read_only_for',
             {members: field.readonlyMemberIds.join(', ')})}</p>` : ''}</div>`;
       })}</div>` : ''}</section>`;
@@ -2830,46 +2918,46 @@ class HeimaV3Panel extends LitElement {
     }
     const roomIds = [...byRoom.keys()].sort((a, b) => a === null ? 1 : b === null ? -1
       : this._roomName(a).localeCompare(this._roomName(b)));
-    return html`<section class="object-list"><h3>${this._t('automations')}</h3>
+    return html`<ha-card class="object-list"><h3>${this._t('automations')}</h3>
       ${items.length ? html`${roomIds.map(roomId => html`<div class="cards">
         ${isAdmin && this._address.section === 'automations' ? html`<h4>${roomId === null
           ? this._t('no_room') : this._roomName(roomId)}</h4>` : ''}
         ${byRoom.get(roomId).map(entry => entry.key === null
         ? this._renderAutomationCard(entry.members[0], isAdmin)
-        : html`<article class="auto"><details><summary><strong>${entry.label}</strong>
+        : html`<ha-card class="auto"><ha-expansion-panel><summary><strong>${entry.label}</strong>
             <span>${this._t('group.member_count', {count: entry.members.length})}</span></summary>
             <div class="cards">${entry.members.map(item => html`${this._renderAutomationCard(
               item, isAdmin)}${isAdmin && this._address.section === 'automations'
-              ? html`<button @click=${() => this._stageRemove((this._items.reaction || []).find(
-                saved => saved.object_id === item.reaction_id) || null)}>${this._t('group.remove_member')}</button>` : ''}`)}</div>
-          </details><div class="actions">
-            ${entry.members.some(item => this._canOfferAction('promote', item)) ? html`<button
+              ? html`<ha-button @click=${() => this._stageRemove((this._items.reaction || []).find(
+                saved => saved.object_id === item.reaction_id) || null)}>${this._t('group.remove_member')}</ha-button>` : ''}`)}</div>
+          </ha-expansion-panel><div class="actions">
+            ${entry.members.some(item => this._canOfferAction('promote', item)) ? html`<ha-button
               @click=${() => this._prepareGroupAction('promote', entry.members)}>
-              ${this._t('group.promote_all')}</button>` : ''}
-            ${entry.members.some(item => this._canOfferAction('disable', item)) ? html`<button
+              ${this._t('group.promote_all')}</ha-button>` : ''}
+            ${entry.members.some(item => this._canOfferAction('disable', item)) ? html`<ha-button
               @click=${() => this._prepareGroupAction('disable', entry.members)}>
-              ${this._t('group.disable_all')}</button>` : ''}
-            ${entry.members.some(item => this._canOfferAction('revoke', item)) ? html`<button
+              ${this._t('group.disable_all')}</ha-button>` : ''}
+            ${entry.members.some(item => this._canOfferAction('revoke', item)) ? html`<ha-button
               @click=${() => this._prepareGroupAction('revoke', entry.members)}>
-              ${this._t('group.revoke_all')}</button>` : ''}
+              ${this._t('group.revoke_all')}</ha-button>` : ''}
           </div>${isAdmin && this._address.section === 'automations' ? html`
             ${(() => {
               const saved = entry.members.map(member => (this._items?.reaction || []).find(item =>
                 item.object_id === member.reaction_id));
               return saved.every(Boolean) ? html`${this._renderGroupFields(entry, saved)}
-                ${addMemberDraft(saved) ? html`<button
-                  @click=${() => this._startGroupMember(entry)}>${this._t('group.add_member')}</button>` : ''}` : '';
+                ${addMemberDraft(saved) ? html`<ha-button
+                  @click=${() => this._startGroupMember(entry)}>${this._t('group.add_member')}</ha-button>` : ''}` : '';
             })()}
-            <label>${this._t('group.rename')}<input
+            <label>${this._t('group.rename')}<ha-input
               .value=${this._groupLabels[entry.key] ?? entry.label}
               @input=${event => { this._groupLabels = {...this._groupLabels,
-                [entry.key]: event.target.value}; }}></label>
-            <button @click=${() => this._stageGroupRename(entry)}>${this._t('stage_rename')}</button>` : ''}
+                [entry.key]: event.target.value}; }}></ha-input></label>
+            <ha-button @click=${() => this._stageGroupRename(entry)}>${this._t('stage_rename')}</ha-button>` : ''}
           ${this._errors.filter(error => entry.members.some(member =>
             member.reaction_id === error.object_id)).map(error => html`<p role="alert">
-              ${this._errorObject(error)} ${this._errorText(error)}</p>`)}</article>`)}</div>`)}`
+              ${this._errorObject(error)} ${this._errorText(error)}</p>`)}</ha-card>`)}</div>`)}`
         : html`<p class="hint">${this._t('no_automations')}</p>`}
-    </section>`;
+    </ha-card>`;
   }
 
   _renderAuthority() {
@@ -2884,35 +2972,35 @@ class HeimaV3Panel extends LitElement {
     const affected = authority.current_grants.filter(grant => removed.has(grant.granted_by_person_id));
     const changed = selected.length !== authority.person_ids.length ||
       selected.some(id => !authority.person_ids.includes(id));
-    return html`<section class="object-list"><h3>${this._t('consent_authority')}</h3>
+    return html`<ha-card class="object-list"><h3>${this._t('consent_authority')}</h3>
       <p class="hint">${this._t('authority_help')}</p>
-      ${people.map(person => html`<label><input type="checkbox"
+      ${people.map(person => html`<label><ha-checkbox aria-label=${person.object_id}
         .checked=${selected.includes(person.object_id)}
-        @change=${event => this._setAuthorityPerson(person.object_id, event.target.checked)}>
+        @change=${event => this._setAuthorityPerson(person.object_id, event.target.checked)}></ha-checkbox>
         ${person.object_id}</label>`)}
       ${affected.map(grant => html`<label>${this._t('grant_disposition', {id: grant.reaction_id})}
-        <select .value=${this._dispositionChoices[`${grant.reaction_id}\0${grant.granted_by}`] || ''}
+        <ha-select .value=${this._dispositionChoices[`${grant.reaction_id}\0${grant.granted_by}`] || ''}
           @change=${event => this._setDisposition(grant, event.target.value)}>
           <option value="">${this._t('choose_disposition')}</option>
           <option value="retain_current_consent">${this._t('retain_current_consent')}</option>
           <option value="revoke_current_consent">${this._t('revoke_current_consent')}</option>
-        </select></label>`)}
-      <button ?disabled=${!changed || requiredDispositions(authority, selected,
+        </ha-select></label>`)}
+      <ha-button ?disabled=${!changed || requiredDispositions(authority, selected,
         this._dispositionChoices) === null}
         @click=${() => this._prepareAction('stage_authority')}>
-        ${this._t('stage_authority')}</button>
-    </section>`;
+        ${this._t('stage_authority')}</ha-button>
+    </ha-card>`;
   }
 
   _renderTodo() {
     const items = this._todo?.items || [];
-    return html`<section class="object-list">${items.length ? html`<div class="cards">${items.map(item => html`
-      <article class="auto"><div class="hd"><span class="pill held">${this._t(
+    return html`<ha-card class="object-list">${items.length ? html`<div class="cards">${items.map(item => html`
+      <ha-card class="auto"><div class="hd"><span class="pill held">${this._t(
         'mode.authorized_awaiting_household_consent')}</span><strong>${item.display_name}</strong></div>
         <div>${this._t('why.authorized_awaiting_household_consent')}</div>
-        <div class="actions"><button class="primary" @click=${() => this._prepareAction('grant', item)}>
-          ${this._t('grant_consent')}</button></div>
-      </article>`)}</div>` : html`<p class="hint">${this._t('no_consent_requests')}</p>`}</section>`;
+        <div class="actions"><ha-button class="primary" @click=${() => this._prepareAction('grant', item)}>
+          ${this._t('grant_consent')}</ha-button></div>
+      </ha-card>`)}</div>` : html`<p class="hint">${this._t('no_consent_requests')}</p>`}</ha-card>`;
   }
 
   _renderActionDialog() {
@@ -2933,10 +3021,10 @@ class HeimaV3Panel extends LitElement {
         {name: pending.item?.display_name || ''})}</p>`}
       ${this._actionError ? html`<p role="alert">${this._t('action_rejected',
         {code: this._actionError})}</p>` : ''}
-      <div class="actions"><button ?disabled=${this._busyAction} @click=${() => { this._pendingAction = null; }}>
-        ${this._t('cancel')}</button>
-      ${pending.results ? '' : html`<button class="primary" ?disabled=${this._busyAction}
-        @click=${() => this._confirmAction()}>${this._t('confirm_action')}</button>`}</div>
+      <div class="actions"><ha-button ?disabled=${this._busyAction} @click=${() => { this._pendingAction = null; }}>
+        ${this._t('cancel')}</ha-button>
+      ${pending.results ? '' : html`<ha-button class="primary" ?disabled=${this._busyAction}
+        @click=${() => this._confirmAction()}>${this._t('confirm_action')}</ha-button>`}</div>
     </section></div>`;
   }
 
@@ -2962,7 +3050,7 @@ class HeimaV3Panel extends LitElement {
       : healthBanner(health, roles, panelBundleId, this._session?.panel_bundle_id);
     if (state === 'unreachable') return html`
       <main class="center" role="alert"><h1>${this._t('unreachable')}</h1>
-        <button @click=${() => this._loadSession()}>${this._t('retry')}</button></main>`;
+        <ha-button @click=${() => this._loadSession()}>${this._t('retry')}</ha-button></main>`;
     const automations = this._overview?.automations || [];
     const active = automations.filter(item => item.mode === 'automatic').length;
     const todoCount = this._todo?.items?.length || 0;
@@ -2984,8 +3072,8 @@ class HeimaV3Panel extends LitElement {
           <a href="/heima/system/health" @click=${event => {
             event.preventDefault(); this._navigate('system', 'health');
           }}>${this._t('system_health')}</a>` : ''}
-        ${banner === 'panel_outdated' ? html`<button @click=${() => window.location.reload()}>
-          ${this._t('reload_page')}</button>` : ''}</div>` : ''}
+        ${banner === 'panel_outdated' ? html`<ha-button @click=${() => window.location.reload()}>
+          ${this._t('reload_page')}</ha-button>` : ''}</div>` : ''}
       ${isAdmin ? this._renderChanges() : ''}
       <div class="layout ${this._hasInspector(section, isAdmin) ? '' : 'single-column'}"><main>
         <h2>${this._t(section)}</h2>
@@ -2995,17 +3083,19 @@ class HeimaV3Panel extends LitElement {
           ? html`<div class="banner" role="status">${this._t('setup_current',
             {step: this._t(section), order: setupSections.indexOf(section) + 1})}</div>` : ''}
         ${section !== 'system' && this._readError ? html`<p role="alert">${this._t('load_error')}
-          <button @click=${() => this._loadPanelReads()}>${this._t('retry')}</button></p>` : ''}
+          <ha-button @click=${() => this._loadPanelReads()}>${this._t('retry')}</ha-button></p>` : ''}
         ${isAdmin && section === 'system' ? html`
-          <nav><button @click=${() => this._navigate('system', 'health')}>${this._t('system_health')}</button>
-            <button @click=${() => this._navigate('system', 'info')}>${this._t('system_info')}</button></nav>
-          ${this._address.type === 'health' ? this._renderHealth() : this._renderInfo()}
-          ${this._renderDiagnosticsDownload()}`
+          <nav><ha-button @click=${() => this._navigate('system', 'health')}>${this._t('system_health')}</ha-button>
+            <ha-button @click=${() => this._navigate('system', 'info')}>${this._t('system_info')}</ha-button>
+            <ha-button @click=${() => this._navigate('system', 'guard_profile')}>${this._t('system_guard_profiles')}</ha-button></nav>
+          ${this._address.type === 'guard_profile' ? this._renderAdmin('system')
+            : this._address.type === 'health' ? this._renderHealth() : this._renderInfo()}
+          ${this._address.type === 'guard_profile' ? '' : this._renderDiagnosticsDownload()}`
           : !isAdmin && state === 'unconfigured' ? html`<div class="empty"><p>${this._t('unconfigured_public')}</p></div>`
           : section === 'overview' ? html`
             ${isAdmin && this._setupStep ? html`<div class="empty"><p>${this._t('setup_intro')}</p>
               <p>${setupSections.map(step => this._t(step)).join(' → ')}</p>
-              <button @click=${() => this._startSetup()}>${this._t('continue_setup')}</button></div>` : ''}
+              <ha-button @click=${() => this._startSetup()}>${this._t('continue_setup')}</ha-button></div>` : ''}
             ${this._renderAutomations(roles)}`
             : section === 'todo' ? this._renderTodo()
               : section === 'automations' ? html`${this._renderAutomations(roles)}
@@ -3013,7 +3103,7 @@ class HeimaV3Panel extends LitElement {
                 : section === 'people' ? html`${this._renderAdmin(section)}${this._renderAuthority()}`
                   : this._renderAdmin(section)}
       </main>${this._hasInspector(section, isAdmin)
-        ? html`<aside>${this._renderInspector()}</aside>` : ''}</div>
+        ? html`<aside><ha-card class="form-card">${this._renderInspector()}</ha-card></aside>` : ''}</div>
       ${this._renderActionDialog()}
       ${this._toast ? html`<div class="toast" role="status">${this._toast}</div>` : ''}</div>`;
   }
@@ -3035,21 +3125,19 @@ class HeimaV3Panel extends LitElement {
     .chip.degraded .dot { background:var(--warning-color); } .chip.error .dot { background:var(--error-color); }
     .chip.todo .dot { background:var(--primary-color); }
     nav { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--divider-color); }
-    button { color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:6px 12px; cursor:pointer; font:inherit; font-size:.87rem; font-weight:500; }
-    button.primary { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
-    .auto .actions button:first-child { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
+    ha-button { margin:2px; }
     .change-summary { width:100%; text-align:left; }
     .goal-steps { margin-bottom:12px; } .goal-steps nav { margin-bottom:12px; }
-    button:disabled { opacity:.45; cursor:default; }
-    button:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
+    ha-button:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
     nav .tab { border:0; border-radius:0; background:none; color:var(--secondary-text-color); font-size:.95rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:8px 14px; border-bottom:3px solid transparent; margin-bottom:-1px; }
     nav .tab[aria-selected="true"] { color:var(--primary-text-color); border-bottom-color:var(--primary-color); }
     .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
     .layout.single-column { grid-template-columns:minmax(0,1fr); }
     main, aside { min-width:0; }
     aside, .empty, .object-list, .change-set, .suggestions { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:16px; }
-    aside { position:sticky; top:0; max-height:100vh; overflow:auto; }
-    .object-list { margin-bottom:14px; } .object-list button { margin:0 6px 6px 0; }
+    aside { position:sticky; top:0; max-height:100vh; overflow:auto; padding:0; }
+    .form-card { display:block; padding:16px; }
+    .object-list { margin-bottom:14px; } .object-list ha-button { margin:0 6px 6px 0; }
     .suggestions { margin-bottom:14px; } .suggestion-group { border-top:1px solid var(--divider-color); padding:10px 0; }
     .suggestion { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
     .suggestion strong { margin-right:auto; } .suggestion p { width:100%; margin:0; }
@@ -3073,17 +3161,18 @@ class HeimaV3Panel extends LitElement {
     .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 0; border-bottom:1px solid var(--divider-color); }
     .row:last-child { border-bottom:0; } .row .nm { margin-right:auto; min-width:0; }
     label { display:block; margin:10px 0; font-size:.9rem; }
-    input, select { box-sizing:border-box; width:100%; padding:7px; margin-top:4px; color:var(--primary-text-color); background:var(--primary-background-color); border:1px solid var(--divider-color); border-radius:6px; font:inherit; }
-    input[type=checkbox] { width:auto; margin-right:8px; }
+    ha-input, ha-select { display:block; width:100%; margin-top:4px; }
+    ha-checkbox, ha-switch { margin-right:8px; }
+    ha-expansion-panel > summary { display:none; }
     fieldset { border:1px solid var(--divider-color); border-radius:8px; margin:12px 0; min-width:0; }
     legend { font-size:.9rem; } .array-item { border-bottom:1px solid var(--divider-color); padding-bottom:8px; }
     .field-error { display:block; color:var(--error-color); font-size:.8rem; margin-top:3px; }
-    aside > button { margin:8px 8px 0 0; }
+    aside > ha-button { margin:8px 8px 0 0; }
     .dialog-backdrop { position:fixed; inset:0; z-index:10; background:var(--mdc-dialog-scrim-color, rgba(0,0,0,.45)); display:grid; place-items:center; padding:16px; }
     .action-dialog { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:14px; padding:18px; width:min(420px,100%); box-sizing:border-box; display:flex; flex-direction:column; gap:14px; box-shadow:0 18px 50px rgba(0,0,0,.25); }
     .action-dialog h2, .action-dialog p { margin:0; }
     .toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:11; max-width:calc(100% - 32px); padding:8px 14px; border-radius:8px; background:var(--primary-text-color); color:var(--card-background-color); font-size:.85rem; }
-    .change-set .actions, .change-set > button { margin-top:8px; }
+    .change-set .actions, .change-set > ha-button { margin-top:8px; }
     .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
     .preview ul { padding-left:20px; }
