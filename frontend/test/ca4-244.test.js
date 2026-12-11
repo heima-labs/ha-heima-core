@@ -148,6 +148,29 @@ test('CA4-244/S11: Actuator falls back to HA entity name', () => {
   assert.equal(instance._goalChannelChoices(instance._draftNeeds[0])[0].label, 'Desk lamp');
 });
 
+test('CA4-244/S12: goal step choices distinguish channels and omit a single-channel suffix', () => {
+  const instance = panel([light('two', ['left', 'right']), light('one')]);
+  assert.deepEqual(instance._goalChannelChoices(instance._draftNeeds[0]).map(choice => choice.label),
+    ['Lamp two · left', 'Lamp two · right', 'Lamp one']);
+  assert.match(markup(instance._renderGoalNeedCards()), /Lamp two · left.*Lamp two · right/s);
+});
+
+test('goal Review stays rendered while edited needs reload', async () => {
+  for (const [path, value] of [['/display_name', 'New name'],
+    ['/reaction_id', 'renamed_light']]) {
+    const instance = panel();
+    await instance._loadDraftNeed();
+    instance._goalStep = instance._draftNeeds.length;
+    assert.match(markup(instance._renderInspector()), /FORM/);
+    let queries = 0;
+    instance.hass.callWS = message => message.type === 'heima/v3/goals/list'
+      ? (++queries, new Promise(() => {})) : Promise.resolve({errors: []});
+    instance._setField(path, value);
+    assert.equal(queries, 1);
+    assert.match(markup(instance._renderInspector()), /FORM/, path);
+  }
+});
+
 test('goal heading names the Room and full form waits for needs', () => {
   const instance = panel();
   instance._draftNeedsLoading = true;

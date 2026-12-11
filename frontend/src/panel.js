@@ -1228,13 +1228,14 @@ class HeimaV3Panel extends LitElement {
     const binding = {reaction_id: payload.reaction_id, room_id: payload.subject.room_id};
     if (!this._needMatchesDraft(this._draftNeedBinding)) this._draftNeed = null;
     this._draftNeedBinding = binding;
-    this._draftNeedsLoading = !!draft.goalLabel;
+    this._draftNeedsLoading = !!draft.goalLabel && !draft.needsAnswered;
     const edit = makeEdit('reaction', payload.reaction_id, payload);
     try {
       const response = await this.hass.callWS({type: 'heima/v3/goals/list',
         room_id: payload.subject.room_id,
         change_set: changeSet(this._baseGeneration, putEdit(this._edits, edit))});
       if (serial !== this._needSerial || !this._needMatchesDraft(binding)) return;
+      this._draft = {...this._draft, needsAnswered: true};
       if (response.errors?.length || response.goals == null) {
         this._draftNeed = null; this._draftNeeds = []; this._draftNeedsLoading = false; return;
       }
@@ -1249,6 +1250,7 @@ class HeimaV3Panel extends LitElement {
         if (choices.length === 1) { this._bindGoalNeedChoice(need, choices[0]); break; }
       }
     } catch { if (serial === this._needSerial && this._needMatchesDraft(binding)) {
+      this._draft = {...this._draft, needsAnswered: true};
       this._draftNeed = null; this._draftNeeds = []; this._draftNeedsLoading = false;
     } }
   }

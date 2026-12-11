@@ -199,7 +199,8 @@ export function memberChannelChoices(member, subject, descriptor, items = {}, ed
       pair.channel_kind === channel.channel_kind &&
       pair.actuation_adapter_id === channel.actuation_adapter_id)).map(channel => ({
       actuator_id: item.id, controlled_channel: channel.controlled_channel,
-      label: item.definition.display_name || haName(item.definition.entity_id) || item.id,
+      label: `${item.definition.display_name || haName(item.definition.entity_id) || item.id}${
+        channels.length > 1 ? ` · ${channel.controlled_channel}` : ''}`,
     }));
   });
   if (member.actuator_id && !choices.some(choice => choice.actuator_id === member.actuator_id &&
@@ -207,7 +208,8 @@ export function memberChannelChoices(member, subject, descriptor, items = {}, ed
     const selected = candidateObjects('actuator', items, edits).find(item =>
       item.id === member.actuator_id)?.definition;
     choices.push({actuator_id: member.actuator_id, controlled_channel: member.controlled_channel,
-      label: selected?.display_name || haName(selected?.entity_id) || member.actuator_id});
+      label: `${selected?.display_name || haName(selected?.entity_id) || member.actuator_id}${
+        (selected?.channels?.length || 0) > 1 ? ` · ${member.controlled_channel}` : ''}`});
   }
   return choices;
 }

@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `864d558f`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `5cb704b6`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -114,35 +114,32 @@ HEAD changes.
   needs loading are covered. Node 237 passed; e2e 6/6; V3 gate 6,410 passed,
   two skipped, all blocking checks passed. C-08 mutmut exempt: the staging
   change moves the unchanged one-member rule into descriptor metadata.
+- GOAL-STEPS-FIX restores multi-channel choice suffixes and keeps Review visible
+  during goal needs reloads. Node 240 passed; e2e 6/6; V3 gate 6,410 passed, two skipped.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-STEPS (CA4-244), complete (2026-12-11)
+## Current slice — GOAL-STEPS-FIX (CA4-244 S12), complete (2026-12-11)
 
-Base `30738d2d`, planning `864d558f`. User superseded the queued UI-2c slice.
-Changed `frontend/src/{panel,forms}.js`, en/it locales, Node tests, E2 selector,
-descriptor and routine staging, Python descriptor test, panel bundle/build
-record and CA4 reconciliation. `npm test`: 237 passed; `npm run build`: pass;
+Base `31cabb61`, planning `5cb704b6`. Scoped to frontend forms/panel, Node
+tests, panel bundle/build record and this handoff. New tests failed on the base:
+multi-channel labels omitted the suffix; an edit at Review hid the full form
+while `goals/list` was pending. `npm test`: 240 passed; `npm run build`: pass;
 `npm run e2e`: 6/6; `bash scripts/v3_gates.sh CA4-244`: 6,410 passed,
-two skipped, Ruff, mypy, economy and diff check passed. The informational
-coverage checker sees S10's Python mark; S1–S9/S11 are Node-only. No open spec
-question or approved implementation decision. Next: start UI-2c in a new
-session with `v3-slice-start`; do not combine it with this slice.
+two skipped; Ruff, mypy, economy and diff checks passed. Spec coverage is
+informational: S1–S9/S11/S12 have Node tests. C-08 mutmut exempt: panel-only,
+no staging rule. No open spec question or unresolved decision. Next: start
+UI-2c in a new session with `v3-slice-start`.
 
-Spec digest: L8 §5.6 V3: steps are needs plus Review; counter includes met
-needs. Channel step name is unique translated `channel_kind` labels from
-`member_channel_pairs` for its intent, joined by locale disjunction. A choice
-is one Actuator channel pair, active or pending add, labeled by effective name.
-One choice binds an empty member immediately; several choices require "Use this";
-set members never rebind. No choice keeps suggestions and HA-entity creation.
-Binding edits the Reaction draft only (§6.4). L8 §6.1: group split appears
-with at least two bound members; single-member timing paths split automatically
-with notice, otherwise together/each choice defaults to each. L8 §13:
-descriptor projects `single_member_timing_paths`. L8 §5.6 V2: heading names
-Room. L2 §2.7: Room, Sensor and Actuator effective name uses HA area/entity
-current name before id. Review: `reviews/CA4-244.md` S1–S11. No open spec gap.
+Spec digest: L8 §5.6 V3 "Choices" and §6.6 "Actuator channel fields": a
+channel choice uses the Actuator effective name (L2 §2.7) and, when its
+definition has more than one channel, ` · <controlled_channel>`. Goal steps
+use the same label. CA4-244 review S12 covers two light channels and a
+single-channel Actuator. Review impact: loading hides the full form only until
+the first `goals/list` answer for a new goal draft; later draft edits keep
+the current steps and form visible while a reload is pending.
 
 ## Previous slice — UI-2b (CA4-243 V1 and review findings), complete (2026-12-11)
 

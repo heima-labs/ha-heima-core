@@ -114,8 +114,17 @@ test('CA4-231 labels and Zone and casa subjects follow channel scope', () => {
   assert.equal(memberChannelChoices(member, room('cucina'), channelDescriptor, items)[0].label,
     'Lamp one');
   assert.deepEqual(memberChannelChoices(member, {scope: 'zone', zone_id: 'home'},
-    channelDescriptor, items).map(item => item.label), ['Lamp two', 'Lamp two']);
+    channelDescriptor, items).map(item => item.label), ['Lamp two · left', 'Lamp two · right']);
   assert.equal(memberChannelChoices(member, {scope: 'casa'}, channelDescriptor, items).length, 3);
+});
+
+test('CA4-244/S12: selected out-of-filter member retains its channel label', () => {
+  const channels = ['left', 'right'].map(controlled_channel => ({channel_kind: 'light',
+    actuation_adapter_id: 'ha_light_v1', controlled_channel}));
+  const selected = {...member, actuator_id: 'two', controlled_channel: 'right'};
+  const choices = memberChannelChoices(selected, room('cucina'), channelDescriptor,
+    {actuator: [actuator('two', 'studio', channels)]});
+  assert.deepEqual(choices.map(choice => choice.label), ['Lamp two · right']);
 });
 
 test('CA4-216/S3-S5: reference choices include staged producers and named objects', () => {
