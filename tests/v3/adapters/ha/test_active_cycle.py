@@ -2,14 +2,15 @@
 
 import asyncio
 import json
+import sys
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from sqlite3 import connect
 from threading import Event
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -122,6 +123,69 @@ from tests.v3.support.first_start_builders import (
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress
 from tests.v3.support.successor_builders import successor_edit
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("close_before_start", [False, True])
+async def test_cycle_waits_for_ha_start_or_closes_cleanly(
+    tmp_path, close_before_start, monkeypatch
+):
+    const = ModuleType("homeassistant.const")
+    const.EVENT_HOMEASSISTANT_STARTED = "homeassistant_started"
+    monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
+    monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+    runtime = await start_ha_runtime(tmp_path / "cycle-start.sqlite3")
+    states = sample_states()
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="cycle-start-install",
+        change_set_fingerprint="cycle-start-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    unsubscribe_started = Mock()
+    bus = SimpleNamespace(async_listen_once=Mock(return_value=unsubscribe_started))
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=False, bus=bus
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    owner.run_once = AsyncMock()
+    try:
+        owner.request_cycle()
+        await owner._task
+        assert owner._pending
+        assert not owner._blocked
+        owner.run_once.assert_not_awaited()
+        bus.async_listen_once.assert_called_once()
+        assert bus.async_listen_once.call_args.args[0] == "homeassistant_started"
+        owner.request_cycle()
+        await owner._task
+        bus.async_listen_once.assert_called_once()
+
+        if close_before_start:
+            deadline = FusionDeadline("dwell", 1.0, 1, "generation")
+            owner._request_deadline("fusion", deadline)
+            await owner._task
+            owner.run_once.assert_awaited_once_with(deadline=("fusion", deadline))
+            assert owner._pending
+            bus.async_listen_once.assert_called_once()
+            await owner.aclose()
+            assert owner._task.done()
+            unsubscribe_started.assert_called_once_with()
+        else:
+            hass.is_running = True
+            bus.async_listen_once.call_args.args[1](None)
+            await owner._task
+            owner.run_once.assert_awaited_once_with(deadline=None)
+            assert not owner._pending
+            assert not owner._blocked
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio

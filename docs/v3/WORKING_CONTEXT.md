@@ -112,38 +112,33 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-GOAL-FLOW (CA4-229, CA4-242), awaiting e2e
+## Current slice — FIX-CYCLE-START, complete (2026-12-11)
 
-Base `cfe914f6`, planning `fb220de0`. UI-1 is committed. Uncommitted files:
-`frontend/src/{panel,forms}.js`, `frontend/test/{onb3,recipient,schema-renderer}.test.js`,
-`tests/v3/adapters/ha/test_recipient_generation.py`, `frontend/e2e/panel.spec.js`,
-built bundle and record, this file, CA4 reconciliation. Preserve unrelated
+Base `5c7fc9c5`, planning `fb220de0`. Preserve unrelated untracked
 `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
+The preceding FIX-GOAL-FLOW context was stale: its listed files were committed
+at base; Git has no tracked changes from that slice.
 
-E2: a goal Actuator fills the first matching intent member or adds it; the
-channel select marks its option selected. New Reaction IDs are editable in both
-renderers. E3: Person selection adds `ha_user_id` only to drafts that own it;
-the extra Recipient key had caused `required` at `/payload`. Node regressions
-failed on base; a Python test confirms that staging error. E2/E3 are enabled.
-No backend or public HA contract changed.
+A requested ordinary cycle while HA is not running keeps `_pending`, listens
+once for `EVENT_HOMEASSISTANT_STARTED`, then drains when running. Deadlines
+still run independently; close removes the listener. The runtime invariant
+guard and real-failure `_blocked` path are unchanged. Changed files:
+`adapters/ha/active_cycle.py`, `tests/v3/adapters/ha/test_active_cycle.py`,
+and this handoff. No public HA or persisted contract changed.
 
-`npm run build`: passed. Three `npm run e2e` runs: the first two timed out on
-the read-only Reaction ID, leaving E3's Person unapplied; the third passed E1,
-E2, E3 untouched Administrator, E3 Recipient, E4, E5 (6 tests). `npm test`:
-208 passed. `bash scripts/v3_gates.sh CA4-229 CA4-242`: 6,406 passed, 2
-skipped; Ruff, mypy, economy, diff and compound decisions passed. Spec coverage
-informational (UI scenarios lack pytest marks). C-08 exempt: panel flow and
-presentation. No open spec question or new approved implementation decision.
-Next: Claude reviews the uncommitted diff and e2e evidence, then commits with
-DCO sign-off.
+Regression failed on base because `_pending` was cleared. The start and close
+cases pass; the close case also verifies deadline execution while waiting.
+Active-cycle tests: 105 passed. Full `bash scripts/v3_gates.sh`: 6,408 passed,
+2 skipped; Ruff format/check, mypy, economy, diff and compound checks passed.
+Compound decisions on changed lines: 0. C-08 exempt: HA cycle scheduling, no
+persistence-integrity, safety or authority change. `npm run e2e` not run (no
+panel flow); Claude runs it after the commit. Next: Claude runs e2e against
+the committed fix; the next slice starts in a new chat.
 
-Spec digest: L8 §6.5 Goal device needs (CA4-229): each indexed intent needs a
-matching Actuator channel; the member fields are Actuator channel fields in the
-Reaction. L8 §6.6 Producer fields: creation return fills the consumer field.
-CA4-242 §6.6 D5: errors follow field change or save; form-level errors name
-their cause. UI-1 nested heading/Back/Add name the actual consumer; Room only
-for Room subjects. CA4-243 §5.6: house words, named HA pickers, engine fields
-in Advanced, action descriptor labels.
+Spec digest: L0 §4.6 Progressive re-seed: a new complete HA intake establishes
+a `CycleInputBarrier` with valid source health; an unavailable device does not
+delay intake. The spec does not require the engine to block before HA start.
+No open spec question or new approved implementation decision.
 
 ## Previous slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
 

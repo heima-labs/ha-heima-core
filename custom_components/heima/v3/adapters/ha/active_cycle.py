@@ -302,6 +302,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._maintenance_suspended = False
         self._reader = HASensorReader(hass.states)
         self._task: asyncio.Task[None] | None = None
+        self._started_unsubscribe: Callable[[], None] | None = None
         self._writer_task: asyncio.Task[None] | None = None
         self._writer_requested = False
         self._unsubscribe: Callable[[], None] | None = None
@@ -662,7 +663,16 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         while (self._pending or self._deadlines) and not self._closed:
             deadline = None
             if self._pending:
-                self._pending = False
+                if self._hass.is_running:
+                    self._pending = False
+                    if self._started_unsubscribe is not None:
+                        self._started_unsubscribe()
+                        self._started_unsubscribe = None
+                elif self._deadlines:
+                    deadline = self._deadlines.pop(0)
+                else:
+                    self._wait_for_ha_start()
+                    return
             else:
                 deadline = self._deadlines.pop(0)
             try:
@@ -676,6 +686,17 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             except Exception:
                 self._blocked = True
                 _LOGGER.exception("Heima V3 active HA cycle blocked")
+
+    def _wait_for_ha_start(self) -> None:
+        if self._started_unsubscribe is not None:
+            return
+
+        def resume(_event: object) -> None:
+            self._started_unsubscribe = None
+            self.request_cycle()
+
+        started_event = import_module("homeassistant.const").EVENT_HOMEASSISTANT_STARTED
+        self._started_unsubscribe = self._hass.bus.async_listen_once(started_event, resume)
 
     async def run_once(self, *, deadline: tuple[str, FusionDeadline] | None = None) -> None:
         """Admit staged Actuator and Sensor observations before the input barrier."""
@@ -857,6 +878,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
 
     async def aclose(self) -> None:
         self._closed = True
+        if self._started_unsubscribe is not None:
+            self._started_unsubscribe()
+            self._started_unsubscribe = None
         self._retention_unsubscribe()
         self._retention_maintenance.close()
         if self._authority_unsubscribe is not None:
