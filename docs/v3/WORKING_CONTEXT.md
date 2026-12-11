@@ -112,34 +112,35 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — UI-2b (CA4-243 V1 and review findings), in progress (2026-12-11)
+## Current slice — UI-2c (CA4-243 V1 declarative HA controls), not started (2026-12-11)
 
-Base `c7228f2e`, planning `fb220de0`. Only unrelated `audit.json`,
-`audit_home.json`, and `docs/assets/heima-avatar-kit/` were untracked at start.
-Panel controls changed to HA button, input, select, checkbox, expansion panel,
-and card. The sole retained native control is the top section tab button; no
-file input exists. HA select options and selected values are synchronized in
-`updated`. Goal steps use intent or Presence sensor labels; goal channel flow
-has no member index path. Guard profiles are on a third System page, with
-Automations list membership and addresses changed. E2e selectors updated.
-Changed files: `frontend/src/{panel,forms,addresses}.js`, en/it locales,
-panel bundle/build record, e2e and Node tests, this handoff and CA4 row.
-`npm test`: 224 passed; `npm run build`: passed. Final
-`bash scripts/v3_gates.sh CA4-243`: 6,410 passed, 2 skipped; Ruff format/check,
-mypy, economy, diff and compound checks passed. An earlier full run had one
-unchanged active-cycle test fail; it passed alone and in the final full run.
-CA4-243 spec coverage is INFO: S1–S7 lack Python markers; Node tests cover
-panel scenarios. C-08 exempt: panel presentation. `npm run e2e` not run here
-(Chromium cannot start in this sandbox). No open spec question or new approved
-decision. No backend, websocket, staging, or persisted schema change. Next:
-Claude reviews this uncommitted diff, runs e2e outside the sandbox, then makes
-the DCO commit with coverage and exemption notes. Preserve unrelated untracked
-`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/`.
+Base `4bcabe41`, planning `fb220de0`. Goal: remove `_syncHaControls` in
+`frontend/src/panel.js`, which runs on every `updated()` and patches HA
+controls after render: labels from text nodes, `ha-select` options from child
+`<option>` elements plus a `selected`→`change` listener, `aria-label` on the
+inner `input` in the `wa-input` and checkbox shadow DOM, `ha-button`
+`appearance` from the `primary` class, and `ha-expansion-panel` `header` from
+`<summary>`. Set each value declaratively in the templates. The e2e spec
+checks `ha-checkbox` with `force: true` (3 places in `frontend/e2e/panel.spec.js`);
+remove `force` once the checkbox has an accessible label. No backend,
+websocket, staging or persisted schema change. Next: Codex runs UI-2c from
+Claude's prompt; e2e needs developer-approved full access for this slice.
 
-Spec digest: L8 §5.6 V1 uses named HA controls; V2 keeps engine objects in
-Advanced or System; V3 uses a named step per need then Review. L8 §6.5 goal
-needs skip bundle members without channel needs. §6.6 nested forms return to
-their Reaction consumer. L8 §6.3 Preview does not mutate the change set.
+Spec digest: L8 §5.6 V1: panel controls are HA frontend components; every
+control has an accessible name, its field label (§5.3), also for HA pickers.
+V5: one filled primary button per form or card; others outlined. No open spec
+question or new approved decision.
+
+## Previous slice — UI-2b (CA4-243 V1 and review findings), complete (2026-12-11)
+
+Commit `4bcabe41`, base `c7228f2e`, planning `fb220de0`. Native panel controls
+became HA button, input, select, checkbox, expansion panel and card (only the
+top section tab button stays native). Need steps are named; skipped-member
+goal binding fixed; guard profiles moved to a third System page. `npm test`
+224 passed; build passed; full `v3_gates.sh CA4-243` 6,410 passed, 2 skipped;
+`npm run e2e` 6/6 (run by Claude outside the sandbox). C-08 exempt: panel
+presentation. Pushed and deployed to prod 2026-12-11 09:58Z with no errors.
+Debt carried to UI-2c: `_syncHaControls`.
 
 ## Previous slice — FIX-CYCLE-START, complete (2026-12-11)
 
@@ -174,13 +175,6 @@ No open spec question or new approved implementation decision.
 Base `7e287ac0`, planning `89692bf2`. Goal Locations and System Health were
 fixed in `3520d724`; full gate: 6,405 passed, 2 skipped. The E2E contract and
 Playwright dependency followed in `d14b378b` and `c794dcc7`.
-
-## Previous slice — GOAL-3 (CA4-239 D3 amended; F2), complete (2026-12-10)
-
-Base `30b85269`, planning `b41f629b`. Goals expose guard defaults and new Room
-profiles copy them; generic preview dependency suppression. Full gate: 6,391
-passed, two skipped; Ruff, mypy, economy and diff passed. Node: 195 passed;
-build passed. C-08 exempt; C-09(a) covered. S10 passed on clean HA.
 
 ## Relevant decisions and limits
 
