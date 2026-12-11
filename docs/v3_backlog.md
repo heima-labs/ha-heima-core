@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-244 — Goal flow: channel need steps and group choice
+
+**Status:** DONE (2026-12-11; specification readiness). **Severity:** P2 (a met need read "Done" while the Reaction member stayed empty; the step was named by an engine intent; the group checkbox read as a confirmation). **Origin:** developer, 2026-12-11, home panel check (prod `4bcabe41`). **References:** [Layer 8 §5.6, §6.1, §13](specs/v3/layer8_administration_spec.md). **Review:** [CA4-244](specs/v3/reviews/CA4-244.md).
+
+**Problem.** §5.6 V3 says a met need shows as done, but not which Actuator meets it, whether it is bound to the member, how a step is named, or how progress and the group split are shown.
+
+**Approved resolution (2026-12-11).** §5.6 V3: "Step k of n"; a channel step is named by its channel kind label(s); choices are the member channel field's Actuator channel pairs labeled by effective name; one choice and an empty member bind at once with "Change"; several choices are listed with "Use this <kind>"; a set member is never rebound; no choice keeps suggestions and "Create from an HA entity". §6.1 groups: the split is offered only with two or more chosen members; a one-member configuration splits automatically with a notice; otherwise "together" or "each on its own", default each on its own, never a required confirmation. §13: new `single_member_timing_paths` in `reactions/descriptors`. Overlap: reuses the member channel field and the nested-creation binding. No V3 runtime test ran.
+
 #### CA4-243 — Panel visual system
 
 **Status:** DONE (2026-12-10; specification readiness). **Severity:** P2 (the clean-HA review showed engine fields and terms on every form, ids as titles, one card per object kind, flat button hierarchy). **Origin:** developer, 2026-12-10, panel design review (artifact "Heima panel review", build `3520d724`). **References:** [Layer 8 §5, §6.5, §6.6, §12](specs/v3/layer8_administration_spec.md). **Review:** [CA4-243](specs/v3/reviews/CA4-243.md).

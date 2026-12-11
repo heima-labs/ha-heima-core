@@ -288,7 +288,27 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   what the automation does for the house, not as its descriptor id.
 - **V3 Goal flow as steps.** The goal flow (§6.5) shows its steps: one per need (devices), then
   review. Each step has one primary action; a met need shows as done. Nested forms follow §6.6
-  "Nested creation" (CA4-242).
+  "Nested creation" (CA4-242). Steps of a channel need (CA4-244):
+  - **Counter.** The flow shows "Step k of n", n being the needs plus Review; a met step counts.
+  - **Step name.** A channel need step is named by the `channel_kind` label of the channels the
+    translation table pairs with its intent (`choice.channel_kind.<kind>`, §6.6 "Labels"); several
+    kinds are joined by the viewer's locale disjunction; equal kinds appear once. The intent label
+    is not the step name.
+  - **Choices.** A choice is one Actuator channel pair of the member's channel field (§6.6, filtered
+    by the Reaction's subject and the member's `action_intent`), active or pending `add`, labeled by
+    the Actuator's effective name (Layer 2 §2.7). Counting is by pair, not by Actuator.
+  - **Met with one choice.** When the member is empty and exactly one choice exists, the panel binds
+    it to the member at once, as the nested-creation return does (§6.6); the step shows "<step
+    name>: <Actuator name>" and a "Change" action that lists the member's choices.
+  - **Met with several choices.** When the member is empty, the step lists the choices; the primary
+    action is "Use this <step name>", which binds the chosen pair.
+  - **Member already set.** A member the administrator has set is never rebound; the step shows it
+    as in the one-choice case.
+  - **Unmet.** With no choice, the step offers the need's suggestions or "Create from an HA entity"
+    (§6.5, §6.6 "Nested creation").
+
+  A binding is an ordinary edit of the Reaction draft in the session change set: nothing is applied
+  before Apply (§6.4).
 - **V4 Lists first.** Each section starts with what is configured, grouped by Room (no Room last);
   suggestions and "Add" follow. The details column opens only when an item or a form is selected.
   A section with nothing configured shows one sentence and its primary action, not one card per kind.
@@ -321,6 +341,15 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     `ActuationBundle` adds N Reactions, one member each, with the common configuration and the
     `group_label`; each `display_name` is prefilled "<group_label> · <member Actuator label>" and
     stays editable;
+  - in a new Reaction form (CA4-244), the split into one Reaction per member is offered only when
+    the bundle has at least two members with an Actuator chosen. If the configuration admits
+    one member only (the descriptor version's member bound, or a timing path that accepts one
+    member, such as `room_vacancy_return_delay`, Layer 5 §7.0.4, listed in the descriptor's
+    `single_member_timing_paths`, §13), the split is automatic and the form states "<n> automations will be created, one per <member label>", with
+    no control. Otherwise the form asks, in house words, whether the members act together (one
+    all-or-nothing bundle, Layer 5 §7.0.4: a member blocked by a hold blocks the others) or each on
+    its own (one Reaction per member); the default is each on its own. The choice is never a step
+    and never a required confirmation;
   - the form shows the fields common to the members that share one descriptor and version and
     whose configuration is editable (Layer 5 §4.2); a field whose values differ shows "different
     values", and setting a common field adds one `replace` per such member, with the same value.
@@ -1676,7 +1705,9 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   `version`, label key (§12), `requires_household_consent`, `direct_guard_contract`,
   `permitted_direct_envelope`, `legal_action_intents`, `delay_timer_paths` and
   `max_actuation_members` (Layer 5 §3 `RegisteredReactionDescriptor`). Admin-direct forms are built from it; the panel holds no
-  copy of a descriptor. Each descriptor also carries `member_channel_pairs` (CA4-231): one entry per
+  copy of a descriptor. It also returns `single_member_timing_paths` (CA4-244): the
+  `delay_timer_paths` keys whose path accepts one Actuator-channel member only (Initial V3:
+  `room_vacancy_return_delay`, Layer 5 §7.0.4), derived from the descriptor version. Each descriptor also carries `member_channel_pairs` (CA4-231): one entry per
   `legal_action_intents` value, mapping the intent to the list of
   `{channel_kind, actuation_adapter_id}` pairs that the core translation table (Layer 5 §6.0)
   indexes for it, in `(channel_kind, actuation_adapter_id)` order, or to an empty list when the

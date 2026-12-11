@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-243 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-244 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -54,7 +54,8 @@ CA4-232 gives the HA person `entity_id` the person's pseudonym in the Layer 8 §
 needs no map change; CA4-233 defines the Layer 8 §14.1 size share and pseudonym-failure rule and
 needs no map change; CA4-234 adds data-driven retention maintenance to the bounded-storage bullet;
 CA4-235 adds bounded retention metadata to the same bullet; CA4-236 adds the closed degradation
-set to the Health bullet; CA4-237 fixes the Layer 0 §9 probe refresh trigger and needs no map change).
+set to the Health bullet; CA4-237 fixes the Layer 0 §9 probe refresh trigger and needs no map change; CA4-244 defines
+Layer 8 goal-flow channel steps and the group split and needs no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
