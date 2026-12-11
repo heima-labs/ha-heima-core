@@ -1399,17 +1399,20 @@ class HeimaV3Panel extends LitElement {
       <p>${this._t('goal_step_counter', {step: step + 1, total: needs.length + 1})}</p>
       ${needs.map((item, index) => html`<ha-button aria-current=${index === step ? 'step' : 'false'}
         @click=${() => { this._goalStep = index; }}>${this._goalNeedLabel(item)}
-        ${item.met ? this._t('goal_step_done') : ''}</ha-button>`)}
+        ${(item.kind === 'channel' ? !!this._goalNeedMember(item).actuator_id : item.met)
+          ? this._t('goal_step_done') : ''}</ha-button>`)}
       <ha-button aria-current=${step === needs.length ? 'step' : 'false'}
         @click=${() => { this._goalStep = needs.length; }}>${this._t('goal_step_review')}</ha-button></nav>
-      ${need ? html`<div class="suggestions"><h3>${chosen ? `${name}: ${chosen.label}` : name}</h3>
+      ${need ? html`<div class="suggestions"><h3>${chosen ? `${name}: ${chosen.label}`
+        : member && !member.actuator_id && choices.length > 1
+          ? this._t('goal_which', {step: name}) : name}</h3>
       ${member && (changing || (!member.actuator_id && choices.length > 1))
-        ? html`<label>${name}<ha-select .value=${this._goalChoiceStep === step
+        ? html`<ha-select .label=${name} .value=${this._goalChoiceStep === step
           ? String(this._goalChoiceIndex ?? '') : ''}
           @change=${event => { this._goalChoiceStep = step;
             this._goalChoiceIndex = event.target.value === '' ? null : Number(event.target.value); }}>
           <option value=""></option>${choices.map((choice, index) => html`<option value=${index}
-            >${choice.label}</option>`)}</ha-select></label>
+            >${choice.label}</option>`)}</ha-select>
           <ha-button class="primary" ?disabled=${this._goalChoiceStep !== step ||
             this._goalChoiceIndex == null}
             @click=${() => this._bindGoalNeedChoice(need, choices[this._goalChoiceIndex])}>
@@ -2871,7 +2874,8 @@ class HeimaV3Panel extends LitElement {
       {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>`}
       ${this._addedToConsumer ? html`<p role="status">${this._addedToConsumer}</p>` : ''}
-      ${this._draft.kind === 'reaction' && this._draft.descriptor
+      ${this._draft.kind === 'reaction' && this._draft.descriptor &&
+        this._draft.goalLabel !== this._t(this._draft.descriptor.label_key)
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
       ${this._renderGoalNeedCards()}
       ${!this._draft.goalLabel || (!this._draftNeedsLoading &&

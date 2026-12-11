@@ -592,6 +592,7 @@ var ne = {
   goal_needs: "Devices for this goal",
   goal_steps: "Goal steps",
   goal_step_counter: "Step {step} of {total}",
+  goal_which: "Which {step}?",
   goal_use_this: "Use this {step}",
   change: "Change",
   "choice.channel_kind.light": "Light",
@@ -1173,6 +1174,7 @@ var gt = {
   goal_needs: "Dispositivi per questo obiettivo",
   goal_steps: "Passi dell'obiettivo",
   goal_step_counter: "Passo {step} di {total}",
+  goal_which: "Quale {step}?",
   goal_use_this: "Usa questa {step}",
   change: "Cambia",
   "choice.channel_kind.light": "Luce",
@@ -2565,7 +2567,7 @@ function Yt(o, e, t, i) {
 }
 
 // frontend/src/panel.js
-var ki = { en: ne, it: gt }, Ze = "HEIMA_BUNDLE_ID:abbd33e93fb6ab53".slice(16), Xt = {
+var ki = { en: ne, it: gt }, Ze = "HEIMA_BUNDLE_ID:7d89d8e69b63330a".slice(16), Xt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -3663,18 +3665,18 @@ var ki = { en: ne, it: gt }, Ze = "HEIMA_BUNDLE_ID:abbd33e93fb6ab53".slice(16), 
         @click=${() => {
       this._goalStep = p;
     }}>${this._goalNeedLabel(h)}
-        ${h.met ? this._t("goal_step_done") : ""}</ha-button>`)}
+        ${(h.kind === "channel" ? this._goalNeedMember(h).actuator_id : h.met) ? this._t("goal_step_done") : ""}</ha-button>`)}
       <ha-button aria-current=${t === e.length ? "step" : "false"}
         @click=${() => {
       this._goalStep = e.length;
     }}>${this._t("goal_step_review")}</ha-button></nav>
-      ${i ? c`<div class="suggestions"><h3>${d ? `${_}: ${d.label}` : _}</h3>
-      ${r && (u || !r.actuator_id && l.length > 1) ? c`<label>${_}<ha-select .value=${this._goalChoiceStep === t ? String(this._goalChoiceIndex ?? "") : ""}
+      ${i ? c`<div class="suggestions"><h3>${d ? `${_}: ${d.label}` : r && !r.actuator_id && l.length > 1 ? this._t("goal_which", { step: _ }) : _}</h3>
+      ${r && (u || !r.actuator_id && l.length > 1) ? c`<ha-select .label=${_} .value=${this._goalChoiceStep === t ? String(this._goalChoiceIndex ?? "") : ""}
           @change=${(h) => {
       this._goalChoiceStep = t, this._goalChoiceIndex = h.target.value === "" ? null : Number(h.target.value);
     }}>
           <option value=""></option>${l.map((h, p) => c`<option value=${p}
-            >${h.label}</option>`)}</ha-select></label>
+            >${h.label}</option>`)}</ha-select>
           <ha-button class="primary" ?disabled=${this._goalChoiceStep !== t || this._goalChoiceIndex == null}
             @click=${() => this._bindGoalNeedChoice(i, l[this._goalChoiceIndex])}>
             ${this._t("goal_use_this", { step: _ })}</ha-button>` : d ? c`<p>${this._t("goal_step_done")}</p>
@@ -4952,7 +4954,7 @@ var ki = { en: ne, it: gt }, Ze = "HEIMA_BUNDLE_ID:abbd33e93fb6ab53".slice(16), 
       { kind: this._t(`kind.${this._draft.kind}`) }
     )}</h2>`}
       ${this._addedToConsumer ? c`<p role="status">${this._addedToConsumer}</p>` : ""}
-      ${this._draft.kind === "reaction" && this._draft.descriptor ? c`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ""}
+      ${this._draft.kind === "reaction" && this._draft.descriptor && this._draft.goalLabel !== this._t(this._draft.descriptor.label_key) ? c`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ""}
       ${this._renderGoalNeedCards()}
       ${!this._draft.goalLabel || !this._draftNeedsLoading && this._goalStep >= (this._draftNeeds || []).length ? c`
       ${this._groupChoice().show ? this._groupChoice().forced ? c`<p>${this._t("group.automatic_notice", {

@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `5cb704b6`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `74838e2e`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -121,25 +121,26 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-STEPS-FIX (CA4-244 S12), complete (2026-12-11)
+## Current slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
 
-Base `31cabb61`, planning `5cb704b6`. Scoped to frontend forms/panel, Node
-tests, panel bundle/build record and this handoff. New tests failed on the base:
-multi-channel labels omitted the suffix; an edit at Review hid the full form
-while `goals/list` was pending. `npm test`: 240 passed; `npm run build`: pass;
-`npm run e2e`: 6/6; `bash scripts/v3_gates.sh CA4-244`: 6,410 passed,
-two skipped; Ruff, mypy, economy and diff checks passed. Spec coverage is
-informational: S1–S9/S11/S12 have Node tests. C-08 mutmut exempt: panel-only,
-no staging rule. No open spec question or unresolved decision. Next: start
-UI-2c in a new session with `v3-slice-start`.
+Base `609b0d13`, planning `74838e2e`. Scope: panel, en/it locales, Node tests,
+panel bundle/build record and this handoff. S13–S15 Node regressions failed on
+the base for the expected presentation defects, then passed after the panel
+change. `npm test`: 243 passed; `npm run build`: passed (bundle reproducible);
+`npm run e2e`: 6/6. V3 gate `bash scripts/v3_gates.sh CA4-244`: 6,410 passed,
+2 skipped; Ruff, mypy, economy, diff check and compound decisions passed. An
+earlier run failed on macOS `ENFILE` (Docker VM held ~56,000 handles); Docker
+Desktop was restarted and all checks were rerun. No spec gap. Next: UI-2c
+(CA4-243 V1, remove `_syncHaControls`) after the developer's home check;
+the UI-2c prompt must be regenerated (line numbers changed).
 
-Spec digest: L8 §5.6 V3 "Choices" and §6.6 "Actuator channel fields": a
-channel choice uses the Actuator effective name (L2 §2.7) and, when its
-definition has more than one channel, ` · <controlled_channel>`. Goal steps
-use the same label. CA4-244 review S12 covers two light channels and a
-single-channel Actuator. Review impact: loading hides the full form only until
-the first `goals/list` answer for a new goal draft; later draft edits keep
-the current steps and form visible while a reload is pending.
+Spec digest: L8 §5.6 V3 "Met with several choices": with several choices and
+an empty member, heading asks "Which <step name>?" and the select has the
+step name only as its own label, without a second visible caption. "Done
+marker": channel step done only when member bound; generated-producer done
+when its need met. L8 §5.6 V2 last sentence: omit equal descriptor label under
+the goal heading; keep it outside goal flow. CA4-244 review S13–S15 tests
+these cases. §5.6 also retains "Use this <step name>" as the primary action.
 
 ## Previous slice — UI-2b (CA4-243 V1 and review findings), complete (2026-12-11)
 

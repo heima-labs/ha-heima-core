@@ -155,6 +155,42 @@ test('CA4-244/S12: goal step choices distinguish channels and omit a single-chan
   assert.match(markup(instance._renderGoalNeedCards()), /Lamp two · left.*Lamp two · right/s);
 });
 
+test('CA4-244/S13: empty member asks which Light without a second field caption', () => {
+  const instance = panel([light('one'), light('two')]);
+  const view = markup(instance._renderGoalNeedCards());
+  assert.match(view, /<h3>Which Light\?<\/h3>/);
+  assert.match(view, /<ha-select \.label=Light/);
+  assert.doesNotMatch(view, /<label>Light/);
+  assert.match(view, /Step 1 of 2/);
+});
+
+test('CA4-244/S14: channel Done requires binding; met producer retains Done', () => {
+  const instance = panel([light('one'), light('two')]);
+  const firstStep = () => markup(instance._renderGoalNeedCards())
+    .match(/<nav[^>]*>[\s\S]*?<\/nav>/)[0].match(/<ha-button[^>]*>[\s\S]*?<\/ha-button>/)[0];
+  assert.doesNotMatch(firstStep(), /Done/);
+  instance._validateDraft = () => {};
+  instance._bindGoalNeedChoice(instance._draftNeeds[0],
+    instance._goalChannelChoices(instance._draftNeeds[0])[0]);
+  assert.match(firstStep(), /Done/);
+  instance._draftNeeds = [{kind: 'generated_producer', met: true, suggestion_keys: []}];
+  assert.match(firstStep(), /Done/);
+});
+
+test('CA4-244/S15: equal goal and descriptor labels draw one heading', () => {
+  const instance = panel();
+  instance._draft.descriptor = {...descriptor,
+    label_key: 'reaction_descriptor.routine.actuation_bundle.label'};
+  instance._draft.goalLabel = instance._t(instance._draft.descriptor.label_key);
+  instance._goalStep = 1;
+  let view = markup(instance._renderInspector());
+  assert.match(view, /<h2>Turn on lights when someone enters · Studio<\/h2>/);
+  assert.doesNotMatch(view, /<p>Turn on lights when someone enters<\/p>/);
+  instance._draft.goalLabel = null;
+  view = markup(instance._renderInspector());
+  assert.match(view, /<p>Turn on lights when someone enters<\/p>/);
+});
+
 test('goal Review stays rendered while edited needs reload', async () => {
   for (const [path, value] of [['/display_name', 'New name'],
     ['/reaction_id', 'renamed_light']]) {

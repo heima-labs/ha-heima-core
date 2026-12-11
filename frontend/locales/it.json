@@ -105,6 +105,7 @@
   "goal_needs": "Dispositivi per questo obiettivo",
   "goal_steps": "Passi dell'obiettivo",
   "goal_step_counter": "Passo {step} di {total}",
+  "goal_which": "Quale {step}?",
   "goal_use_this": "Usa questa {step}",
   "change": "Cambia",
   "choice.channel_kind.light": "Luce",
