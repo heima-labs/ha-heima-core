@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `82b62c55`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `d7294a22`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -125,32 +125,26 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GOAL-STEPS-MULTI (CA4-244 S16–S23), complete (2026-12-11)
+## Current slice — NAV-1 (CA4-245), blocked by SPEC-GAP (2026-12-11)
 
-Base `66d8018a`, planning `82b62c55`. Changed panel, en/it locales, CA4-244
-Node tests, panel e2e, generated bundle/build record and this handoff. No Python,
-HA public contract or persisted schema changed. `npm test`: 251 passed;
-`npm run build`: passed; `npm run e2e`: 6/6. V3 gate with CA4-244: 6,410
-passed, 2 skipped; Ruff, mypy, economy, diff and compound checks passed.
-Spec coverage reports S1–S9 and S11–S23 uncovered because its pytest-only
-checker does not read Node case names; S10 has a pytest marker. An enforced
-coverage run failed for that reason; the requested gate command reports INFO.
-C-08 mutmut exempt (panel only). No spec gap or unresolved decision. Preserve
-untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`.
-Next: UI-2c (CA4-243 V1, remove `_syncHaControls`) after the developer's
-home check; regenerate its prompt for current line numbers in a new chat.
+Base `f59e5bf7`, planning `d7294a22`. No implementation or tests run. The only
+slice edit is this handoff; preserve untracked `audit.json`, `audit_home.json`
+and `docs/assets/heima-avatar-kit/`. Question for the developer: what is the
+stable §5.1 URL for a Reaction group page? §5.1 permits
+`/heima/automations/reaction/<reaction_id>` for an individual Reaction but has
+no group type or id; §5.6 requires a separate group page. Using a member's
+reaction address would prevent that member from having its own object page.
+Next: resolve the group page address in planning, then restart NAV-1; UI-2c
+remains deferred.
 
-Spec digest: L8 §5.6 V3: goals/list has one channel need per member; same
-`action_intent` forms one step, with Review counted. Several choices use checked
-pairs; first binds existing member, further pairs add members with same intent
-and parameters in choice order, bounded by `max_actuation_members`. Change
-replaces that step's checked pairs and keeps at least one. Binding advances at
-once; first answer opens first undone step, later reload keeps selected step.
-Bound step names Actuators with locale conjunction; Done means a bound member.
-Back on every later step preserves edits. §6.6: nested accepted suggestion
-shows title and summary with effective HA entity name; `display_name` is Advanced.
-Nested save advances to next step; nested Back retains current step. Review
-CA4-244 S16–S23 specifies the regression cases.
+Spec digest: L8 §5.1: `automations` types `reaction`, `proposal`,
+`guard_profile` and `goal` (no id); `changes` is a section with no type.
+Goal uses `room` and `step`; non-admin `goal` or `changes` opens Overview;
+unknown section or type opens Overview. §5.6: selected objects have full
+pages without a details column, in-place Change forms, settings in house
+words and closed Advanced; groups require a page with members and group form.
+§13: Actuator `used_by` lists Reactions whose current generation names it in
+a bundle member. §5.6 V3: goal flow is a full page at its §5.1 address.
 
 ## Previous slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
 
