@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-244 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-245 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -55,7 +55,8 @@ needs no map change; CA4-233 defines the Layer 8 §14.1 size share and pseudonym
 needs no map change; CA4-234 adds data-driven retention maintenance to the bounded-storage bullet;
 CA4-235 adds bounded retention metadata to the same bullet; CA4-236 adds the closed degradation
 set to the Health bullet; CA4-237 fixes the Layer 0 §9 probe refresh trigger and needs no map change; CA4-244 defines
-Layer 8 goal-flow channel steps and the group split and needs no map change).
+Layer 8 goal-flow channel steps and the group split and needs no map change; CA4-245 adds the
+full-page goal flow, object pages and the change set page to the Layer 8 entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -641,7 +642,7 @@ most once per 60 s [L7-INVOCATION]; a failed run is discarded and stale facts ex
 
 **Key mechanisms.** Roles resolved server-side (administrator from HA's flag, resident from the
 Layer-2 `Person`) [L8-ROLES]; text registers and resident-data visibility [L8-TEXT-REGISTERS]
-(L8 §4). Navigation, addresses, panel states, accessibility, Extensions section [L8-PANEL-ADDRESSES,
+(L8 §4). Navigation, addresses (full-page goal flow, object pages, change set page), panel states, accessibility, Extensions section [L8-PANEL-ADDRESSES,
 L8-PANEL-STATES, L8-ACCESSIBILITY, L8-EXTENSIONS] (L8 §5). Session change set → preview → atomic
 apply, with adoption of a change by the Reactions it invalidates [L8-PREVIEW]; governance actions
 are immediate [L8-CHANGE-SET, L8-PREVIEW-APPLY]; configuration

@@ -122,7 +122,7 @@ Sections are organized by the user's question, not by layer.
 | Devices | admin | What does Heima see and command? | Sensors with interpretations, Actuators, fusion rules and formulas (Layer 2) |
 | Understanding | admin | How does Heima understand the situation? | Semantic resolver definitions: occupancy, presence, activity (Layer 4) |
 | People | admin | Who lives here? | Persons: HA persons classified `resident` or `guest` and their HA user link (Layer 2 §2.8); consent authority (Layer 5 §7.1.1); calendar sources and keywords for guest stays and planned absences, default guest rooms (Layer 2 §2.9) |
-| Automations | admin | What does Heima do, and why? | Reactions (state, decisions, history), proposals, artifact adoption (Layer 5) |
+| Automations | admin | What does Heima do, and why? | Reactions (state, decisions, history) and guard profiles, by Room; artifact adoption (Layer 5); proposals are reviewed only in the Overview's items to do, which Automations links with their count (CA4-245) |
 | Learning | admin | What is it learning? | Learning definitions and family enablement, artifacts, findings, lifecycle stages (shadow, proposal eligibility, rollback, disable), live-signal promotion and adoption, Layer-2 serving adoption (Layer 3, CA4-222) |
 | Extensions | admin | What does each extension add, and is it working? | Registered extensions; their instances (parameters, input slots, claims, analyzer bindings); runtime state, cost, produced facts and their consumers; missing requirements (Layer 7, §5.4) |
 | Notifications | admin | Who receives what? | Recipients, house endpoints (device accounts such as the guest-room tablet), family options, each recipient's preferences, notification history, the warning when every recipient of an audience and family is `off` (Layer 6) |
@@ -135,7 +135,7 @@ The resident Overview shows the house map and what Heima is doing, in plain lang
 technical identifiers. For residents and administrators it also shows the declared household context
 (Layer 2 §2.9) with two actions: "Guests are staying" (optional end and guest rooms, default rooms
 preselected) and "We are away until…" (end required), each ending at its end or with "End now".
-They call `household/declare` and `household/end`; a guest or device account never sees them. Every configuration section shows the pending-changes bar (§6).
+They call `household/declare` and `household/end`; a guest or device account never sees them. Every configuration section shows the pending-changes line "Review changes (n)", which opens the change set page `/heima/changes` (§5.6 V5).
 
 ### 5.1 Panel addresses (CA4-106)
 
@@ -151,7 +151,7 @@ without calling Layer 8:
 |---|---|
 | `overview` | none |
 | `todo` | `request` → Layer 0 response-ingress `request_id` |
-| `automations` | `reaction` → `reaction_id`; `proposal` → `proposal_id`; `guard_profile` → `guard_profile_id` (CA4-179) |
+| `automations` | `reaction` → `reaction_id`; `proposal` → `proposal_id`; `guard_profile` → `guard_profile_id` (CA4-179); `goal` (no id): the goal flow (CA4-245) |
 | `house` | `room` → `room_id`; `opening` → `opening_id`; `zone` → `zone_id`; `map` (no id) |
 | `people` | `person` → `ha_person_id`; `consent_authority` (no id) |
 | `devices` | `sensor` → `sensor_id`; `actuator` → `actuator_id`; `fusion_rule` → `fusion_id` |
@@ -160,6 +160,7 @@ without calling Layer 8:
 | `extensions` | `extension` → `extension_id`; `instance` → extension `instance_id` |
 | `notifications` | `item` → Layer 6 item tag |
 | `system` | `history` → `composed_generation_id`; `health` (no id); `info` (no id, CA4-206) |
+| `changes` | none: the session change set page (CA4-245) |
 
 - Sections and types are closed English tokens, independent of the viewer's language. A `type`
   without `id` opens that list (for example `/heima/automations/proposal`).
@@ -167,6 +168,15 @@ without calling Layer 8:
   so an address carries no personal data and survives a rename. A `request_id` in an address grants
   nothing: answering still goes through the authenticated ingress (Layer 0 §5.1.3).
 - `?at=` opens the object's "Why?" view at that instant (§8). Where it is meaningless it is ignored.
+- **Goal flow address (CA4-245).** `/heima/automations/goal` takes two more query parameters:
+  `room` (a `room_id`) and `step` (the step token: `goal`, a channel step's `action_intent`, a
+  generated-producer step's produced `fact_type`, `settings`, `conditions` or `review`; §5.6 V3).
+  With an open goal draft in the session (§5.6 V3 "Exit and reopen") the address shows that draft
+  at the named step, or at its first step not done when the token names no step of it. Without one
+  it opens the Goal step, with the Room preselected when `room` names an active Room. A nested
+  level (§6.6 "Nested creation") has no address: its unsaved form cannot be restored, so it opens
+  its step. `changes` and `goal` are administrator addresses; for any other role they open the
+  Overview.
 - `todo` opens the resident To do section; for an administrator it opens the Overview's items to do
   with that request selected.
 - An address whose object no longer exists, or which the viewer's roles cannot see, opens its
@@ -288,12 +298,30 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   what the automation does for the house, not as its descriptor id. In the goal flow the form
   heading already names the goal; the descriptor label is not repeated under it when it equals the
   goal label.
-- **V3 Goal flow as steps.** The goal flow (§6.5) shows its steps: one per need (devices), then
-  review. Each step has one primary action; a met need shows as done. Nested forms follow §6.6
-  "Nested creation" (CA4-242). Steps of a channel need (CA4-244):
+- **V3 Goal flow as steps.** The goal flow (§6.5) is a full page at its own address (§5.1, CA4-245):
+  the step list on the left, the current step on the right, a bar with a link back to Automations,
+  the goal heading and "Exit". Its steps, in order (CA4-245):
+  - **Goal.** The place (the Rooms with an offered goal, §6.5 "Goal list", then "Whole house" and
+    the Zones) and, for a Room, its offered goals, each stating in house words the devices it needs
+    (from `goals/list`). "Other automations" lists every other descriptor of
+    `reactions/descriptors` for that place (§6.5 "Other automations").
+  - **Needs.** One step per channel need intent and one per generated-producer need, as below; for an
+    other automation, one `settings` step with the Reaction form's fields.
+  - **Conditions.** The guard profile step (§6.5 "Goal guard profile").
+  - **Review.** One row per step in house words, each with "Change", which opens that step; the
+    names; the closed Advanced section; the notice that the automations start in trial
+    (`notification_only`, Layer 5 §4.2) and that nothing changes before Apply. Its primary action is
+    "Add to changes". Review never shows a member channel field: a member is chosen only in its
+    channel step.
+
+  Each step has one primary action; a met need shows as done. Nested forms follow §6.6
+  "Nested creation" (CA4-242): a nested level shows as a sub-item of its step in the step list and
+  in a "where you are" trail above the form (goal, step, nested levels). Steps of a channel need
+  (CA4-244):
   - **One step per intent.** `goals/list` returns one channel need per member (§13); the flow shows
     one step per member `action_intent`: the members with the same intent form one step.
-  - **Counter.** The flow shows "Step k of n", n being the steps plus Review; a met step counts.
+  - **Counter.** The flow shows "Step k of n", n being the Goal step, the need steps, Conditions and
+    Review (CA4-245); a met step counts.
   - **Start.** The flow opens at the first step that is not done (Review when every step is done),
     so a step bound at once (one choice) is not shown before the administrator goes Back to it.
   - **Step name.** A channel need step is named by the `channel_kind` label of the channels the
@@ -316,7 +344,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     pair adds a member with the same `action_intent` and the same `parameters`, in choice order. A
     choice that would make the bundle exceed `max_actuation_members` (§13) cannot be checked. The
     primary action then moves to the next step at once; there is no confirmation view in between.
-    With two or more members the group choice of §6.1 applies.
+    With two or more members the group choice of §6.1 applies; it appears in the step, below the
+    checked choices, before the primary action (CA4-245).
   - **Change.** It lists the same checkboxes with the step's bound pairs checked; the primary action
     makes the step's members the checked pairs: an unchecked member is removed (the step keeps at
     least one), a newly checked pair is added as above, and the flow moves to the next step.
@@ -333,13 +362,40 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - **Nested return.** "Add to the automation" in a nested form opened from a step returns to the
     step after it; "Back to the automation" returns to that same step.
 
+  - **Exit and reopen (CA4-245).** At most one goal draft is open in the session. "Exit" leaves the
+    flow and discards nothing: the draft stays with the session change set, and the edits it staged
+    stay in its group on the change set page (V5). "New goal" with an open draft asks to reopen it or
+    to discard it. "Reopen" restores the draft at its first step not done, or at Review when it was
+    added to changes; a change there replaces the group's edits. Applying the change set while a
+    draft is not added to changes states that the draft is discarded and its staged devices applied.
+
   A binding is an ordinary edit of the Reaction draft in the session change set: nothing is applied
   before Apply (§6.4).
 - **V4 Lists first.** Each section starts with what is configured, grouped by Room (no Room last);
-  suggestions and "Add" follow. The details column opens only when an item or a form is selected.
-  A section with nothing configured shows one sentence and its primary action, not one card per kind.
+  suggestions and "Add" follow. In Automations the one entry point that creates a Reaction is
+  "New goal" (V3, CA4-245). A section with nothing configured shows one sentence and its primary
+  action, not one card per kind.
+- **Object pages (CA4-245).** Selecting an item opens its own page at its §5.1 address; there is no
+  details column. The page shows a trail (section, Room), the object's label, "Change" (primary) and
+  "Remove"; its current state with "Why?" (§8) where it has one; its settings in house words with
+  the closed Advanced section (§6.6); "Used by" when `objects/get` returns `used_by` (§13), with the
+  consequence of removing it; and its history slice (§7). "Change" opens its form in place of the
+  page at the same address. A new object's form opens as a page of its section. A Reaction group
+  opens its group page, which lists the members and holds the group form (§6.1); the list never
+  edits a group inline.
 - **V5 One primary action.** A form or card has one filled primary button; others are outlined. The
-  session change set shows as one line, "Review changes (n)", that opens the list and Preview (§6.3).
+  session change set shows as one line, "Review changes (n)", that opens the change set page
+  `/heima/changes` (CA4-245):
+  - **What changes.** The edits grouped by the flow that staged them (a goal draft, an object form, a
+    suggestion acceptance, a restore). The grouping is session view state only: it changes no edit,
+    no validation and no preview. Each group has "Reopen" (the goal draft, V3, or the object's form)
+    and "Discard"; discarding a group removes its edits except those another group still needs (a
+    shared guard profile, a Sensor another draft binds), which the page names.
+  - **Words of the house.** Each edit reads "New", "Change" or "Remove" with the object's kind label
+    and effective name; a `replace` lists its changed fields as field label, old value, new value
+    (§6.6 "Labels", §6.3 `ObjectDiff`). No JSON and no id is shown, also in a §6.4 rebase conflict.
+  - **Effects** and **Blocking errors** are the §6.3 blocks; "Apply changes" is the primary action
+    and "Discard all" an outlined one.
 
 ## 6. Editing configuration (L8-C4)
 
@@ -360,14 +416,14 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   Reaction can be renamed: `display_name` is catalog metadata, unique across Reactions, and a
   rename never creates a configuration generation (Layer 5 §4.2).
 - **Reaction groups (CA4-219).** Reactions sharing a `group_label` (Layer 5 §4.2 "Reaction groups")
-  are shown as one entry with the group's label and its group actions; opening it lists the members,
-  each with its own state and actions. One group form edits them together and expands to ordinary
+  are shown as one entry with the group's label and its group actions; opening it opens the group
+  page (§5.6 "Object pages"), which lists the members, each with its own state and actions. One group form edits them together and expands to ordinary
   edits of the session change set:
   - creating a group with N members of one admin-direct descriptor whose configuration has an
     `ActuationBundle` adds N Reactions, one member each, with the common configuration and the
     `group_label`; each `display_name` is prefilled "<group_label> · <member Actuator label>" and
     stays editable;
-  - in a new Reaction form (CA4-244), the split into one Reaction per member is offered only when
+  - in the goal flow (CA4-244; shown in the channel step, CA4-245), the split into one Reaction per member is offered only when
     the bundle has at least two members with an Actuator chosen. If the configuration admits
     one member only (the descriptor version's member bound, or a timing path that accepts one
     member, such as `room_vacancy_return_delay`, Layer 5 §7.0.4, listed in the descriptor's
@@ -550,7 +606,9 @@ set for that reason; it lists the entry, and applying it makes the Reaction `con
 - For each `breaking` Reaction entry, the effects block offers "Adopt this change in <automation>",
   and "Adopt in all" for every such entry. It adds the Reaction's revalidation `replace` (its
   unchanged configuration, Layer 5 §4.2, admin-direct and learner-origin alike) to the session
-  change set and stages the preview again. Nothing is added without this action.
+  change set and stages the preview again. Nothing is added without this action, or without the
+  goal flow's Conditions step confirmation, which adds the same revalidations (§6.5 "Goal guard
+  profile", CA4-245).
 - An adopted Reaction is no longer a `breaking` entry: it is an edited object whose successor
   generation starts `notification_only`, and the effects block says so ("returns to trial; promotion
   and consent are needed again"). With the change and its adoptions in one commit, the Reaction is
@@ -702,22 +760,43 @@ class SuggestionKey:
   realizable there. A descriptor whose intents the table does not index and none of which is
   advisory is offered nowhere: with the Initial-V3 catalog, `environment.air_extraction` and
   `safety.weather_protection` are not offered. A new catalog row or translation entry makes such a
-  goal available with no Layer 8 change. Choosing a goal opens the Reaction form of that descriptor
-  with the Room as subject; its member fields are Actuator channel fields (§6.6), so the goal, its
+  goal available with no Layer 8 change. Choosing a goal opens the goal flow (§5.6 V3) for the
+  Reaction of that descriptor with the Room as subject; its member fields are Actuator channel
+  fields (§6.6), so the goal, its
   devices and its Reaction are edits of one change set with one preview and one apply (CA4-198 S9,
   CA4-209). A need that is still unmet in the change set is a staging error of the Reaction and is
   shown next to its field. The goals are listed by `goals/list` (§13) in descriptor id order, in the
-  first-start goals step (§11) and when the administrator adds a Reaction for a Room in the
-  Automations section.
+  first-start goals step (§11) and in the Goal step of "New goal" in the Automations section.
+- **Other automations (CA4-245).** In the Goal step, "Other automations" lists, for the chosen place,
+  every `reactions/descriptors` entry that `goals/list` does not offer there (for "Whole house" and
+  a Zone, every entry). Choosing one opens the same goal flow with that place as subject and one
+  `settings` step holding the Reaction form's fields, each with its §6.6 "Create from an HA entity";
+  `subject_validator` stays the authority and rejects a place it does not admit, next to the
+  subject. There is no other entry point that creates a Reaction.
 - **Goal guard profile (CA4-239).** Choosing a goal prefills the Reaction's `guard_profile_id`. If
   exactly one guard profile, active or pending `add`, has that Room as subject, it is that profile;
   otherwise the same change set gets an `add` of `<room_id>_guards` (suffix `_2`, `_3`, ... when
   taken) with the Room as subject and one binding for each guard capability that the goal's Reaction
   requires (Layer 5 §3.2), at that capability's default binding (amended 2026-12-10: for a light goal,
-  `occupancy` at `casa`). Optional capabilities, for example `ambient_dark`, are added later by the
-  administrator. `goals/list` returns these bindings with each goal (`required_guard_bindings`), so
-  the panel holds no copy of the rule. A Room's existing profile is reused as is; if it lacks a
-  required binding, the preview shows that error.
+  `occupancy` at `casa`). `goals/list` returns these bindings with each goal
+  (`required_guard_bindings`), so the panel holds no copy of the rule. A Room's existing profile is
+  reused; if it lacks a required binding, the preview shows that error.
+
+  The goal flow's Conditions step (CA4-245) edits that profile, "Heima acts only when all these
+  conditions are true":
+  - the required bindings are listed as locked ("required by the goal");
+  - every other capability of the guard binding field's variants (§6.6 "Producer fields") is an
+    optional condition with a checkbox; checking one shows its binding field in the step, with its
+    producer choices and "Create from an HA entity" as a nested level; a Fusion rule the step
+    creates carries its threshold as a required decision, never prefilled (§6.6), and an existing
+    producer is shown with its threshold read-only and a link to its page;
+  - the step's primary action stages the profile's `add`, or a `replace` when its bindings changed,
+    and nothing when they did not; the step is done when every required binding is present and every
+    checked condition has a producer;
+  - the profile stays shared per Room. When `used_by` (§13) names Reactions other than the draft's,
+    the step names them and states that changing the conditions returns them to trial until they
+    are promoted again. Confirming a changed profile then adds each such Reaction's revalidation
+    `replace` (§6.3, CA4-207) to the change set, in the goal's group.
 - **Goal list (CA4-238).** The list shows only the Rooms with at least one offered goal, each
   titled by the Room's label (§6.6 "Labels"). When no Room has one, the list is one line
   `goals.none_offered` ("No goal is available yet: add a device to a room"). A failed `goals/list`
@@ -935,7 +1014,9 @@ class FormSchema:
   and is not a `required_decision`: for example `reliability` (1.0), `recovery_observation`
   (`none`), `power_recovery_policy` (`never`), `hold_scope` (`channel`), `correlation_group`,
   `unit_contract`, the generated `sensor_id` or `actuator_id`, `display_name`. Advanced fields sit
-  in a closed "Advanced" section with their values filled in. The section opens when one of its
+  in a closed "Advanced" section with their values filled in; the one exception is the goal flow's
+  Review, which shows the names (`display_name`, and `group_label` with two or more Reactions) as
+  visible fields (CA4-245). The section opens when one of its
   fields has a `StagingError` (§6.2), which stays next to that field. A field without a default that
   the owning layer requires to be explicit (`physical_evidence_admission`, Layer 2 §2.4) is a
   `required_decision`: always visible, empty, mandatory.
@@ -951,6 +1032,11 @@ class FormSchema:
   HA entity is added; the entity is named by its effective name (Layer 2 §2.7), not by its id. Back
   in the consumer form, a short message "<object label> added" is shown and the need card reads as
   met.
+  **One stack (CA4-245).** Every nested form, whatever opened it (a need card or suggestion, the
+  "Create from an HA entity" of a producer, Actuator channel or generated-producer field, the second
+  step of a `fusion` creation), is one level of one stack over its consumer form. A level may open a
+  further level (a Fusion rule's input Sensor); "Back to <consumer kind>" discards only the top
+  level, and saving it returns to the level below, which chooses the new object at once.
 - **Save button (CA4-242).** Outside a nested form the button that keeps an edit in the session reads
   "Add to changes" for an `add` and "Save to changes" for a `replace` (`stage_add`, `stage_replace`).
   Nothing is applied before Apply (§6.4).
@@ -1586,9 +1672,9 @@ configuration suggestions of §6.5 in the rooms, topology, goals and devices ste
 administrator first says what Heima should do, then sees only the devices that this needs:
 
 - **Goals.** For each Room, the step lists the goals offered for it (§6.5 "Goal device needs").
-  Choosing one opens its direct Reaction form with the Room as subject. The goal's needs are shown
-  above the form as the suggestion cards that offer them (`goals/list`, §13), and each member and
-  trigger field, and each guard-profile binding, offers its "Create from an HA entity" (§6.6). The
+  Choosing one opens the goal flow (§5.6 V3, CA4-245) with the Room as subject; its need steps offer
+  the suggestion cards of each need (`goals/list`, §13) and "Create from an HA entity" (§6.6), and its
+  Conditions step the guard-profile bindings. "Add to changes" in its Review returns to this step. The
   devices, their Fusion rules and the Reaction are edits of one change set with one preview and
   one apply; nothing is created without apply. The administrator may stage several goals for
   several Rooms before applying, or skip the step.
@@ -1697,7 +1783,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `system/info` | query | admin | §14.2 build and runtime info (CA4-206) |
 | `system/health` | query | admin | §14.3 health state, runtime error causes and active degradation codes (CA4-240) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
-| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203); `used_by` reaction ids for a guard profile (CA4-207) |
+| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203); `used_by` reaction ids for a guard profile (CA4-207) and for an Actuator, the Reactions whose current configuration generation names it in a member (CA4-245) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
 | `change_set/preview` | query | admin | Layer 0 §4.7 staging |
@@ -1947,9 +2033,9 @@ the target of the `system.health` notification (CA4-109).
   whose `suggestion_keys` are the two light suggestions, and does not offer
   `environment.air_extraction` or `safety.weather_protection`. Before any goal is staged the
   Devices view shows no open card for `cucina`, only "Other devices in this room" with count 5.
-  Choosing the goal and creating a light from the member field, an evidence Sensor from the trigger
-  field (admission chosen) and the lux Sensor and hysteresis from the guard profile's
-  `ambient_dark` binding yields one change set whose preview lists the Actuator, Sensor, Fusion
+  Choosing the goal and creating a light in its channel step, an evidence Sensor in its presence
+  step (admission chosen) and the lux Sensor and hysteresis in the Conditions step's
+  `ambient_dark` condition (CA4-245) yields one change set whose preview lists the Actuator, Sensor, Fusion
   rule, guard profile and Reaction `add`s; apply
   commits them together. Then the cards of the staged goal's needs are gone (the entities are
   registered), and the closed group counts the remaining suggestions. In another Room, selecting a
