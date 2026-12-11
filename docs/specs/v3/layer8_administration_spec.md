@@ -285,7 +285,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   automations by their glossary terms (§12). Engine objects and fields (Reaction descriptor and
   version, guard profile, relation profile, Location ids, channel contracts, adapters) appear only in
   the closed Advanced section (§6.6) or in System. Each Reaction descriptor label (§12) is written as
-  what the automation does for the house, not as its descriptor id.
+  what the automation does for the house, not as its descriptor id. In the goal flow the form
+  heading already names the goal; the descriptor label is not repeated under it when it equals the
+  goal label.
 - **V3 Goal flow as steps.** The goal flow (§6.5) shows its steps: one per need (devices), then
   review. Each step has one primary action; a met need shows as done. Nested forms follow §6.6
   "Nested creation" (CA4-242). Steps of a channel need (CA4-244):
@@ -302,7 +304,12 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     it to the member at once, as the nested-creation return does (§6.6); the step shows "<step
     name>: <Actuator name>" and a "Change" action that lists the member's choices.
   - **Met with several choices.** When the member is empty, the step lists the choices; the primary
-    action is "Use this <step name>", which binds the chosen pair.
+    action is "Use this <step name>", which binds the chosen pair. The step heading asks "Which <step
+    name>?"; the choice field carries the step name only as its own label (its accessible name, V1),
+    with no second visible label, so the step name is shown once in the step body.
+  - **Done marker.** A channel step reads as done in the step list only when its
+    member is bound; a need met by the Room's Actuators while the member is empty is not done. A
+    generated-producer step reads as done when its need is met.
   - **Member already set.** A member the administrator has set is never rebound; the step shows it
     as in the one-choice case.
   - **Unmet.** With no choice, the step offers the need's suggestions or "Create from an HA entity"
