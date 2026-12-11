@@ -291,7 +291,11 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
 - **V3 Goal flow as steps.** The goal flow (§6.5) shows its steps: one per need (devices), then
   review. Each step has one primary action; a met need shows as done. Nested forms follow §6.6
   "Nested creation" (CA4-242). Steps of a channel need (CA4-244):
-  - **Counter.** The flow shows "Step k of n", n being the needs plus Review; a met step counts.
+  - **One step per intent.** `goals/list` returns one channel need per member (§13); the flow shows
+    one step per member `action_intent`: the members with the same intent form one step.
+  - **Counter.** The flow shows "Step k of n", n being the steps plus Review; a met step counts.
+  - **Start.** The flow opens at the first step that is not done (Review when every step is done),
+    so a step bound at once (one choice) is not shown before the administrator goes Back to it.
   - **Step name.** A channel need step is named by the `channel_kind` label of the channels the
     translation table pairs with its intent (`choice.channel_kind.<kind>`, §6.6 "Labels"); several
     kinds are joined by the viewer's locale disjunction; equal kinds appear once. The intent label
@@ -300,20 +304,32 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     by the Reaction's subject and the member's `action_intent`), active or pending `add`, labeled as
     that field labels its values: the Actuator's effective name (Layer 2 §2.7) and, when the Actuator
     has more than one channel, the channel's `controlled_channel`. Counting is by pair, not by Actuator.
-  - **Met with one choice.** When the member is empty and exactly one choice exists, the panel binds
-    it to the member at once, as the nested-creation return does (§6.6); the step shows "<step
-    name>: <Actuator name>" and a "Change" action that lists the member's choices.
-  - **Met with several choices.** When the member is empty, the step lists the choices; the primary
-    action is "Use this <step name>", which binds the chosen pair. The step heading asks "Which <step
-    name>?"; the choice field carries the step name only as its own label (its accessible name, V1),
-    with no second visible label, so the step name is shown once in the step body.
-  - **Done marker.** A channel step reads as done in the step list only when its
-    member is bound; a need met by the Room's Actuators while the member is empty is not done. A
+  - **Met with one choice.** When the step's members are empty and exactly one choice exists, the
+    panel binds it to the member at once, as the nested-creation return does (§6.6). A step with
+    bound members shows "<step name>: <their Actuator names, joined by the locale conjunction>" and a
+    "Change" action.
+  - **Met with several choices.** When the step's members are empty, the step lists the choices as
+    checkboxes. The step heading asks "Which <step name>?"; each checkbox is labeled by its choice
+    (its accessible name, V1), so the step name is shown once in the step body. The primary action
+    binds the checked pairs: "Use this <step name>" with one checked, "Use selection (<n>)" with more;
+    it is disabled with none checked. The first checked pair binds the step's member; each further
+    pair adds a member with the same `action_intent` and the same `parameters`, in choice order. A
+    choice that would make the bundle exceed `max_actuation_members` (§13) cannot be checked. The
+    primary action then moves to the next step at once; there is no confirmation view in between.
+    With two or more members the group choice of §6.1 applies.
+  - **Change.** It lists the same checkboxes with the step's bound pairs checked; the primary action
+    makes the step's members the checked pairs: an unchecked member is removed (the step keeps at
+    least one), a newly checked pair is added as above, and the flow moves to the next step.
+  - **Done marker.** A channel step reads as done in the step list only when at least one of its
+    members is bound; a need met by the Room's Actuators while the members are empty is not done. A
     generated-producer step reads as done when its need is met.
-  - **Member already set.** A member the administrator has set is never rebound; the step shows it
-    as in the one-choice case.
+  - **Member already set.** A member the administrator has set is never rebound automatically; the
+    step shows it as bound.
   - **Unmet.** With no choice, the step offers the need's suggestions or "Create from an HA entity"
     (§6.5, §6.6 "Nested creation").
+  - **Back.** Every step after the first, Review included, has a secondary "Back" action to the
+    previous step, beside its one primary action; nothing is discarded. The step list stays
+    selectable.
 
   A binding is an ordinary edit of the Reaction draft in the session change set: nothing is applied
   before Apply (§6.4).
