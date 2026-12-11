@@ -21,6 +21,7 @@ class RegisteredReactionDescriptor:
     permitted_direct_envelope: dict[str, object]
     legal_action_intents: tuple[str, ...]
     delay_timer_paths: dict[str, tuple[str, ...]]
+    single_member_timing_paths: tuple[str, ...]
     max_actuation_members: int
 
     def admin_projection(self) -> dict[str, object]:
@@ -42,6 +43,7 @@ class RegisteredReactionDescriptor:
             "delay_timer_paths": {
                 key: list(value) for key, value in self.delay_timer_paths.items()
             },
+            "single_member_timing_paths": list(self.single_member_timing_paths),
             "max_actuation_members": self.max_actuation_members,
         }
 
@@ -59,6 +61,7 @@ ROUTINE_ACTUATION_BUNDLE = RegisteredReactionDescriptor(
     },
     (LIGHT_STATE_ACTION_INTENT,),
     {ROOM_VACANCY_RETURN_DELAY: ("elapsed_if_requalified",)},
+    (ROOM_VACANCY_RETURN_DELAY,),
     8,
 )
 

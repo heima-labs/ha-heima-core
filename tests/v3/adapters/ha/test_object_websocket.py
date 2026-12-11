@@ -1171,6 +1171,7 @@ def test_generated_fusion_query_exposes_stability_edit_pointer(monkeypatch):
 
 
 @pytest.mark.spec("CA4-231/S1")
+@pytest.mark.spec("CA4-244/S10")
 def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     living = Location("room", room_id="living")
     fusion = FusionRule(
@@ -1204,6 +1205,7 @@ def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     assert descriptors[0]["reaction_descriptor_id"] == "routine.actuation_bundle"
     assert descriptors[0]["version"] == "1"
     assert descriptors[0]["max_actuation_members"] == 8
+    assert descriptors[0]["single_member_timing_paths"] == ["room_vacancy_return_delay"]
     assert descriptors[0]["legal_action_intents"] == ["light_state"]
     assert descriptors[0]["member_channel_pairs"] == {
         "light_state": [

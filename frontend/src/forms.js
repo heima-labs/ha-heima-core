@@ -188,7 +188,7 @@ export function subjectRoomIds(subject, items = {}, edits = []) {
   return [];
 }
 
-export function memberChannelChoices(member, subject, descriptor, items = {}, edits = []) {
+export function memberChannelChoices(member, subject, descriptor, items = {}, edits = [], haName = () => '') {
   const pairs = descriptor?.member_channel_pairs?.[member.action_intent] || [];
   const rooms = new Set(subjectRoomIds(subject, items, edits));
   const choices = candidateObjects('actuator', items, edits).flatMap(item => {
@@ -199,15 +199,16 @@ export function memberChannelChoices(member, subject, descriptor, items = {}, ed
       pair.channel_kind === channel.channel_kind &&
       pair.actuation_adapter_id === channel.actuation_adapter_id)).map(channel => ({
       actuator_id: item.id, controlled_channel: channel.controlled_channel,
-      label: `${item.definition.display_name || item.id}${channels.length > 1
-        ? ` · ${channel.controlled_channel}` : ''}`,
+      label: item.definition.display_name || haName(item.definition.entity_id) || item.id,
     }));
   });
   if (member.actuator_id && !choices.some(choice => choice.actuator_id === member.actuator_id &&
-    choice.controlled_channel === member.controlled_channel)) choices.push({
-    actuator_id: member.actuator_id, controlled_channel: member.controlled_channel,
-    label: `${member.actuator_id} · ${member.controlled_channel}`,
-  });
+    choice.controlled_channel === member.controlled_channel)) {
+    const selected = candidateObjects('actuator', items, edits).find(item =>
+      item.id === member.actuator_id)?.definition;
+    choices.push({actuator_id: member.actuator_id, controlled_channel: member.controlled_channel,
+      label: selected?.display_name || haName(selected?.entity_id) || member.actuator_id});
+  }
   return choices;
 }
 
@@ -300,7 +301,8 @@ export function locationLabel(where, objectLabel, translate, language) {
   return '';
 }
 
-export function referenceLabel(field, choice, name, items, edits, translate, language) {
+export function referenceLabel(field, choice, name, items, edits, translate, language,
+  haName = () => '') {
   if (field.reference === 'state_producer') {
     if (!field.choice_values) return choice;
     const ref = JSON.parse(choice);
@@ -313,7 +315,8 @@ export function referenceLabel(field, choice, name, items, edits, translate, lan
     edit.operation === 'add' && edit.object_kind === field.reference).map(edit =>
     ({object_id: edit.object_id, definition: edit.payload}))]
     .find(item => item.object_id === choice);
-  return found ? found.definition?.display_name || choice : translate(`choice.${name}.${choice}`);
+  return found ? found.definition?.display_name ||
+    haName(field.reference, found.definition) || choice : translate(`choice.${name}.${choice}`);
 }
 
 function objectLabel(kind, id, items, edits) {

@@ -76,6 +76,10 @@ class HeimaV3Panel extends LitElement {
     _busyChange: {state: true},
     _showChanges: {state: true},
     _goalStep: {state: true},
+    _goalChangeStep: {state: true},
+    _goalChoiceStep: {state: true},
+    _goalChoiceIndex: {state: true},
+    _draftNeedsLoading: {state: true},
     _overview: {state: true},
     _todo: {state: true},
     _readError: {state: true},
@@ -540,6 +544,7 @@ class HeimaV3Panel extends LitElement {
           edits: this._edits}} : {})});
       const descriptors = this._address.section === 'automations'
         ? (await this.hass.callWS({type: 'heima/v3/reactions/descriptors'})).descriptors : [];
+      const areas = await this.hass.callWS({type: 'config/area_registry/list'}).catch(() => []);
       const persons = ['people', 'notifications'].includes(this._address.section)
         ? await this.hass.callWS({type: 'person/list'}) : null;
       const users = this._address.section === 'people'
@@ -552,6 +557,7 @@ class HeimaV3Panel extends LitElement {
       this._formSchemas = Object.fromEntries(schemas.map(schema => [schema.object_kind, schema]));
       this._suggestions = suggestions.suggestions;
       this._descriptors = descriptors;
+      this._haAreas = areas;
       this._haPersons = persons ? [...(persons.storage || []), ...(persons.config || [])] : [];
       this._haUsers = Array.isArray(users) ? users : users.users || [];
       this._selected = null;
@@ -604,8 +610,37 @@ class HeimaV3Panel extends LitElement {
   }
 
   _setGroupMode(enabled) {
-    this._draft = {...this._draft, groupCreate: enabled, groupBaseId: '', memberNames: []};
+    const heading = this._draft.goalLabel ? `${this._draft.goalLabel} · ${this._roomName(
+      this._draft.payload.subject.room_id)}` : this._draft.payload.display_name || '';
+    this._draft = {...this._draft, groupCreate: enabled,
+      groupBaseId: enabled ? this._draft.groupBaseId || this._draft.payload.reaction_id : '',
+      memberNames: enabled ? this._draft.memberNames || [] : [],
+      payload: {...this._draft.payload,
+        group_label: enabled ? this._draft.payload.group_label || heading : null}};
     this._errors = [];
+  }
+
+  _groupChoice() {
+    const draft = this._draft;
+    const members = draft?.payload?.canonical_descriptor_configuration?.bundle || [];
+    const count = members.filter(member => member.actuator_id).length;
+    const show = draft?.kind === 'reaction' && !!draft.descriptor && !draft.current && count >= 2;
+    const path = draft?.payload?.canonical_descriptor_configuration?.timing_path_id;
+    const forced = show && (draft.descriptor.max_actuation_members === 1 ||
+      draft.descriptor.single_member_timing_paths?.includes(path));
+    return {show, forced};
+  }
+
+  _syncGroupChoice() {
+    if (!this._draft.descriptor) return;
+    const {show, forced} = this._groupChoice();
+    if (!show) {
+      if (this._draft.groupCreate) this._setGroupMode(false);
+      return;
+    }
+    if (forced || this._draft.groupCreate === undefined) this._setGroupMode(true);
+    if (this._draft.groupCreate && !this._draft.groupBaseId && this._draft.payload.reaction_id)
+      this._draft = {...this._draft, groupBaseId: this._draft.payload.reaction_id};
   }
 
   _revealDraft() {
@@ -757,7 +792,8 @@ class HeimaV3Panel extends LitElement {
     const definition = suggestion.definition;
     const language = this.hass?.locale?.language || 'en';
     const objectLabel = (kind, id) => referenceLabel({reference: kind}, id, '',
-      this._items, this._edits, key => this._t(key), language);
+      this._items, this._edits, key => this._t(key), language,
+      (kind, definition) => this._objectName(kind, definition, ''));
     if (source === 'ha_area') return [definition.display_name || suggestion.key.source_id,
       definition.floor == null ? this._t('suggestion.floor_undecided')
         : `${this._t('field.floor')} ${definition.floor}`].join(' · ');
@@ -1128,6 +1164,7 @@ class HeimaV3Panel extends LitElement {
     }
     this._draft = {...draft, payload, idEdited, factTypeEdited,
       touchedPaths: [...new Set([...(draft.touchedPaths || []), path])]};
+    this._syncGroupChoice();
     this._validateDraft();
   }
 
@@ -1152,6 +1189,7 @@ class HeimaV3Panel extends LitElement {
         draft.memberNames.splice(index, 1);
     }
     this._draft = draft;
+    this._syncGroupChoice();
     this._validateDraft();
   }
 
@@ -1182,6 +1220,7 @@ class HeimaV3Panel extends LitElement {
       !draft.payload.subject.room_id) {
       this._draftNeed = null;
       this._draftNeeds = [];
+      this._draftNeedsLoading = false;
       this._draftNeedBinding = null;
       return;
     }
@@ -1189,6 +1228,7 @@ class HeimaV3Panel extends LitElement {
     const binding = {reaction_id: payload.reaction_id, room_id: payload.subject.room_id};
     if (!this._needMatchesDraft(this._draftNeedBinding)) this._draftNeed = null;
     this._draftNeedBinding = binding;
+    this._draftNeedsLoading = !!draft.goalLabel;
     const edit = makeEdit('reaction', payload.reaction_id, payload);
     try {
       const response = await this.hass.callWS({type: 'heima/v3/goals/list',
@@ -1196,13 +1236,20 @@ class HeimaV3Panel extends LitElement {
         change_set: changeSet(this._baseGeneration, putEdit(this._edits, edit))});
       if (serial !== this._needSerial || !this._needMatchesDraft(binding)) return;
       if (response.errors?.length || response.goals == null) {
-        this._draftNeed = null; this._draftNeeds = []; return;
+        this._draftNeed = null; this._draftNeeds = []; this._draftNeedsLoading = false; return;
       }
       this._draftNeeds = response.staged_reactions?.find(item =>
         item.reaction_id === payload.reaction_id)?.needs || [];
       this._draftNeed = this._draftNeeds.find(item => item.kind === 'generated_producer') || null;
+      this._draftNeedsLoading = false;
+      for (const need of this._draftNeeds.filter(item => item.kind === 'channel')) {
+        const member = this._goalNeedMember(need);
+        if (member.actuator_id) continue;
+        const choices = this._goalChannelChoices(need);
+        if (choices.length === 1) { this._bindGoalNeedChoice(need, choices[0]); break; }
+      }
     } catch { if (serial === this._needSerial && this._needMatchesDraft(binding)) {
-      this._draftNeed = null; this._draftNeeds = [];
+      this._draftNeed = null; this._draftNeeds = []; this._draftNeedsLoading = false;
     } }
   }
 
@@ -1284,9 +1331,12 @@ class HeimaV3Panel extends LitElement {
   _goalNeedMember(need) {
     const bundle = this._draft?.payload?.canonical_descriptor_configuration?.bundle || [];
     const adapters = need?.actuation_adapter_ids || [];
-    return bundle.find(member => !member.actuator_id &&
+    const matches = bundle.filter(member =>
       (this._draft?.descriptor?.member_channel_pairs?.[member.action_intent] || [])
-        .some(pair => adapters.includes(pair.actuation_adapter_id))) ||
+        .some(pair => adapters.includes(pair.actuation_adapter_id)));
+    const previous = (this._draftNeeds || []).slice(0, (this._draftNeeds || []).indexOf(need))
+      .filter(item => item.kind === 'channel' && item.actuation_adapter_ids?.some(id => adapters.includes(id)));
+    return matches[previous.length] ||
       {action_intent: (this._draft?.descriptor?.legal_action_intents || []).find(intent =>
         (this._draft?.descriptor?.member_channel_pairs?.[intent] || [])
           .some(pair => adapters.includes(pair.actuation_adapter_id)))};
@@ -1294,11 +1344,38 @@ class HeimaV3Panel extends LitElement {
 
   _goalNeedLabel(need) {
     return need.kind === 'generated_producer' ? this._t('goal_need_presence_sensor')
-      : this._t(`action_intent.${this._goalNeedMember(need).action_intent}`);
+      : this._memberKindLabel(this._goalNeedMember(need));
+  }
+
+  _memberKindLabel(member) {
+    return new Intl.ListFormat(this.hass?.locale?.language || 'en', {type: 'disjunction'})
+      .format([...new Set((this._draft?.descriptor?.member_channel_pairs?.[
+        member.action_intent] || []).map(pair => pair.channel_kind))]
+        .map(kind => this._t(`choice.channel_kind.${kind}`) || kind));
+  }
+
+  _goalChannelChoices(need) {
+    return memberChannelChoices(this._goalNeedMember(need), this._draft.payload.subject,
+      this._draft.descriptor, this._items, this._edits, id => this._entityName(id));
+  }
+
+  _bindGoalNeedChoice(need, choice) {
+    const bundle = this._draft.payload.canonical_descriptor_configuration.bundle;
+    const member = this._goalNeedMember(need);
+    const index = bundle.indexOf(member);
+    if (index < 0) return;
+    const updated = [...bundle];
+    updated[index] = {...member, actuator_id: choice.actuator_id,
+      controlled_channel: choice.controlled_channel};
+    this._setDraftPayload('/canonical_descriptor_configuration/bundle',
+      setPayloadField(this._draft.payload, '/canonical_descriptor_configuration/bundle', updated));
+    this._goalChangeStep = null;
+    this._goalChoiceIndex = null;
   }
 
   _renderGoalNeedCards() {
     if (!this._draft?.goalLabel) return '';
+    if (this._draftNeedsLoading) return html`<section class="goal-steps"><p>${this._t('loading')}</p></section>`;
     const needs = this._draftNeeds || [];
     const step = Math.min(this._goalStep || 0, needs.length);
     const need = needs[step];
@@ -1309,22 +1386,49 @@ class HeimaV3Panel extends LitElement {
       keys.has(`${item.key.source}\0${item.key.source_id}`));
     const flowPath = need?.kind === 'generated_producer'
       ? '/canonical_descriptor_configuration/trigger' : null;
+    const member = need?.kind === 'channel' ? this._goalNeedMember(need) : null;
+    const choices = member ? this._goalChannelChoices(need) : [];
+    const chosen = member?.actuator_id ? choices.find(choice =>
+      choice.actuator_id === member.actuator_id &&
+      choice.controlled_channel === member.controlled_channel) : null;
+    const changing = this._goalChangeStep === step;
+    const name = need ? this._goalNeedLabel(need) : '';
     return html`<section class="goal-steps"><nav aria-label=${this._t('goal_steps')}>
+      <p>${this._t('goal_step_counter', {step: step + 1, total: needs.length + 1})}</p>
       ${needs.map((item, index) => html`<ha-button aria-current=${index === step ? 'step' : 'false'}
         @click=${() => { this._goalStep = index; }}>${this._goalNeedLabel(item)}
         ${item.met ? this._t('goal_step_done') : ''}</ha-button>`)}
       <ha-button aria-current=${step === needs.length ? 'step' : 'false'}
         @click=${() => { this._goalStep = needs.length; }}>${this._t('goal_step_review')}</ha-button></nav>
-      ${need ? html`<div class="suggestions"><h3>${this._goalNeedLabel(need)}</h3>
-      ${need.met ? html`<p>${this._t('goal_step_done')}</p>` : offers.map((item, index) => html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
+      ${need ? html`<div class="suggestions"><h3>${chosen ? `${name}: ${chosen.label}` : name}</h3>
+      ${member && (changing || (!member.actuator_id && choices.length > 1))
+        ? html`<label>${name}<ha-select .value=${this._goalChoiceStep === step
+          ? String(this._goalChoiceIndex ?? '') : ''}
+          @change=${event => { this._goalChoiceStep = step;
+            this._goalChoiceIndex = event.target.value === '' ? null : Number(event.target.value); }}>
+          <option value=""></option>${choices.map((choice, index) => html`<option value=${index}
+            >${choice.label}</option>`)}</ha-select></label>
+          <ha-button class="primary" ?disabled=${this._goalChoiceStep !== step ||
+            this._goalChoiceIndex == null}
+            @click=${() => this._bindGoalNeedChoice(need, choices[this._goalChoiceIndex])}>
+            ${this._t('goal_use_this', {step: name})}</ha-button>`
+        : chosen ? html`<p>${this._t('goal_step_done')}</p>
+          <ha-button @click=${() => { this._goalChangeStep = step; this._goalChoiceIndex = null; }}
+            >${this._t('change')}</ha-button>
+          <ha-button class="primary" @click=${() => { this._goalStep = step + 1; }}
+            >${this._t('goal_step_next')}</ha-button>`
+        : need.met && !member ? html`<p>${this._t('goal_step_done')}</p>
+          <ha-button class="primary" @click=${() => { this._goalStep = step + 1; }}
+            >${this._t('goal_step_next')}</ha-button>`
+        : offers.map((item, index) => html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
         <p>${this._suggestionSummary(item)}</p><ha-button
         class=${index === 0 ? 'primary' : ''}
         ?disabled=${this._isSuggestionStaged(item)}
         @click=${() => this._chooseGoalNeedSuggestion(item)}>${this._t(this._isSuggestionStaged(item)
           ? 'suggestion_staged' : 'accept_suggestion')}</ha-button>
       </div>`)}
-      ${need.met ? html`<ha-button class="primary" @click=${() => { this._goalStep = step + 1; }}>
-        ${this._t('goal_step_next')}</ha-button>` : !offers.length ? html`<ha-button class="primary"
+      ${!member?.actuator_id && !choices.length && !offers.length && !need.met
+        ? html`<ha-button class="primary"
         @click=${() => {
           this._startDeviceFlow(flowPath,
           need.kind === 'generated_producer' ? 'sensor' : 'actuator',
@@ -1362,6 +1466,7 @@ class HeimaV3Panel extends LitElement {
     }
     this._deviceFlow = null;
     this._draft = {...flow.consumer, payload: consumerPayload};
+    this._syncGroupChoice();
     this._addedToConsumer = this._t('added_to_consumer',
       {object: payload.display_name || payload.entity_id || payload.sensor_id || payload.actuator_id});
     this._errors = [];
@@ -1586,7 +1691,8 @@ class HeimaV3Panel extends LitElement {
       return;
     }
     const label = actuatorId => referenceLabel({reference: 'actuator'}, actuatorId, '',
-      this._items, this._edits, () => actuatorId, this.hass?.locale?.language || 'en');
+      this._items, this._edits, () => actuatorId, this.hass?.locale?.language || 'en',
+      (kind, definition) => this._objectName(kind, definition, actuatorId));
     const editsToStage = groupCreateEdits(payload, groupBaseId,
       this._takenSuggestionIds('reaction'), label, memberNames);
     let edits = this._edits;
@@ -1920,7 +2026,8 @@ class HeimaV3Panel extends LitElement {
       error.code === 'unknown_reference')) return '';
     const {kind, id} = this._errorOwner();
     const consumer = referenceLabel({reference: kind}, id, '', this._items, this._edits,
-      key => this._t(key), this.hass?.locale?.language || 'en');
+      key => this._t(key), this.hass?.locale?.language || 'en',
+      (kind, definition) => this._objectName(kind, definition, id));
     const subject = requirement.fact_type || (requirement.slot ? `slot.${requirement.slot}` : variantLabel);
     const key = {source: 'producer_requirement', source_id: `${kind}:${id}:${path}`};
     return html`<div class="suggestion producer-requirement" data-source=${key.source}
@@ -2108,7 +2215,8 @@ class HeimaV3Panel extends LitElement {
         <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}
           ?selected=${choice === offered.selected}>
           ${field.reference ? referenceLabel(field, choice, name, this._items || {}, this._edits || [],
-            key => this._t(key), language) :
+            key => this._t(key), language,
+            (kind, definition) => this._objectName(kind, definition, choice)) :
             (this._t(`choice.${name}.${choice}`) || choice)}</option>`)}</ha-select>
         ${this._renderErrors(path)}</label>${field.requirement?.fusion && !readonly ? html`
           <ha-button @click=${() => this._startProducerFlow(path, field.requirement)}
@@ -2150,11 +2258,11 @@ class HeimaV3Panel extends LitElement {
       <option value=""></option><option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option>
       </ha-select>${this._renderErrors(path)}</label>`;
     if (field.widget === 'duration') return html`<label>${hideLabel ? '' : label}<ha-input type="number"
-      .label=${controlLabel} 
+      .label=${controlLabel}
       .value=${value?.seconds ?? ''} ?readonly=${readonly} @input=${event => this._setField(`${path}/seconds`,
         event.target.value === '' ? null : Number(event.target.value))}></ha-input>${this._renderErrors(path)}</label>`;
     return html`<label>${hideLabel ? '' : label}<ha-input type=${field.widget === 'number' ? 'number' : 'text'}
-      .label=${controlLabel} 
+      .label=${controlLabel}
       .value=${value ?? ''} ?required=${required} ?readonly=${readonly}
       @input=${event => this._setSchemaField(path, event.target.value, field)}></ha-input>${this._renderErrors(path)}</label>`;
   }
@@ -2292,7 +2400,7 @@ class HeimaV3Panel extends LitElement {
     const memberPath = parts.slice(0, -1).join('/');
     const member = parts.slice(1, -1).reduce((value, part) => value?.[part], this._draft.payload);
     const choices = memberChannelChoices(member, this._draft.payload.subject,
-      this._draft.descriptor, this._items, this._edits);
+      this._draft.descriptor, this._items, this._edits, id => this._entityName(id));
     const selected = choices.findIndex(item => item.actuator_id === member.actuator_id &&
       item.controlled_channel === member.controlled_channel);
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
@@ -2539,7 +2647,21 @@ class HeimaV3Panel extends LitElement {
   _roomName(roomId) {
     const room = candidateObjects('room', this._items, this._edits)
       .find(item => item.id === roomId);
-    return room?.definition?.display_name || roomId;
+    return this._objectName('room', room?.definition, roomId);
+  }
+
+  _entityName(entityId) {
+    const state = this.hass?.states?.[entityId];
+    return state?.attributes?.friendly_name || state?.name || '';
+  }
+
+  _objectName(kind, definition, id) {
+    if (definition?.display_name) return definition.display_name;
+    if (kind === 'room') return this._haAreas?.find(area =>
+      area.area_id === definition?.ha_area_id)?.name || id;
+    if (kind === 'sensor' || kind === 'actuator')
+      return this._entityName(definition?.entity_id || definition?.binding?.entity_id) || id;
+    return id;
   }
 
   _nestedFlow() {
@@ -2692,7 +2814,7 @@ class HeimaV3Panel extends LitElement {
         ? this._t('no_room') : this._roomName(roomId)}</h3>
         ${rooms.get(roomId).map(({kind, item}) => html`<ha-button class="item"
           @click=${() => this._navigate(section, kind, item.object_id)}>
-          ${item.definition?.display_name || item.object_id}</ha-button>`)}</div>`)}</ha-card>`
+          ${this._objectName(kind, item.definition, item.object_id)}</ha-button>`)}</div>`)}</ha-card>`
       : hasConfigured ? '' : html`<div class="empty"><p>${this._t('nothing_configured')}</p>
         ${addChoices.length ? addButton(addChoices[0], true) : ''}</div>`}
       ${this._renderSuggestions(section)}${section === 'automations' ? this._renderGoals() : ''}
@@ -2707,7 +2829,7 @@ class HeimaV3Panel extends LitElement {
     return html`<ha-card class="object-list"><h3>${this._t('add_goal_for_room')}</h3>
       ${this._goalsError ? html`<div role="alert">${this._t('goals.load_error')}
         <ha-button @click=${() => this._loadGoals()}>${this._t('retry')}</ha-button></div>`
-        : rooms.length ? rooms.map(room => html`<div><h4>${room.definition?.display_name || room.id}</h4>
+        : rooms.length ? rooms.map(room => html`<div><h4>${this._roomName(room.id)}</h4>
         ${(this._goalsByRoom?.[room.id]?.goals || []).map((goal, index) => html`<ha-button
           class=${index === 0 ? 'primary' : ''}
           @click=${() => this._chooseGoal(room.id, goal)}>${this._t(goal.label_key)}</ha-button>`)}
@@ -2741,20 +2863,27 @@ class HeimaV3Panel extends LitElement {
           showAll: event.target.checked}; }}></ha-checkbox>${this._t('producer_show_all')}</label>
       <ha-button @click=${() => this._cancelProducerFlow()}>${this._nestedBackLabel()}</ha-button>`;
     if (this._draft?.sensorBatch) return this._renderSensorBatch();
-    if (this._draft) return html`${this._nestedHeading() || html`<h2>${this._draft.current ? this._t('edit_object',
+    if (this._draft) return html`${this._nestedHeading() || html`<h2>${this._draft.goalLabel
+      ? `${this._draft.goalLabel} · ${this._roomName(this._draft.payload.subject.room_id)}`
+      : this._draft.current ? this._t('edit_object',
       {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>`}
       ${this._addedToConsumer ? html`<p role="status">${this._addedToConsumer}</p>` : ''}
       ${this._draft.kind === 'reaction' && this._draft.descriptor
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
       ${this._renderGoalNeedCards()}
-      ${!this._draft.goalLabel || this._goalStep >= (this._draftNeeds || []).length ? html`
-      ${this._draft.kind === 'reaction' && this._draft.descriptor && !this._draft.current &&
-        Array.isArray(this._draft.payload.canonical_descriptor_configuration?.bundle)
-        ? html`<label><ha-checkbox aria-label=${this._t('group.one_per_member')}
-          .checked=${!!this._draft.groupCreate}
-          @change=${event => this._setGroupMode(event.target.checked)}></ha-checkbox>
-          ${this._t('group.one_per_member')}</label>` : ''}
+      ${!this._draft.goalLabel || (!this._draftNeedsLoading &&
+        this._goalStep >= (this._draftNeeds || []).length) ? html`
+      ${this._groupChoice().show ? this._groupChoice().forced
+        ? html`<p>${this._t('group.automatic_notice', {count:
+          this._draft.payload.canonical_descriptor_configuration.bundle.filter(member => member.actuator_id).length,
+          member: this._memberKindLabel(this._draft.payload.canonical_descriptor_configuration.bundle[0])})}</p>`
+        : html`<label>${this._t('group.choice')}<ha-select
+          .value=${this._draft.groupCreate ? 'each' : 'together'}
+          @change=${event => this._setGroupMode(event.target.value === 'each')}>
+          <option value="together">${this._t('group.together')}</option>
+          <option value="each">${this._t('group.each')}</option>
+        </ha-select></label>` : ''}
       ${this._draft.templateChoice !== null && this._draft.templateChoice !== undefined ? html`
         <label>${this._t('purpose_template')}<ha-select .value=${this._draft.templateChoice}
           @change=${event => this._chooseTemplate(event.target.value)}>
@@ -2813,7 +2942,8 @@ class HeimaV3Panel extends LitElement {
         (member, index) => html`<label>${this._t('group.member_name', {id: member.actuator_id})}
           <ha-input .value=${this._draft.memberNames[index] ?? `${this._draft.payload.group_label || ''} · ${referenceLabel(
             {reference: 'actuator'}, member.actuator_id, '', this._items, this._edits,
-            () => member.actuator_id, this.hass?.locale?.language || 'en')}`}
+            () => member.actuator_id, this.hass?.locale?.language || 'en',
+            (kind, definition) => this._objectName(kind, definition, member.actuator_id))}`}
             @input=${event => { const memberNames = [...this._draft.memberNames];
               memberNames[index] = event.target.value;
               this._draft = {...this._draft, memberNames}; }}></ha-input></label>`) : ''}

@@ -114,7 +114,7 @@ test('CA4-231 labels and Zone and casa subjects follow channel scope', () => {
   assert.equal(memberChannelChoices(member, room('cucina'), channelDescriptor, items)[0].label,
     'Lamp one');
   assert.deepEqual(memberChannelChoices(member, {scope: 'zone', zone_id: 'home'},
-    channelDescriptor, items).map(item => item.label), ['Lamp two · left', 'Lamp two · right']);
+    channelDescriptor, items).map(item => item.label), ['Lamp two', 'Lamp two']);
   assert.equal(memberChannelChoices(member, {scope: 'casa'}, channelDescriptor, items).length, 3);
 });
 

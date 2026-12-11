@@ -81,18 +81,24 @@ test('CA4-243/V3: pending, met and review goal steps', () => {
   instance._draft = {kind: 'reaction', goalLabel: 'Light in Kitchen', payload: {
     subject: {scope: 'room', room_id: 'kitchen'}, canonical_descriptor_configuration: {
       bundle: [{action_intent: 'light_state', actuator_id: ''}]}},
-  descriptor: {member_channel_pairs: {light_state: [{actuation_adapter_id: 'light'}]}}};
+  descriptor: {member_channel_pairs: {light_state: [{channel_kind: 'light',
+    actuation_adapter_id: 'light'}]}}};
   instance._draftNeeds = [{kind: 'channel', met: false, suggestion_keys: [],
     actuation_adapter_ids: ['light']}];
   instance._goalStep = 0;
-  assert.match(markup(instance._renderGoalNeedCards()), /Set light state.*Create from an HA entity/s);
+  assert.match(markup(instance._renderGoalNeedCards()), /Light.*Create from an HA entity/s);
   instance._deviceFlow = {goalNeed: true, need: instance._draftNeeds[0]};
   instance._renderDeviceOffers = () => 'Device choices';
   assert.match(markup(instance._renderGoalNeedCards()), /Device choices/);
   instance._deviceFlow = null;
+  instance._items.actuator = [{object_id: 'lamp', definition: {display_name: 'Kitchen lamp',
+    where: {scope: 'room', room_id: 'kitchen'}, channels: [{channel_kind: 'light',
+      actuation_adapter_id: 'light', controlled_channel: 'on_off'}]}}];
+  instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id = 'lamp';
+  instance._draft.payload.canonical_descriptor_configuration.bundle[0].controlled_channel = 'on_off';
   instance._draftNeeds = [{kind: 'channel', met: true, suggestion_keys: [],
     actuation_adapter_ids: ['light']}];
-  assert.match(markup(instance._renderGoalNeedCards()), /Set light state.*Done.*Next/s);
+  assert.match(markup(instance._renderGoalNeedCards()), /Light.*Done.*Next/s);
   instance._goalStep = 1;
   assert.doesNotMatch(markup(instance._renderGoalNeedCards()), /<div class="suggestions">/);
   assert.match(markup(instance._renderGoalNeedCards()), /Review/);

@@ -495,7 +495,7 @@ def stage_routine_reactions(
                 raise StagingFailure(
                     "unsupported", "/timing_path_id", "Invalid room-vacancy delay path"
                 )
-            elif len(members) != 1:
+            elif path in ROUTINE_ACTUATION_BUNDLE.single_member_timing_paths and len(members) != 1:
                 raise StagingFailure("invalid_value", "/bundle", "Delayed routine needs one member")
             elif (trigger["from_value"], trigger["to_value"]) != ("present", "absent"):
                 raise StagingFailure(

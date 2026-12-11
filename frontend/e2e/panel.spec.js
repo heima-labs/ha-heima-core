@@ -135,7 +135,8 @@ test.describe('clean HA panel', () => {
     }
     await button(page, 'add_to_consumer').click();
     await needs.getByRole('button', {name: label('goal_step_review')}).click();
-    await expect(page.getByRole('heading', {name: `${label('new_object').replace('{kind}', label('kind.reaction'))}`})).toBeVisible();
+    await expect(page.getByRole('heading', {name:
+      `${label('reaction_descriptor.routine.actuation_bundle.label')} · Kitchen`})).toBeVisible();
     await button(page, 'advanced').click();
     await expect(page.getByLabel(label('field.guard_profile_id'))).toHaveValue('kitchen_guards');
     await page.getByLabel(label('field.reaction_id')).fill('kitchen_light_on');

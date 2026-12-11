@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `fb220de0`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `864d558f`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -107,29 +107,42 @@ HEAD changes.
   display-name labels, retryable goal errors and untranslated choice fallback.
 - RH (CA4-237): one process-scoped resource snapshot producer drives the live
   retry-queue budget, `probe_stale` and the `runtime_health` diagnostics section.
+- GOAL-STEPS (CA4-244): goal channel steps use descriptor channel kinds and
+  Actuator pair choices, bind one choice in the draft, count Review, and offer
+  the specified group split. Descriptor projection and staging share the
+  single-member timing-path field. Room heading, effective names and pending
+  needs loading are covered. Node 237 passed; e2e 6/6; V3 gate 6,410 passed,
+  two skipped, all blocking checks passed. C-08 mutmut exempt: the staging
+  change moves the unchanged one-member rule into descriptor metadata.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — UI-2c (CA4-243 V1 declarative HA controls), not started (2026-12-11)
+## Current slice — GOAL-STEPS (CA4-244), complete (2026-12-11)
 
-Base `4bcabe41`, planning `fb220de0`. Goal: remove `_syncHaControls` in
-`frontend/src/panel.js`, which runs on every `updated()` and patches HA
-controls after render: labels from text nodes, `ha-select` options from child
-`<option>` elements plus a `selected`→`change` listener, `aria-label` on the
-inner `input` in the `wa-input` and checkbox shadow DOM, `ha-button`
-`appearance` from the `primary` class, and `ha-expansion-panel` `header` from
-`<summary>`. Set each value declaratively in the templates. The e2e spec
-checks `ha-checkbox` with `force: true` (3 places in `frontend/e2e/panel.spec.js`);
-remove `force` once the checkbox has an accessible label. No backend,
-websocket, staging or persisted schema change. Next: Codex runs UI-2c from
-Claude's prompt; e2e needs developer-approved full access for this slice.
+Base `30738d2d`, planning `864d558f`. User superseded the queued UI-2c slice.
+Changed `frontend/src/{panel,forms}.js`, en/it locales, Node tests, E2 selector,
+descriptor and routine staging, Python descriptor test, panel bundle/build
+record and CA4 reconciliation. `npm test`: 237 passed; `npm run build`: pass;
+`npm run e2e`: 6/6; `bash scripts/v3_gates.sh CA4-244`: 6,410 passed,
+two skipped, Ruff, mypy, economy and diff check passed. The informational
+coverage checker sees S10's Python mark; S1–S9/S11 are Node-only. No open spec
+question or approved implementation decision. Next: start UI-2c in a new
+session with `v3-slice-start`; do not combine it with this slice.
 
-Spec digest: L8 §5.6 V1: panel controls are HA frontend components; every
-control has an accessible name, its field label (§5.3), also for HA pickers.
-V5: one filled primary button per form or card; others outlined. No open spec
-question or new approved decision.
+Spec digest: L8 §5.6 V3: steps are needs plus Review; counter includes met
+needs. Channel step name is unique translated `channel_kind` labels from
+`member_channel_pairs` for its intent, joined by locale disjunction. A choice
+is one Actuator channel pair, active or pending add, labeled by effective name.
+One choice binds an empty member immediately; several choices require "Use this";
+set members never rebind. No choice keeps suggestions and HA-entity creation.
+Binding edits the Reaction draft only (§6.4). L8 §6.1: group split appears
+with at least two bound members; single-member timing paths split automatically
+with notice, otherwise together/each choice defaults to each. L8 §13:
+descriptor projects `single_member_timing_paths`. L8 §5.6 V2: heading names
+Room. L2 §2.7: Room, Sensor and Actuator effective name uses HA area/entity
+current name before id. Review: `reviews/CA4-244.md` S1–S11. No open spec gap.
 
 ## Previous slice — UI-2b (CA4-243 V1 and review findings), complete (2026-12-11)
 
