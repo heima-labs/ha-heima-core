@@ -49,9 +49,22 @@ def _edit(value, operation="add", expected=None):
     }
 
 
-def test_recipient_validate_edit_reports_payload_required_for_person_user_field():
+@pytest.mark.parametrize(
+    ("change", "code", "path"),
+    [
+        ("missing", "required", "/ha_person_id"),
+        ("extra", "invalid_value", "/ha_user_id"),
+        ("extra_sorted", "invalid_value", "/a_field"),
+    ],
+)
+def test_recipient_validate_edit_reports_specific_payload_field(change, code, path):
     edit = _edit(NotificationRecipient("e2e_resident", None, (), True))
-    edit["payload"]["ha_user_id"] = "user_admin"
+    if change == "missing":
+        del edit["payload"]["ha_person_id"]
+    elif change == "extra":
+        edit["payload"]["ha_user_id"] = "user_admin"
+    else:
+        edit["payload"].update({"z_field": True, "a_field": True})
     request = {"base_composed_generation_id": None, "edits": [edit]}
     with pytest.raises(StagingFailure) as failure:
         _candidate(request)
@@ -61,7 +74,8 @@ def test_recipient_validate_edit_reports_payload_required_for_person_user_field(
         failure.value.owner_layer,
         failure.value.object_kind,
         failure.value.object_id,
-    ) == ("required", "/payload", "layer6", "recipient", "e2e_resident")
+        failure.value.params,
+    ) == (code, path, "layer6", "recipient", "e2e_resident", {})
 
 
 def _remove_archived_person_sources(path):

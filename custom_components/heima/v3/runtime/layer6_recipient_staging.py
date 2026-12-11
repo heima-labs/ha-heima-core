@@ -59,13 +59,24 @@ def _failure(
 
 def decode_recipient(value: object, recipient_id: str) -> NotificationRecipient:
     """Decode the complete admin or stored payload at its trust boundary."""
-    if not isinstance(value, dict) or value.keys() != {
+    if not isinstance(value, dict):
+        raise _failure("invalid_type", "/payload", recipient_id, "Recipient needs an object")
+    fields = {
         "recipient_id",
         "ha_person_id",
         "endpoints",
         "administrator",
-    }:
-        raise _failure("required", "/payload", recipient_id, "Recipient needs all fields")
+    }
+    missing = fields - value.keys()
+    if missing:
+        key = sorted(missing)[0]
+        raise _failure("required", f"/{key}", recipient_id, f"Recipient needs {key}")
+    extra = value.keys() - fields
+    if extra:
+        key = sorted(extra)[0]
+        raise _failure(
+            "invalid_value", f"/{key}", recipient_id, f"Unexpected recipient field {key}"
+        )
     raw = cast(dict[str, object], value)
     if not isinstance(raw["recipient_id"], str) or not raw["recipient_id"]:
         raise _failure("required", "/recipient_id", recipient_id, "Recipient id is required")

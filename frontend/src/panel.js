@@ -1908,11 +1908,8 @@ class HeimaV3Panel extends LitElement {
     const required = field.required_decision || requiredDecision(this._draft?.requiredDecisions || [], path);
     const value = field.field_path === '' ? parent : parent?.[name];
     const label = `${this._t(`field.${name}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
-    let readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
-    if (path === '/reaction_id') {
-      if (!this._draft?.current) readonly = false;
-    }
     if (field.widget === 'object') return html`<fieldset><legend>${label}</legend>
       ${this._renderErrors(path)}${this._renderSchemaFields(field.item_fields || [], value || {}, path, false,
         name, false, variantLabel)}</fieldset>`;
@@ -2146,9 +2143,10 @@ class HeimaV3Panel extends LitElement {
     this._validateDraft();
   }
 
-  _renderError(error) {
+  _renderError(error, showPath = false) {
     return html`<span class="field-error" role="alert">${foreignError(error, this._errorOwner())
-      ? html`${this._errorObject(error)} ` : ''}${this._errorText(error)}
+      ? html`${this._errorObject(error)} ` : ''}${showPath && error.field_path
+      ? html`<code>${error.field_path}</code>: ` : ''}${this._errorText(error)}
       ${error.code === 'out_of_range' && error.params?.min !== undefined && error.params?.max !== undefined
         ? this._t('staging_error.range_bounds', error.params) : ''}</span>`;
   }
@@ -2325,11 +2323,8 @@ class HeimaV3Panel extends LitElement {
     const groupMode = !this._draft && this._openGroupKey !== null;
     const required = requiredDecision(this._draft?.requiredDecisions || [], path);
     const fieldLabel = `${this._t(`field.${key}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
-    let readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
-    if (path === '/reaction_id') {
-      if (!this._draft?.current) readonly = false;
-    }
     if (value?.scope === 'room' && value.room_id &&
       (key === 'subject' || key === 'where')) return html`<details>
         <summary>${this._t('room_summary', {room: this._roomName(value.room_id)})} ·
@@ -2657,7 +2652,8 @@ class HeimaV3Panel extends LitElement {
       ${(overlaps => overlaps.length ? html`<p>${this._t('actuator_group_overlap', {
         actuators: overlaps.join(', ')})}</p>` : '')(
         this._draft.kind === 'actuator' ? this._actuatorGroupOverlaps() : [])}
-      ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
+      ${topErrors(this._errors, this._draft.payload, this._errorOwner(),
+        this._draft.schema?.fields).map(error => this._renderError(error, true))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
         : this._draft.kind === 'reaction' ? this._renderReactionFields() : this._renderFields(this._draft.payload)}
       ${this._draft.groupCreate ? this._draft.payload.canonical_descriptor_configuration.bundle.map(

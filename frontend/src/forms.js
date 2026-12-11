@@ -249,7 +249,8 @@ export function firstMemberChannel(payload, pairs) {
 export function bindGoalNeedChannel(consumer, descriptor, actuator) {
   const bundle = consumer.canonical_descriptor_configuration.bundle;
   const pairsFor = intent => descriptor?.member_channel_pairs?.[intent] || [];
-  const index = bundle.findIndex(member => firstMemberChannel(actuator, pairsFor(member.action_intent)));
+  const index = bundle.findIndex(member => !member.actuator_id &&
+    firstMemberChannel(actuator, pairsFor(member.action_intent)));
   const intent = index < 0 && (descriptor?.legal_action_intents || [])
     .find(value => firstMemberChannel(actuator, pairsFor(value)));
   if (index < 0 && !intent) return consumer;
@@ -431,7 +432,7 @@ export function isReadonlyField(path, currentKind = null, editableFields = null)
   if (Array.isArray(editableFields) && !editableFields.some(field =>
     path === field || path.startsWith(`${field}/`))) return true;
   const key = path.slice(path.lastIndexOf('/') + 1);
-  if (path === `/${key}` && IDENTITY_FIELDS.includes(key)) return true;
+  if (currentKind && path === `/${key}` && IDENTITY_FIELDS.includes(key)) return true;
   return path === '/display_name' && currentKind === 'reaction';
 }
 
@@ -655,8 +656,10 @@ export function renderedPointers(payload, prefix = '', pointers = new Set()) {
 }
 
 // Errors without a field slot, or of another object, are shown at the form top (Layer 8 §6.2).
-export function topErrors(errors, payload, own) {
+export function topErrors(errors, payload, own, schemaFields = null) {
   const pointers = renderedPointers(payload);
+  const schemaRoots = schemaFields && new Set(schemaFields.map(field => field.field_path.split('/')[1]));
   return errors.filter(error => foreignError(error, own) || error.field_path === null
-    || !pointers.has(error.field_path));
+    || !pointers.has(error.field_path)
+    || (schemaRoots && !schemaRoots.has(error.field_path.split('/')[1])));
 }

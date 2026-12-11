@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addressFor, parseAddress} from '../src/addresses.js';
-import {formKinds, makeEdit, savedEdit, objectIdFor, ownerLayer} from '../src/forms.js';
+import {formKinds, makeEdit, savedEdit, objectIdFor, ownerLayer, topErrors} from '../src/forms.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/notifications'},
@@ -87,4 +87,19 @@ test('CA4-242/D5: HA person selection stages only Recipient fields', async () =>
   assert.deepEqual(Object.keys(instance._draft?.payload || instance._edits[0].payload).sort(),
     ['administrator', 'endpoints', 'ha_person_id', 'recipient_id']);
   assert.deepEqual(instance._errors, []);
+});
+
+test('CA4-242/D5: unmatched Recipient field error names the extra key', () => {
+  const instance = Object.create(globalThis.HeimaPanel.prototype);
+  instance._draft = {kind: 'recipient', id: 'installer', payload: {recipient_id: 'installer',
+    ha_person_id: null, endpoints: [], administrator: true, ha_user_id: 'old'}};
+  instance._errors = [{object_kind: 'recipient', object_id: 'installer',
+    field_path: '/ha_user_id', code: 'invalid_value', params: {}}];
+  instance._t = key => key;
+  const schema = [{field_path: '/recipient_id'}, {field_path: '/ha_person_id'},
+    {field_path: '/endpoints'}, {field_path: '/administrator'}];
+  const errors = topErrors(instance._errors, instance._draft.payload, instance._errorOwner(), schema);
+  assert.equal(errors.length, 1);
+  assert.ok(templates(instance._renderError(errors[0], true)).some(item =>
+    item.values.includes('/ha_user_id')));
 });

@@ -112,7 +112,34 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-CYCLE-START, complete (2026-12-11)
+## Current slice — FIX-GOAL-NITS, implementation ready (2026-12-11)
+
+Base `bbbda423`, planning `fb220de0`. New identity fields are editable;
+Recipient missing/extra keys report their own pointer and unmatched errors name
+the field; successive goal light cards bind distinct members. Changed:
+`frontend/src/{forms,panel}.js`, panel bundle, `frontend/test/{forms,recipient}.test.js`,
+`runtime/layer6_recipient_staging.py`, `tests/v3/adapters/ha/test_recipient_generation.py`,
+this handoff. Preserve unrelated untracked files. No public HA or persisted
+schema change; no open spec question or new approved implementation decision.
+
+New focused Node regressions failed on base and passed after the fix; Recipient
+shape tests: 3 passed. `npm test`: 210 passed; `npm run build`: passed.
+`bash scripts/v3_gates.sh CA4-229 CA4-242`: 6,410 passed, 2 skipped;
+Ruff format/check, mypy, economy, diff and compound checks passed.
+Spec coverage informational: CA4-229 S1,S3–S8,S10–S13,S15–S17,S19 and
+CA4-242 S1–S8 lack scenario markers in this slice; these three review fixes
+do not implement the full scenarios. C-08 exempt: panel presentation and typed
+staging error paths. `npm run e2e` not run here. Next: Claude runs e2e,
+reviews the diff and coverage note, then makes the DCO commit. Tree stays
+uncommitted for that step.
+
+Spec digest: L8 §6.2 Definition encoding and §16 CA4-193: missing/extra payload
+field rejects with a staging pointer into the payload. L8 §6.6 CA4-242: field
+error appears after edit or save; form-level error names its cause. L8 §6.5
+CA4-229: a goal channel need is met by an Actuator channel paired with the
+intent by the translation table.
+
+## Previous slice — FIX-CYCLE-START, complete (2026-12-11)
 
 Base `5c7fc9c5`, planning `fb220de0`. Preserve unrelated untracked
 `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
@@ -153,27 +180,6 @@ profiles copy them; generic preview dependency suppression. Full gate: 6,391
 passed, two skipped; Ruff, mypy, economy and diff passed. Node: 195 passed;
 build passed. C-08 exempt; C-09(a) covered. S10 passed on clean HA.
 
-## Previous slice — FIX-GOALS-EMPTY, complete (2026-12-10)
-
-Base `1e61e802`, planning `b16465b3`. Changed five HA websocket adapters,
-their tests, one runtime test double and this handoff. The empty-edit goal
-regression failed on base with `invalid_format`; 14 command schema cases failed
-on base. Full gates: 6,370 passed, two skipped; Ruff, mypy, economy, diff and
-compound decisions passed. Node: 190 passed. C-08 mutmut exempt: admin query
-and schema registration, with no persistence, safety or authority logic. No
-open spec question or unresolved decision. Planning moved from `62b2a9f7` by a
-repository-link-only commit. Preserve unrelated untracked `audit.json`,
-`audit_home.json` and `docs/assets/heima-avatar-kit/`. Next: clean-HA acceptance
-of the goals query and missing-field responses; deployment needs separate
-authorization.
-
-Spec digest: L8 §13 Goals (CA4-229): `goals/list` takes `room_id` and optional
-`change_set`, and reads active generation plus pending edits. Empty edits use
-active generation; a supplied stale base still conflicts (developer decision
-for this slice). L8 §6.4 and §13: apply requires `change_set`,
-`impact_fingerprint`, `operation_id`; fingerprint may be null. HA websocket
-schema requires keys directly indexed by handlers; optional reads stay optional.
-
 ## Relevant decisions and limits
 
 - `PRQ_MICROTASKS.md` records the completed PRQ slices.
@@ -181,15 +187,4 @@ schema requires keys directly indexed by handlers; optional reads stay optional.
   tests, panel layout and earlier form scope. SUG-4 extends that scope for Zone.
 - Layer specs in the planning worktree own product behavior; this file is a
   handoff, not a source of new specification decisions.
-
-- E2E-1/E2 (2026-12-10, Claude): the `ha_person_id` picker (`ha-generic-picker`, `frontend/src/panel.js` `_renderSchemaScalar` HA-picker branch) has no accessible name, so `getByLabel('HA person ID')` finds nothing (Layer 8 §5.3 accessibility). E2 and E3 are `test.fixme` until the GOAL-FLOW slice (CA4-242) gives every HA picker the field label as its accessible name.
-
-- UI-1/E2 (2026-12-10, Claude, e2e screenshot): after "Add to the automation" on the goal's light
-  card, the Reaction returns with "<sensor> added" but the bundle member's Actuator channel select is
-  empty. `_finishDeviceFlow` fills `actuator_id`/`controlled_channel` only when `flow.path` is set; a
-  goal need card starts the flow with `path: null` (`_chooseGoalNeedSuggestion`). E2 is fixme.
-- UI-1/E3: New Recipient with every field filled and HA person "Admin" shows a form-level
-  "This value is required." with no field. Cause not yet established (needs the `validate_edit`
-  response). E3 is fixme.
-- Next: FIX-GOAL-FLOW (both defects, e2e E2/E3 back on), then FIX-CYCLE-START.
 

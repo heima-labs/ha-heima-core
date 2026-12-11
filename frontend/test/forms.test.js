@@ -6,7 +6,8 @@ import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField, payloadFromSchema,
   defaultListItem, schemaVariantFor, canonicalChoice, referenceChoices, referenceLabel, pendingProducerMatches,
   locationLabel, memberChannelChoices, memberChannelOffers, firstMemberChannel,
-  generatedProducerOffers, memberPickerTemplates, memberPickerTemplateFor} from '../src/forms.js';
+  generatedProducerOffers, memberPickerTemplates, memberPickerTemplateFor,
+  bindGoalNeedChannel} from '../src/forms.js';
 
 const channelDescriptor = {member_channel_pairs: {light_state: [
   {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'},
@@ -565,9 +566,11 @@ test('stability delays are sent as typed windows', () => {
 });
 
 test('only top-level identity fields are read-only', () => {
-  assert.equal(isReadonlyField('/guard_profile_id'), true);
-  assert.equal(isReadonlyField('/reaction_id'), true);
-  assert.equal(isReadonlyField('/reaction_descriptor_version'), true);
+  for (const field of ['/guard_profile_id', '/reaction_id', '/reaction_descriptor_id',
+    '/reaction_descriptor_version']) {
+    assert.equal(isReadonlyField(field), false);
+    assert.equal(isReadonlyField(field, 'reaction'), true);
+  }
   assert.equal(isReadonlyField('/canonical_descriptor_configuration/guard_profile_id'), false);
   assert.equal(isReadonlyField('/display_name', 'reaction'), true);
   assert.equal(isReadonlyField('/display_name', 'sensor'), false);
@@ -577,6 +580,20 @@ test('only top-level identity fields are read-only', () => {
   assert.equal(isReadonlyField('/strategy', 'fusion_rule', ['/stability']), true);
   assert.equal(isReadonlyField('/stability_extra', 'fusion_rule', ['/stability']), true);
   assert.equal(isReadonlyField('/display_name', 'sensor', null), false);
+});
+
+test('CA4-229: two goal light cards bind distinct members', () => {
+  const descriptor = {...channelDescriptor, legal_action_intents: ['light_state']};
+  const initial = {canonical_descriptor_configuration: {bundle: [
+    {action_intent: 'light_state', actuator_id: '', controlled_channel: '', parameters: {}},
+  ]}};
+  const first = bindGoalNeedChannel(initial, descriptor,
+    {...actuator('light_one', 'kitchen').definition, actuator_id: 'light_one'});
+  const second = bindGoalNeedChannel(first, descriptor,
+    {...actuator('light_two', 'kitchen').definition, actuator_id: 'light_two'});
+  assert.deepEqual(second.canonical_descriptor_configuration.bundle.map(item => item.actuator_id),
+    ['light_one', 'light_two']);
+  assert.equal(first.canonical_descriptor_configuration.bundle[0].actuator_id, 'light_one');
 });
 
 test('CA4-209: pending producer match uses only the requirement fields', () => {
