@@ -295,8 +295,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     kinds are joined by the viewer's locale disjunction; equal kinds appear once. The intent label
     is not the step name.
   - **Choices.** A choice is one Actuator channel pair of the member's channel field (§6.6, filtered
-    by the Reaction's subject and the member's `action_intent`), active or pending `add`, labeled by
-    the Actuator's effective name (Layer 2 §2.7). Counting is by pair, not by Actuator.
+    by the Reaction's subject and the member's `action_intent`), active or pending `add`, labeled as
+    that field labels its values: the Actuator's effective name (Layer 2 §2.7) and, when the Actuator
+    has more than one channel, the channel's `controlled_channel`. Counting is by pair, not by Actuator.
   - **Met with one choice.** When the member is empty and exactly one choice exists, the panel binds
     it to the member at once, as the nested-creation return does (§6.6); the step shows "<step
     name>: <Actuator name>" and a "Change" action that lists the member's choices.
@@ -1011,7 +1012,7 @@ class FormSchema:
   `action_intent`; a channel of any other pair is not offered, and an intent with an empty list
   offers no channel. An advice member that
   names only an opening uses the `opening` reference instead (Layer 5 §3.2 "Member delivery"). A
-  value is the pair, labeled by the Actuator's label and, when the Actuator has more than one
+  value is the pair, labeled by the Actuator's effective name (Layer 2 §2.7) and, when the Actuator has more than one
   channel, the channel's `controlled_channel`. Next to the choices the field offers
   "Create from an HA entity", as a producer field does: it lists the `actuator_entity` suggestions of
   those rows in the subject's Rooms (by default only eligible entities, §6.5, with "show all") and the
