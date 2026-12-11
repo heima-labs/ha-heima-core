@@ -330,6 +330,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - **Back.** Every step after the first, Review included, has a secondary "Back" action to the
     previous step, beside its one primary action; nothing is discarded. The step list stays
     selectable.
+  - **Nested return.** "Add to the automation" in a nested form opened from a step returns to the
+    step after it; "Back to the automation" returns to that same step.
 
   A binding is an ordinary edit of the Reaction draft in the session change set: nothing is applied
   before Apply (§6.4).
@@ -944,8 +946,11 @@ class FormSchema:
   <consumer kind>" link that discards only the nested form. Its save button reads "Add to the
   automation" (`add_to_consumer`) for a Reaction consumer and "Add" for any other consumer
   (amended 2026-12-10: a standalone guard profile has no automation to name); the action is the
-  ordinary keep-in-session of the edit. Back in the consumer
-  form, a short message "<object label> added" is shown and the need card reads as met.
+  ordinary keep-in-session of the edit. A nested form opened from an accepted suggestion shows,
+  under its heading, that suggestion card's title and summary (§6.5), so the administrator sees which
+  HA entity is added; the entity is named by its effective name (Layer 2 §2.7), not by its id. Back
+  in the consumer form, a short message "<object label> added" is shown and the need card reads as
+  met.
 - **Save button (CA4-242).** Outside a nested form the button that keeps an edit in the session reads
   "Add to changes" for an `add` and "Save to changes" for a `replace` (`stage_add`, `stage_replace`).
   Nothing is applied before Apply (§6.4).
