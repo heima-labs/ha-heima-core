@@ -63,3 +63,28 @@ test('recipient add and edit use Layer 6 and the complete payload', () => {
     'replace', payload), {owner_layer: 'layer6', object_kind: 'recipient', object_id: 'installer',
     operation: 'replace', expected_fingerprint: 'old', payload});
 });
+
+test('CA4-242/D5: HA person selection stages only Recipient fields', async () => {
+  const instance = Object.create(globalThis.HeimaPanel.prototype);
+  instance._draft = {kind: 'recipient', id: '', payload: {recipient_id: 'e2e_resident',
+    ha_person_id: null, endpoints: [{service: 'notify.e2e_sink', supports_actions: false}],
+    administrator: true}, touchedPaths: []};
+  instance._edits = [];
+  instance._baseGeneration = 'g1';
+  instance._validateSerial = 0;
+  instance._loadDraftNeed = () => {};
+  instance.hass = {callWS: async request => {
+    if (request.type === 'person/list') return {storage: [{id: 'admin', user_id: 'user_admin'}]};
+    assert.equal(request.type, 'heima/v3/change_set/validate_edit');
+    return {errors: Object.keys(request.edit.payload).length === 4 ? [] : [{
+      object_kind: 'recipient', object_id: 'e2e_resident', field_path: '/payload',
+      code: 'required', params: {}}]};
+  }};
+  instance._setField = (path, value) => { instance._draft.payload[path.slice(1)] = value; };
+  instance._validateDraft = () => {};
+  await instance._setHAPickerField('/ha_person_id', 'admin', 'person');
+  await instance._stageDraft();
+  assert.deepEqual(Object.keys(instance._draft?.payload || instance._edits[0].payload).sort(),
+    ['administrator', 'endpoints', 'ha_person_id', 'recipient_id']);
+  assert.deepEqual(instance._errors, []);
+});

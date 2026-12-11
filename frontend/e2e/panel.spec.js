@@ -88,9 +88,7 @@ test.describe('clean HA panel', () => {
     await expect(page.getByRole('button', {name: 'Kitchen', exact: true})).toBeVisible();
   });
 
-  // Heima defect after UI-1: a light added from the goal card does not fill the bundle's
-  // Actuator channel (WORKING_CONTEXT.md UI-1/E2).
-  test.fixme('E2 creates the Kitchen light goal through one preview and apply', async () => {
+  test('E2 creates the Kitchen light goal through one preview and apply', async () => {
     await page.getByRole('tab', {name: label('people')}).click();
     await page.getByRole('button', {
       name: label('add_object').replace('{kind}', label('kind.person')),
@@ -161,9 +159,7 @@ test.describe('clean HA panel', () => {
     await expect(page.getByText(label('staging_error.invalid_type'))).not.toBeVisible();
   });
 
-  // Heima defect after UI-1: form-level "This value is required." without a field
-  // (WORKING_CONTEXT.md UI-1/E3).
-  test.fixme('E3 adds a recipient with a listed person and notify service', async () => {
+  test('E3 adds a recipient with a listed person and notify service', async () => {
     await page.getByRole('tab', {name: label('notifications')}).click();
     await page.getByRole('button', {name: label('add_object').replace('{kind}', label('kind.recipient'))}).click();
     await page.getByLabel(label('field.administrator')).selectOption('true');

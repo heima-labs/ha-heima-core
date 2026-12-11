@@ -235,15 +235,38 @@ test('CA4-229/S1: Sensor need card takes the Reaction Room', () => {
   assert.deepEqual(instance._draft, consumer);
 });
 
-test('CA4-229/S1: Actuator need card returns without member binding', () => {
+test('CA4-229/S1: Actuator need card fills the matching bundle member', () => {
   const instance = panel('automations');
   const consumer = {kind: 'reaction', payload: {subject: {scope: 'room', room_id: 'cucina'},
-    canonical_descriptor_configuration: {bundle: [{actuator_id: '', controlled_channel: ''}]}}};
+    canonical_descriptor_configuration: {bundle: [{action_intent: 'light_state',
+      actuator_id: '', controlled_channel: ''}]}}, descriptor: {member_channel_pairs: {
+      light_state: [{channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'}]}}};
   instance._draft = consumer;
   instance._chooseGoalNeedSuggestion(suggestion('light.one'));
-  assert.equal(instance._deviceFlow.path, null);
-  instance._finishDeviceFlow(instance._draft.payload);
-  assert.deepEqual(instance._draft.payload, consumer.payload);
+  instance._finishDeviceFlow({...instance._draft.payload, actuator_id: 'light.one',
+    channels: [{controlled_channel: 'on_off', channel_kind: 'light',
+      actuation_adapter_id: 'ha_light_v1'}]});
+  assert.deepEqual(instance._draft.payload.canonical_descriptor_configuration.bundle[0],
+    {action_intent: 'light_state', actuator_id: 'light.one', controlled_channel: 'on_off'});
+});
+
+test('CA4-229/S1: goal card chooses the first matching intent and adds a missing member', () => {
+  const instance = panel('automations');
+  const descriptor = {legal_action_intents: ['heat', 'shade'], member_channel_pairs: {
+    heat: [{channel_kind: 'climate', actuation_adapter_id: 'ha_climate_v1'}],
+    shade: [{channel_kind: 'cover', actuation_adapter_id: 'ha_cover_v1'}]}};
+  const actuator = {actuator_id: 'cover.one', channels: [{controlled_channel: 'position',
+    channel_kind: 'cover', actuation_adapter_id: 'ha_cover_v1'}]};
+  const consumer = {kind: 'reaction', descriptor, payload: {subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {bundle: [{action_intent: 'heat', actuator_id: 'heater',
+      controlled_channel: 'temperature', parameters: {target: 20}}]}}};
+  instance._draft = consumer;
+  instance._chooseGoalNeedSuggestion(suggestion('cover.one'));
+  instance._finishDeviceFlow(actuator);
+  assert.deepEqual(instance._draft.payload.canonical_descriptor_configuration.bundle, [
+    consumer.payload.canonical_descriptor_configuration.bundle[0],
+    {action_intent: 'shade', actuator_id: 'cover.one', controlled_channel: 'position', parameters: {}},
+  ]);
 });
 
 test('CA4-240/S2/S3/S4/S5/S7: health route and sentences use codes with fallback', () => {

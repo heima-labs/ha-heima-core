@@ -112,46 +112,38 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — UI-1 (CA4-242 D1–D5; CA4-243 V2), awaiting e2e
+## Current slice — FIX-GOAL-FLOW (CA4-229, CA4-242), awaiting e2e
 
-Base `7dbe2f0c`, planning `fb220de0`. UI presentation edits are uncommitted in
-`frontend/src/{panel,forms}.js`, en/it locales, built bundle, `frontend/e2e/panel.spec.js`,
-`frontend/test/{schema-renderer,ui1}.test.js`, `scripts/e2e/start.js`, this file
-and CA4 reconciliation.
-Reaction engine fields now render in Advanced, Room Location has a summary and
-change control, HA pickers have accessible names, nested device return has a
-message, save buttons name the staged action, and untouched field errors are
-hidden. The amended S4 heading names its actual consumer, including a standalone
-Guard Profile; Room appears only for a Room subject. Back and Add labels follow
-the consumer kind. E2/E3 `test.fixme` markers were removed. No backend or public HA
-contract changed. Preserve unrelated untracked `audit.json`, `audit_home.json`
-and `docs/assets/heima-avatar-kit/`. No new approved implementation decision.
+Base `cfe914f6`, planning `fb220de0`. UI-1 is committed. Uncommitted files:
+`frontend/src/{panel,forms}.js`, `frontend/test/{onb3,recipient,schema-renderer}.test.js`,
+`tests/v3/adapters/ha/test_recipient_generation.py`, `frontend/e2e/panel.spec.js`,
+built bundle and record, this file, CA4 reconciliation. Preserve unrelated
+`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
 
-The CA4-242 S4 question was resolved in planning `fb220de0`. Claude's latest
-outside-sandbox `npm run e2e`: E1, E3 untouched Administrator, E4 and E5
-passed. E2 stopped at a hold-duration locator: the snapshot shows a visible
-group with a “Seconds” spinbutton, which the test now addresses. E3 recipient
-showed a form-level `required` after E2 failed, leaving Person and Guard Profile
-edits unapplied. The trace has no `validate_edit` response. Backend missing or
-unknown Person errors use `/ha_person_id`; do not infer E3's cause from its
-message. Claude's role-button picker locators are preserved. No Heima code
-changed in this continuation. Rerun E2 then inspect E3; do not start UI-2.
+E2: a goal Actuator fills the first matching intent member or adds it; the
+channel select marks its option selected. New Reaction IDs are editable in both
+renderers. E3: Person selection adds `ha_user_id` only to drafts that own it;
+the extra Recipient key had caused `required` at `/payload`. Node regressions
+failed on base; a Python test confirms that staging error. E2/E3 are enabled.
+No backend or public HA contract changed.
 
-`npm test`: 204 passed; `npm run build`: passed. `bash scripts/v3_gates.sh
-CA4-242 CA4-243`: 6,405 passed, 2 skipped; Ruff format/check, mypy, economy,
-diff and compound-decision checks passed. JS syntax and `git diff --check`
-passed. Spec coverage was informational:
-CA4-242 S1–S8 and CA4-243 S1–S7 lack pytest marks (UI tests are Node/e2e).
-C-08 mutmut exempt (panel presentation). `npm run e2e` was not rerun after the
-latest test edits in this sandbox. No commit per UI-1 instruction. Next: Claude reruns
-`npm run e2e` outside the sandbox, resolves any remaining UI-1 failures, then
-commits with DCO sign-off.
+`npm run build`: passed. Three `npm run e2e` runs: the first two timed out on
+the read-only Reaction ID, leaving E3's Person unapplied; the third passed E1,
+E2, E3 untouched Administrator, E3 Recipient, E4, E5 (6 tests). `npm test`:
+208 passed. `bash scripts/v3_gates.sh CA4-229 CA4-242`: 6,406 passed, 2
+skipped; Ruff, mypy, economy, diff and compound decisions passed. Spec coverage
+informational (UI scenarios lack pytest marks). C-08 exempt: panel flow and
+presentation. No open spec question or new approved implementation decision.
+Next: Claude reviews the uncommitted diff and e2e evidence, then commits with
+DCO sign-off.
 
-Spec digest: L8 §6.6 Advanced: defaults/prefills outside required decisions stay
-closed; errors open the section. CA4-242 §6.6 S1–S8, amended `fb220de0`:
-nested heading/Back/Add name the actual consumer; Room only for Room subject;
-staged button labels and error timing. CA4-243 §5.6 S1/S2/S4/S6: house words,
-engine fields in Advanced, named HA pickers and action descriptor labels.
+Spec digest: L8 §6.5 Goal device needs (CA4-229): each indexed intent needs a
+matching Actuator channel; the member fields are Actuator channel fields in the
+Reaction. L8 §6.6 Producer fields: creation return fills the consumer field.
+CA4-242 §6.6 D5: errors follow field change or save; form-level errors name
+their cause. UI-1 nested heading/Back/Add name the actual consumer; Room only
+for Room subjects. CA4-243 §5.6: house words, named HA pickers, engine fields
+in Advanced, action descriptor labels.
 
 ## Previous slice — PANEL-HEALTH (CA4-240, CA4-241), complete (2026-12-10)
 

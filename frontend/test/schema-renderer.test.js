@@ -274,6 +274,29 @@ test('CA4-229/S4/S8: staged Actuator restores member with matching first channel
   assert.equal(panel._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'new');
 });
 
+test('CA4-229/S1: returned goal channel renders as the selected option', () => {
+  const panel = panelWith({subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {bundle: [{action_intent: 'light_state',
+      actuator_id: 'kitchen_light', controlled_channel: 'on_off', parameters: {power: true}}]}});
+  panel._draft.kind = 'reaction';
+  panel._draft.descriptor = {member_channel_pairs: {light_state: [
+    {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'}]}};
+  panel._edits = [{object_kind: 'actuator', object_id: 'kitchen_light', operation: 'add',
+    payload: {where: {scope: 'room', room_id: 'cucina'}, channels: [
+      {controlled_channel: 'on_off', channel_kind: 'light',
+        actuation_adapter_id: 'ha_light_v1'}]}}];
+  assert.equal(selectedOption(panel._renderMemberChannel(
+    '/canonical_descriptor_configuration/bundle/0/actuator_id'), '0'), true);
+});
+
+test('CA4-229/S1: a new goal permits its Reaction ID to be entered', () => {
+  const panel = panelWith({reaction_id: ''});
+  panel._draft.kind = 'reaction';
+  const rendered = panel._renderField('reaction_id', '', '/reaction_id');
+  assert.equal(templates(rendered).some(item => item.strings.join('').includes(' readonly>')), false);
+  assert.equal(templates(rendered).some(item => item.strings.join('').includes('@input=')), true);
+});
+
 test('CA4-229/S3: staged evidence Sensor restores the Reaction draft', () => {
   const payload = {subject: {scope: 'room', room_id: 'cucina'},
     canonical_descriptor_configuration: {trigger: {fact_type: 'occupancy',

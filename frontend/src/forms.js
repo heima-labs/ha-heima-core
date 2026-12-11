@@ -246,6 +246,23 @@ export function firstMemberChannel(payload, pairs) {
     controlled_channel: channel.controlled_channel} : null;
 }
 
+export function bindGoalNeedChannel(consumer, descriptor, actuator) {
+  const bundle = consumer.canonical_descriptor_configuration.bundle;
+  const pairsFor = intent => descriptor?.member_channel_pairs?.[intent] || [];
+  const index = bundle.findIndex(member => firstMemberChannel(actuator, pairsFor(member.action_intent)));
+  const intent = index < 0 && (descriptor?.legal_action_intents || [])
+    .find(value => firstMemberChannel(actuator, pairsFor(value)));
+  if (index < 0 && !intent) return consumer;
+  const member = index < 0 ? {action_intent: intent, actuator_id: '',
+    controlled_channel: '', parameters: {}} : bundle[index];
+  const choice = firstMemberChannel(actuator, pairsFor(member.action_intent));
+  const updated = [...bundle];
+  const bound = {...member, ...choice};
+  if (index < 0) updated.push(bound); else updated[index] = bound;
+  return {...consumer, canonical_descriptor_configuration: {
+    ...consumer.canonical_descriptor_configuration, bundle: updated}};
+}
+
 export function generatedProducerOffers(need, suggestions, templates) {
   if (!need || need.met) return {suggestions: [], templates: []};
   return {

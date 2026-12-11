@@ -49,6 +49,21 @@ def _edit(value, operation="add", expected=None):
     }
 
 
+def test_recipient_validate_edit_reports_payload_required_for_person_user_field():
+    edit = _edit(NotificationRecipient("e2e_resident", None, (), True))
+    edit["payload"]["ha_user_id"] = "user_admin"
+    request = {"base_composed_generation_id": None, "edits": [edit]}
+    with pytest.raises(StagingFailure) as failure:
+        _candidate(request)
+    assert (
+        failure.value.code,
+        failure.value.field_path,
+        failure.value.owner_layer,
+        failure.value.object_kind,
+        failure.value.object_id,
+    ) == ("required", "/payload", "layer6", "recipient", "e2e_resident")
+
+
 def _remove_archived_person_sources(path):
     with connect(path) as connection:
         (encoded,) = connection.execute(

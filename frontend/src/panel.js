@@ -9,6 +9,7 @@ import {formKinds, reactionPresentationFields, addAmbientDark, addOccupancy, new
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {memberChannelChoices, memberChannelOffers, memberPickerTemplateFor, firstMemberChannel,
+  bindGoalNeedChannel,
   generatedProducerOffers} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
@@ -1220,7 +1221,8 @@ class HeimaV3Panel extends LitElement {
   }
 
   _chooseGoalNeedSuggestion(suggestion) {
-    this._deviceFlow = {path: null, kind: suggestion.object_kind, pairs: [], showAll: false};
+    this._deviceFlow = {path: null, kind: suggestion.object_kind, pairs: [], showAll: false,
+      goalNeed: true};
     this._chooseDeviceSuggestion(suggestion);
   }
 
@@ -1254,11 +1256,15 @@ class HeimaV3Panel extends LitElement {
     const flow = this._deviceFlow;
     let consumerPayload = flow.consumer.payload;
     if (flow.kind === 'actuator') {
-      const choice = firstMemberChannel(payload, flow.pairs);
-      if (choice) {
-        consumerPayload = setPayloadField(consumerPayload, `${flow.path}/actuator_id`, choice.actuator_id);
-        consumerPayload = setPayloadField(consumerPayload, `${flow.path}/controlled_channel`,
-          choice.controlled_channel);
+      if (flow.goalNeed) consumerPayload = bindGoalNeedChannel(consumerPayload,
+        flow.consumer.descriptor, payload);
+      else {
+        const choice = firstMemberChannel(payload, flow.pairs);
+        if (choice) {
+          consumerPayload = setPayloadField(consumerPayload, `${flow.path}/actuator_id`, choice.actuator_id);
+          consumerPayload = setPayloadField(consumerPayload, `${flow.path}/controlled_channel`,
+            choice.controlled_channel);
+        }
       }
     }
     this._deviceFlow = null;
@@ -1902,8 +1908,11 @@ class HeimaV3Panel extends LitElement {
     const required = field.required_decision || requiredDecision(this._draft?.requiredDecisions || [], path);
     const value = field.field_path === '' ? parent : parent?.[name];
     const label = `${this._t(`field.${name}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
-    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+    let readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
+    if (path === '/reaction_id') {
+      if (!this._draft?.current) readonly = false;
+    }
     if (field.widget === 'object') return html`<fieldset><legend>${label}</legend>
       ${this._renderErrors(path)}${this._renderSchemaFields(field.item_fields || [], value || {}, path, false,
         name, false, variantLabel)}</fieldset>`;
@@ -2057,7 +2066,8 @@ class HeimaV3Panel extends LitElement {
   async _setHAPickerField(path, value, registry) {
     this._setField(path, value);
     if (!value) {
-      if (registry === 'person' && path === '/ha_person_id')
+      if (registry === 'person' && path === '/ha_person_id' &&
+        Object.hasOwn(this._draft.payload, 'ha_user_id'))
         this._replaceSchemaValue('/ha_user_id', null);
       if (registry === 'entity' && Object.hasOwn(this._draft.payload, 'device_id'))
         this._replaceSchemaValue('/device_id', null);
@@ -2066,7 +2076,8 @@ class HeimaV3Panel extends LitElement {
     if (!this.hass) return;
     let relatedPath; let relatedValue;
     try {
-      if (registry === 'person' && path === '/ha_person_id') {
+      if (registry === 'person' && path === '/ha_person_id' &&
+        Object.hasOwn(this._draft.payload, 'ha_user_id')) {
         const persons = await this.hass.callWS({type: 'person/list'});
         const person = [...(persons.storage || []), ...(persons.config || [])]
           .find(item => item.id === value);
@@ -2184,15 +2195,15 @@ class HeimaV3Panel extends LitElement {
       item.controlled_channel === member.controlled_channel);
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
-    return html`<label>${this._t('field.actuator_channel')}<select .value=${String(selected)}
+    return html`<label>${this._t('field.actuator_channel')}<select
       ?disabled=${readonly} @change=${event => {
         const choice = choices[Number(event.target.value)];
         if (!choice) return;
         let payload = setPayloadField(this._draft.payload, `${memberPath}/actuator_id`, choice.actuator_id);
         payload = setPayloadField(payload, `${memberPath}/controlled_channel`, choice.controlled_channel);
         this._setDraftPayload(memberPath, payload);
-      }}><option value="-1"></option>${choices.map((choice, index) => html`
-        <option value=${String(index)}>${choice.label}</option>`)}</select>
+      }}><option value="-1" ?selected=${selected < 0}></option>${choices.map((choice, index) => html`
+        <option value=${String(index)} ?selected=${selected === index}>${choice.label}</option>`)}</select>
       ${this._renderErrors(path)}${this._renderErrors(`${memberPath}/controlled_channel`)}
       ${this._renderErrors(memberPath)}</label>
       ${!readonly ? html`<button @click=${() => this._startDeviceFlow(memberPath, 'actuator',
@@ -2314,8 +2325,11 @@ class HeimaV3Panel extends LitElement {
     const groupMode = !this._draft && this._openGroupKey !== null;
     const required = requiredDecision(this._draft?.requiredDecisions || [], path);
     const fieldLabel = `${this._t(`field.${key}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
-    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+    let readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
+    if (path === '/reaction_id') {
+      if (!this._draft?.current) readonly = false;
+    }
     if (value?.scope === 'room' && value.room_id &&
       (key === 'subject' || key === 'where')) return html`<details>
         <summary>${this._t('room_summary', {room: this._roomName(value.room_id)})} ·
