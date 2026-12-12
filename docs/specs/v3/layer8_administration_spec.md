@@ -368,7 +368,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - **Exit and reopen (CA4-245).** At most one goal draft is open in the session. "Exit" leaves the
     flow and discards nothing: the draft stays with the session change set, and the edits it staged
     stay in its group on the change set page (V5). "New goal" with an open draft asks to reopen it or
-    to discard it. "Reopen" restores the draft at its first step not done, or at Review when it was
+    to discard it; discarding it is the "Discard" of its group on the change set page (V5): it removes
+    the edits the draft staged except those another group still needs, which it names. "Reopen" restores the draft at its first step not done, or at Review when it was
     added to changes; a change there replaces the group's edits. Applying the change set while a
     draft is not added to changes states that the draft is discarded and its staged devices applied.
 
