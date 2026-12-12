@@ -313,8 +313,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - **Review.** One row per step in house words, each with "Change", which opens that step; the
     names; the closed Advanced section; the notice that the automations start in trial
     (`notification_only`, Layer 5 §4.2) and that nothing changes before Apply. Its primary action is
-    "Add to changes". Review never shows a member channel field: a member is chosen only in its
-    channel step.
+    "Add to changes", which closes the flow and opens the change set page `/heima/changes` (V5);
+    in the first start it returns to the goals step (§11). Review never shows a member channel
+    field: a member is chosen only in its channel step.
 
   Each step has one primary action; a met need shows as done. Nested forms follow §6.6
   "Nested creation" (CA4-242): a nested level shows as a sub-item of its step in the step list and
