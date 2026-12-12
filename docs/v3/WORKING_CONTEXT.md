@@ -128,32 +128,33 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-1-FIX (CA4-245), complete (2026-12-12)
+## Current slice — NAV-1-FIX2 (CA4-245/S31), complete (2026-12-12)
 
-Base `47fd0472`, planning `8c6ece31`. Restored the Reaction object-page
-Name/Group rename controls, including learner-origin members; replaced the
-object heading with Settings; renamed the guard-profile glossary label and
-removal consequence to Conditions in en/it; changed the sole removed-column
-e2e selector to main. Changed panel source, locales, e2e and Node tests,
-built bundle and build record, and this context. The CA4-245/S30 page
-regression failed before the fix. Focused Node 38 passed; full Node 260 passed;
-build and e2e syntax check passed. V3 gate: 6,412 passed, two skipped; Ruff
-format/check, mypy, economy, diff and compound decisions passed. Coverage is
-informational: S1–S18 and S20–S30 lack pytest markers; several have Node
-tests, and the others belong to later NAV slices. `npm run e2e` was not run:
-the sandbox cannot bind `127.0.0.1`; a separate run follows the commit.
+Base `1f24275b`, planning `fbe46746`. Bootstrap found planning HEAD changed from
+the context's `8c6ece31`; its sole commit amends L8 §5.6 Review navigation.
+Goal Review "Add to changes" closes the flow and opens `/heima/changes`; first
+start returns to the goals step. Until NAV-4 adds that page, a staged goal draft
+outside first start returns to `/heima/automations`. NAV-4 replaces this interim
+target with `/heima/changes`. Without an open draft, `/heima/automations/goal`
+shows the goals list. Successful goal-draft staging now returns to the
+Automations list outside first start and retains the goals address during first
+start. Changed panel, Node tests, bundle/build record and this handoff. S31
+failed before the fix; focused Node 11 passed; full Node 262 passed; build
+passed. V3 gate `bash scripts/v3_gates.sh CA4-245`: 6,412 passed, 2 skipped;
+Ruff format/check, mypy, economy, diff check and compound decisions passed.
+Coverage is informational: S1–S18 and S20–S31 lack pytest markers; S31 has
+Node tests, while prior and later NAV behavior is covered in its own slices.
+`npm run e2e` was not run as directed; a separate run follows the commit.
 C-08 mutmut exempt: panel presentation. No spec gap or unresolved decision.
 Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`. Next: run panel e2e where local listening is
-permitted, then start NAV-2 in a new chat. UI-2c remains deferred.
+`docs/assets/heima-avatar-kit/`. Next: the separate panel e2e run, then start
+NAV-2 in a new chat.
 
-Spec digest: L8 §6.1: every Reaction supports `rename` of `display_name`;
-joining/leaving a group uses `rename` changing only `group_label`, including
-learner-origin members. §5.6 V2: house words for rooms, devices and
-automations; engine objects only in Advanced or System. §5.6 object pages:
-settings in house words. §5.1: `automations` types `reaction`, `proposal`,
-`guard_profile` and `goal`; object pages occupy main without details column.
-Group page and new-object form have no address; reload returns to the list.
+Spec digest: L8 §5.6 V3 Review: "Add to changes" closes the flow and opens
+`/heima/changes`; first-start return is the goals step. L8 §5.1:
+`/heima/automations/goal` without an open draft opens the Goal step. CA4-245
+planning amendment `fbe46746` owns the Review route behavior. NAV-4 changes the
+temporary post-stage list route to `/heima/changes`.
 
 ## Previous slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
 

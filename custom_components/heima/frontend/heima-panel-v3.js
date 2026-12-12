@@ -2598,7 +2598,7 @@ function Yt(s, e, t, i) {
 }
 
 // frontend/src/panel.js
-var ki = { en: ce, it: vt }, Xe = "HEIMA_BUNDLE_ID:4a7fd3ee4e180c2c".slice(16), Xt = {
+var ki = { en: ce, it: vt }, Xe = "HEIMA_BUNDLE_ID:26ea310d8c48796e".slice(16), Xt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -3886,20 +3886,20 @@ var ki = { en: ce, it: vt }, Xe = "HEIMA_BUNDLE_ID:4a7fd3ee4e180c2c".slice(16), 
       ), field_path: "/channels", code: "required", params: {} }];
       return;
     }
-    let { kind: t, id: i, payload: a } = this._draft, o = D(t, a, i);
-    if (!o) {
-      this._errors = [{ object_kind: t, object_id: o, field_path: null, code: "required", params: {} }];
+    let { kind: t, id: i, payload: a } = this._draft, o = !!this._draft.goalLabel, n = D(t, a, i);
+    if (!n) {
+      this._errors = [{ object_kind: t, object_id: n, field_path: null, code: "required", params: {} }];
       return;
     }
-    let n = this._draft.current ? L(this._draft.current, "replace", a) : U(t, o, a), r = k(this._edits, n);
+    let r = this._draft.current ? L(this._draft.current, "replace", a) : U(t, n, a), l = k(this._edits, r);
     try {
-      let l = await this.hass.callWS({
+      let d = await this.hass.callWS({
         type: "heima/v3/change_set/validate_edit",
-        edit: n,
-        change_set: S(this._baseGeneration, r)
+        edit: r,
+        change_set: S(this._baseGeneration, l)
       });
-      if (this._errors = l.errors, l.errors.length) return;
-      if (this._edits = r, this._preview = null, this._operationId = null, this._changeError = null, this._validationUnavailable = !1, t === "reaction" && (this._deviceFlow = null), this._deviceFlow && this._draft.deviceFlow === !0) {
+      if (this._errors = d.errors, d.errors.length) return;
+      if (this._edits = l, this._preview = null, this._operationId = null, this._changeError = null, this._validationUnavailable = !1, t === "reaction" && (this._deviceFlow = null), this._deviceFlow && this._draft.deviceFlow === !0) {
         this._finishDeviceFlow(a);
         return;
       }
@@ -3915,8 +3915,8 @@ var ki = { en: ce, it: vt }, Xe = "HEIMA_BUNDLE_ID:4a7fd3ee4e180c2c".slice(16), 
         this._finishProducerFlow(a);
         return;
       }
-      let [d, ...h] = this._draft.suggestionQueue || [];
-      this._draft = null, d && (this._startSuggestion(d), this._draft = { ...this._draft, suggestionQueue: h }), this.requestUpdate();
+      let [h, ..._] = this._draft.suggestionQueue || [];
+      this._draft = null, h && (this._startSuggestion(h), this._draft = { ...this._draft, suggestionQueue: _ }), this.requestUpdate(), o && !h && !(this._setupActive && this._setupStep === "automations") && this._navigate("automations");
     } catch {
       this._validationUnavailable = !0;
     }

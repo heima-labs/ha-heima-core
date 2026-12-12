@@ -1629,6 +1629,7 @@ class HeimaV3Panel extends LitElement {
       return;
     }
     const {kind, id, payload} = this._draft;
+    const goalDraft = Boolean(this._draft.goalLabel);
     const objectId = objectIdFor(kind, payload, id);
     if (!objectId) {
       this._errors = [{object_kind: kind, object_id: objectId, field_path: null, code: 'required', params: {}}];
@@ -1668,6 +1669,8 @@ class HeimaV3Panel extends LitElement {
         this._draft = {...this._draft, suggestionQueue: queue};
       }
       this.requestUpdate();
+      if (goalDraft && !next &&
+        !(this._setupActive && this._setupStep === 'automations')) this._navigate('automations');
     } catch { this._validationUnavailable = true; }
   }
 

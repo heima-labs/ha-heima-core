@@ -56,6 +56,44 @@ function panel() {
   return instance;
 }
 
+function goalDraftPanel() {
+  const instance = panel();
+  instance._address = parseAddress('/heima/automations/goal?room=kitchen&step=review');
+  instance._draft = {kind: 'reaction', goalLabel: 'Turn on the light', payload: {
+    reaction_id: 'new_reaction', subject: {scope: 'room', room_id: 'kitchen'},
+    canonical_descriptor_configuration: {bundle: []}}};
+  instance._draftNeeds = [];
+  instance._baseGeneration = 'g1';
+  instance._missingSuggestionDecision = () => null;
+  instance._loadPanelReads = () => {};
+  instance.requestUpdate = () => {};
+  instance.hass.callWS = async () => ({errors: []});
+  return instance;
+}
+
+test('CA4-245/S31: goal Review add to changes leaves the goal address', async () => {
+  const instance = goalDraftPanel();
+  let path;
+  window.history.pushState = (_state, _title, value) => { path = value; };
+  await instance._stageDraft();
+  assert.equal(path, '/heima/automations');
+  assert.equal(instance._draft, null);
+  assert.equal(instance._address.section, 'automations');
+  assert.equal(instance._address.type, undefined);
+});
+
+test('CA4-245/S31 first start: goal Review returns to the goals step', async () => {
+  const instance = goalDraftPanel();
+  instance._setupActive = true;
+  instance._setupStep = 'automations';
+  let navigated = false;
+  window.history.pushState = () => { navigated = true; };
+  await instance._stageDraft();
+  assert.equal(navigated, false);
+  assert.equal(instance._draft, null);
+  assert.equal(instance._address.type, 'goal');
+});
+
 test('CA4-245/S15: resident goal and changes addresses show Overview', () => {
   const instance = panel();
   instance._session.roles = ['resident'];
