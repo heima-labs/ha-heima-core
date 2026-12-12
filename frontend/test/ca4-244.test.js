@@ -41,13 +41,17 @@ function panel(actuators = [], members = 1) {
       : {errors: []}};
   instance._items = {room: [{object_id: 'studio', definition: {display_name: 'Studio'}}],
     actuator: actuators};
+  instance._address = {section: 'automations', type: 'goal'};
+  instance._descriptors = [];
+  instance._goalsByRoom = {};
+  instance._goalKeptEdits = [];
   instance._edits = [];
   instance._errors = [];
   instance._suggestions = [];
   instance._baseGeneration = 'base';
   instance._needSerial = 0;
   instance._validateSerial = 0;
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   instance._draftNeeds = Array.from({length: members}, need);
   instance._draft = {kind: 'reaction', id: '', goalLabel: 'Turn on lights', descriptor,
     templateChoice: null, requiredDecisions: [], memberNames: [], payload: {
@@ -57,6 +61,7 @@ function panel(actuators = [], members = 1) {
         bundle: Array.from({length: members}, () => ({action_intent: 'light_state',
           actuator_id: '', controlled_channel: '', parameters: {power: true}}))}}};
   instance._renderErrors = () => '';
+  instance._renderField = () => '';
   instance._renderReactionFields = () => 'FORM';
   return instance;
 }
@@ -65,8 +70,8 @@ test('CA4-244/S1: one choice binds the draft and names Light and Actuator', asyn
   const instance = panel([light('one')]);
   await instance._loadDraftNeed();
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'one');
-  assert.equal(instance._goalStep, 1);
-  instance._goalStep = 0;
+  assert.equal(instance._goalStep, 2);
+  instance._goalStep = 1;
   assert.match(markup(instance._renderGoalNeedCards()), /Light: Lamp one.*Change/s);
 });
 
@@ -79,7 +84,7 @@ test('CA4-244/S2: two Actuators require a chosen pair', () => {
   instance._bindGoalNeedChoices(instance._draftNeeds[0],
     [instance._goalChannelChoices(instance._draftNeeds[0])[1]]);
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'two');
-  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._goalStep, 2);
 });
 
 test('CA4-244/S3: two channels of one Actuator count as two choices', () => {
@@ -94,7 +99,7 @@ test('CA4-244/S4: an already set member is not automatically rebound', async () 
     action_intent: 'light_state', actuator_id: 'two', controlled_channel: 'on_off'};
   await instance._loadDraftNeed();
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'two');
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   assert.match(markup(instance._renderGoalNeedCards()), /Light: Lamp two/);
 });
 
@@ -114,9 +119,10 @@ test('CA4-244/S6: pending add is a channel choice', () => {
 test('CA4-244/S7: progress includes a met need and Review', () => {
   const instance = panel([light('one')]);
   instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
-  assert.match(markup(instance._renderGoalNeedCards()), /Step 1 of 3/);
-  instance._goalStep = 2;
-  assert.match(markup(instance._renderGoalNeedCards()), /Step 3 of 3/);
+  instance._goalStep = 0;
+  assert.match(markup(instance._renderGoalPage()), /Step 1 of 5/);
+  instance._goalStep = 4;
+  assert.match(markup(instance._renderGoalPage()), /Step 5 of 5/);
 });
 
 test('CA4-244/S8: one bound member has no group choice', () => {
@@ -139,8 +145,9 @@ test('CA4-244/S9: two members default to separate editable group', () => {
   assert.equal(edits.length, 2);
   assert.ok(edits.every(edit => edit.payload.group_label === 'Turn on lights · Studio' &&
     edit.payload.canonical_descriptor_configuration.bundle.length === 1));
-  instance._goalStep = 2;
-  assert.match(markup(instance._renderFormPage()), /Together.*Each on its own/s);
+  instance._goalStep = 1;
+  instance._goalChangeStep = 0;
+  assert.match(markup(instance._renderGoalNeedCards()), /Each on its own.*Together/s);
 });
 
 test('CA4-244/S10: single-member timing path forces split and notice', () => {
@@ -150,8 +157,9 @@ test('CA4-244/S10: single-member timing path forces split and notice', () => {
   config.bundle[1].actuator_id = 'two';
   config.timing_path_id = 'room_vacancy_return_delay';
   instance._syncGroupChoice();
-  instance._goalStep = 2;
-  const view = markup(instance._renderFormPage());
+  instance._goalStep = 1;
+  instance._goalChangeStep = 0;
+  const view = markup(instance._renderGoalNeedCards());
   assert.match(view, /2 automations will be created, one per Light/);
   assert.doesNotMatch(view, /Together/);
 });
@@ -176,13 +184,14 @@ test('CA4-244/S13: empty member asks which Light without a second field caption'
   assert.equal((view.match(/<ha-checkbox/g) || []).length, 2);
   assert.match(view, /<label><ha-checkbox[^]*?Lamp one<\/label>/);
   assert.doesNotMatch(view, /<ha-select/);
-  assert.match(view, /Step 1 of 2/);
+  assert.match(markup(instance._renderGoalPage()), /Step 2 of 4/);
 });
 
 test('CA4-244/S14: channel Done requires binding; met producer retains Done', () => {
   const instance = panel([light('one'), light('two')]);
-  const firstStep = () => markup(instance._renderGoalNeedCards())
-    .match(/<nav[^>]*>[\s\S]*?<\/nav>/)[0].match(/<ha-button[^>]*>[\s\S]*?<\/ha-button>/)[0];
+  const firstStep = () => markup(instance._renderGoalPage())
+    .match(/<nav aria-label=Goal steps>[\s\S]*?<\/nav>/)[0]
+    .match(/<ha-button[^>]*>[\s\S]*?<\/ha-button>/g)[1];
   assert.doesNotMatch(firstStep(), /Done/);
   instance._validateDraft = () => {};
   instance._bindGoalNeedChoice(instance._draftNeeds[0],
@@ -197,7 +206,7 @@ test('CA4-244/S15: equal goal and descriptor labels draw one heading', () => {
   instance._draft.descriptor = {...descriptor,
     label_key: 'reaction_descriptor.routine.actuation_bundle.label'};
   instance._draft.goalLabel = instance._t(instance._draft.descriptor.label_key);
-  instance._goalStep = 1;
+  instance._goalStep = 2;
   let view = markup(instance._renderFormPage());
   assert.match(view, /<h2>Turn on lights when someone enters · Studio<\/h2>/);
   assert.doesNotMatch(view, /<p>Turn on lights when someone enters<\/p>/);
@@ -206,7 +215,7 @@ test('CA4-244/S15: equal goal and descriptor labels draw one heading', () => {
   assert.match(view, /<p>Turn on lights when someone enters<\/p>/);
 });
 
-test('CA4-244/S16: checked Actuators form one intent step and advance to Review', () => {
+test('CA4-244/S16: checked Actuators form one intent step and advance to Conditions', () => {
   const instance = panel([light('one', ['on_off'], 'A'), light('two', ['on_off'], 'B')], 2);
   instance._validateDraft = () => {};
   const choices = instance._goalChannelChoices(instance._draftNeeds[0]);
@@ -217,9 +226,9 @@ test('CA4-244/S16: checked Actuators form one intent step and advance to Review'
   assert.deepEqual(bundle.map(member => member.actuator_id), ['one', 'two']);
   assert.deepEqual(bundle.map(member => member.parameters), [{power: true}, {power: true}]);
   assert.equal(instance._goalStepNeeds().length, 1);
-  assert.equal(instance._goalStep, 1);
-  assert.match(markup(instance._renderGoalNeedCards()), /Light\s+Done/);
-  instance._goalStep = 0;
+  assert.equal(instance._goalStep, 2);
+  assert.match(markup(instance._renderGoalPage()), /Light\s+Done/);
+  instance._goalStep = 1;
   assert.match(markup(instance._renderGoalNeedCards()), /Light: A and B/);
   assert.equal(instance._groupChoice().show, true);
 });
@@ -229,15 +238,15 @@ test('CA4-244/S17: Change removes one member and cannot clear the step', () => {
   instance._validateDraft = () => {};
   const choices = instance._goalChannelChoices(instance._draftNeeds[0]);
   instance._bindGoalNeedChoices(instance._draftNeeds[0], choices);
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   instance._goalChangeStep = 0;
   instance._setGoalChecked(0, [instance._goalPairKey(choices[1])]);
   instance._bindGoalNeedChoices(instance._draftNeeds[0], [choices[1]]);
   assert.deepEqual(instance._draft.payload.canonical_descriptor_configuration.bundle
     .map(member => member.actuator_id), ['two']);
-  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._goalStep, 2);
   assert.equal(instance._groupChoice().show, false);
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   instance._goalChangeStep = 0;
   instance._setGoalChecked(0, []);
   assert.match(markup(instance._renderGoalNeedCards()), /class="primary" \?disabled=true/);
@@ -249,21 +258,21 @@ test('CA4-244/S18: later steps and Review have Back without changing the draft',
   const instance = panel([light('one'), light('two')]);
   instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
   const original = structuredClone(instance._draft.payload);
-  assert.doesNotMatch(markup(instance._renderGoalNeedCards()), />Back<\/ha-button>/);
-  instance._goalStep = 1;
+  assert.match(markup(instance._renderGoalNeedCards()), />Back<\/ha-button>/);
+  instance._goalStep = 2;
   let stepView = instance._renderGoalNeedCards();
   let view = markup(stepView);
   assert.match(view, />Back<\/ha-button>/);
   assert.equal((view.match(/class="primary"/g) || []).length, 1);
   buttonClick(stepView, 'Back')();
-  assert.equal(instance._goalStep, 0);
-  instance._goalStep = 2;
-  stepView = instance._renderGoalNeedCards();
-  view = markup(instance._renderFormPage());
+  assert.equal(instance._goalStep, 1);
+  instance._goalStep = 4;
+  stepView = instance._renderGoalReview();
+  view = markup(stepView);
   assert.match(view, />Back<\/ha-button>/);
   assert.equal((view.match(/class="primary"/g) || []).length, 1);
   buttonClick(stepView, 'Back')();
-  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._goalStep, 3);
   assert.deepEqual(instance._draft.payload, original);
 });
 
@@ -284,11 +293,11 @@ test('CA4-244/S20: first answer skips auto-bound Light; later reload keeps Back 
   const instance = panel([light('one')]);
   instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
   await instance._loadDraftNeed();
-  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._goalStep, 2);
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'one');
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   await instance._loadDraftNeed();
-  assert.equal(instance._goalStep, 0);
+  assert.equal(instance._goalStep, 1);
   assert.match(markup(instance._renderGoalNeedCards()), /Light: Lamp one.*Change/s);
 });
 
@@ -317,17 +326,17 @@ test('CA4-244/S22: nested suggestion names the HA entity in title and summary', 
 test('CA4-244/S23: nested save advances; nested Back retains the step', () => {
   const instance = panel();
   instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});
-  instance._goalStep = 1;
+  instance._goalStep = 2;
   instance._validateDraft = () => {};
   const consumer = instance._draft;
-  instance._deviceFlow = {kind: 'sensor', consumer, goalStep: 1};
+  instance._deviceFlow = {kind: 'sensor', consumer, goalStep: 2};
   instance._finishDeviceFlow({sensor_id: 'motion'});
-  assert.equal(instance._goalStep, 2);
-  instance._goalStep = 1;
-  instance._deviceFlow = {kind: 'sensor', consumer, goalStep: 1};
+  assert.equal(instance._goalStep, 3);
+  instance._goalStep = 2;
+  instance._deviceFlow = {kind: 'sensor', consumer, goalStep: 2};
   instance._draft = {kind: 'sensor', deviceFlow: true, payload: {sensor_id: 'motion'}};
   instance._cancelDeviceFlow();
-  assert.equal(instance._goalStep, 1);
+  assert.equal(instance._goalStep, 2);
 });
 
 test('goal Review stays rendered while edited needs reload', async () => {
@@ -354,7 +363,7 @@ test('goal heading names the Room and full form waits for needs', () => {
   assert.match(view, /Loading/);
   assert.doesNotMatch(view, /FORM/);
   instance._draftNeedsLoading = false;
-  instance._goalStep = 1;
+  instance._goalStep = 2;
   view = markup(instance._renderFormPage());
   assert.match(view, /FORM/);
 });

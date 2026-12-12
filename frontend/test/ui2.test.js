@@ -87,7 +87,7 @@ test('CA4-243/V3: pending, met and review goal steps', () => {
     actuation_adapter_id: 'light'}]}}};
   instance._draftNeeds = [{kind: 'channel', met: false, suggestion_keys: [],
     actuation_adapter_ids: ['light']}];
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   assert.match(markup(instance._renderGoalNeedCards()), /Light.*Create from an HA entity/s);
   instance._deviceFlow = {goalNeed: true, need: instance._draftNeeds[0]};
   instance._renderDeviceOffers = () => 'Device choices';
@@ -101,9 +101,9 @@ test('CA4-243/V3: pending, met and review goal steps', () => {
   instance._draftNeeds = [{kind: 'channel', met: true, suggestion_keys: [],
     actuation_adapter_ids: ['light']}];
   assert.match(markup(instance._renderGoalNeedCards()), /Light.*Done.*Next/s);
-  instance._goalStep = 1;
+  instance._goalStep = 3;
   assert.doesNotMatch(markup(instance._renderGoalNeedCards()), /<div class="suggestions">/);
-  assert.match(markup(instance._renderGoalNeedCards()), /Review/);
+  assert.equal(instance._goalStepTokens()[instance._goalStep], 'review');
 });
 
 test('CA4-243/V5: a form has one filled primary button', () => {

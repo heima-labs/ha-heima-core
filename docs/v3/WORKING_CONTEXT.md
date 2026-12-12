@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `8c6ece31`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `73f89b16`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -123,59 +123,44 @@ HEAD changes.
 - NAV-1: guard profiles move to Automations, object and group views occupy the
   main page, goal drafts carry Room/step addresses, and Actuators report current
   Reaction users. No persisted schema or runtime authority change.
+- NAV-2: full-page Goal steps, one nested stack, and an in-memory open draft
+  that survives Exit and navigation; validator-based discard keeps shared edits.
+  Panel only; no Home Assistant or persisted contract changed.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-1-FIX2 (CA4-245/S31), complete (2026-12-12)
+## Current slice — NAV-2 (CA4-245), complete (2026-12-12)
 
-Base `1f24275b`, planning `fbe46746`. Bootstrap found planning HEAD changed from
-the context's `8c6ece31`; its sole commit amends L8 §5.6 Review navigation.
-Goal Review "Add to changes" closes the flow and opens `/heima/changes`; first
-start returns to the goals step. Until NAV-4 adds that page, a staged goal draft
-outside first start returns to `/heima/automations`. NAV-4 replaces this interim
-target with `/heima/changes`. Without an open draft, `/heima/automations/goal`
-shows the goals list. Successful goal-draft staging now returns to the
-Automations list outside first start and retains the goals address during first
-start. Changed panel, Node tests, bundle/build record and this handoff. S31
-failed before the fix; focused Node 11 passed; full Node 262 passed; build
-passed. V3 gate `bash scripts/v3_gates.sh CA4-245`: 6,412 passed, 2 skipped;
-Ruff format/check, mypy, economy, diff check and compound decisions passed.
-Coverage is informational: S1–S18 and S20–S31 lack pytest markers; S31 has
-Node tests, while prior and later NAV behavior is covered in its own slices.
-`npm run e2e` was not run as directed; a separate run follows the commit.
-C-08 mutmut exempt: panel presentation. No spec gap or unresolved decision.
-Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`. Next: the separate panel e2e run, then start
-NAV-2 in a new chat.
+Base `547a5ca0`, planning `73f89b16`. Changed panel source, en/it labels,
+Node and E2 tests, built bundle/build record, reconciliation and this handoff.
+Goal selection, full step list and Review, nested stack, open draft lifecycle
+and address restore are implemented. `npm test`: 279 passed;
+`npm run build`: passed;
+`node --check frontend/e2e/panel.spec.js` passed. V3 gate: 6,412 passed,
+2 skipped; Ruff, mypy, economy, diff check and compound decisions passed;
+CA4-245 pytest marker coverage informational. C-08 mutmut exempt: panel
+presentation. `npm run e2e` not run as directed; a separate run follows this
+commit. No spec gap or unresolved NAV-2 decision. Preserve unrelated untracked
+audit JSON and avatar assets. Next: separate E2 run, then NAV-3 in a new chat.
 
-Spec digest: L8 §5.6 V3 Review: "Add to changes" closes the flow and opens
-`/heima/changes`; first-start return is the goals step. L8 §5.1:
-`/heima/automations/goal` without an open draft opens the Goal step. CA4-245
-planning amendment `fbe46746` owns the Review route behavior. NAV-4 changes the
-temporary post-stage list route to `/heima/changes`.
+Spec digest: L8 §5.1 goal address uses room and step; with a draft restore the
+named step, else first incomplete; without a draft preselect only an active
+Room. L8 §5.6 V3 Goal, needs/settings, Conditions (goals only in NAV-2), Review;
+counter includes all steps. §6.5 lists Room goals and required guard bindings;
+other automations use descriptors not offered by `goals/list`. §6.1 group choice
+is in channel step. Review has Change rows, visible names, Advanced closed,
+trial notice and no member-channel field. §6.6 one nested stack, top-only Back,
+save selects child. Exit keeps one open in-memory draft across navigation;
+New goal prompts reopen/discard; S33 switching asks first; discard removes its
+staged edits except edits needed by another validated change-set edit. Apply
+discards the open draft after successful apply and names the consequence.
 
-## Previous slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
+## Previous slice — NAV-1-FIX2 (CA4-245/S31), complete (2026-12-12)
 
-Base `609b0d13`, planning `74838e2e`. Scope: panel, en/it locales, Node tests,
-panel bundle/build record and this handoff. S13–S15 Node regressions failed on
-the base for the expected presentation defects, then passed after the panel
-change. `npm test`: 243 passed; `npm run build`: passed (bundle reproducible);
-`npm run e2e`: 6/6. V3 gate `bash scripts/v3_gates.sh CA4-244`: 6,410 passed,
-2 skipped; Ruff, mypy, economy, diff check and compound decisions passed. An
-earlier run failed on macOS `ENFILE` (Docker VM held ~56,000 handles); Docker
-Desktop was restarted and all checks were rerun. No spec gap. Next: UI-2c
-(CA4-243 V1, remove `_syncHaControls`) after the developer's home check;
-the UI-2c prompt must be regenerated (line numbers changed).
-
-Spec digest: L8 §5.6 V3 "Met with several choices": with several choices and
-an empty member, heading asks "Which <step name>?" and the select has the
-step name only as its own label, without a second visible caption. "Done
-marker": channel step done only when member bound; generated-producer done
-when its need met. L8 §5.6 V2 last sentence: omit equal descriptor label under
-the goal heading; keep it outside goal flow. CA4-244 review S13–S15 tests
-these cases. §5.6 also retains "Use this <step name>" as the primary action.
+Review Add to changes closes the flow; outside first start, Automations is the
+interim route until NAV-4 adds `/heima/changes`. First start returns to goals.
 
 ## Relevant decisions and limits
 

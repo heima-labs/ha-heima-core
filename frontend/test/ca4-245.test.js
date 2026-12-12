@@ -71,6 +71,288 @@ function goalDraftPanel() {
   return instance;
 }
 
+test('CA4-245/S1/S17: New goal opens the full page with one Reaction entry', () => {
+  const instance = panel();
+  instance._descriptors = [{reaction_descriptor_id: 'light', version: '1',
+    label_key: 'reaction_descriptor.routine.actuation_bundle.label'}];
+  const list = markup(instance._renderAdmin('automations'));
+  assert.match(list, /New goal/);
+  assert.doesNotMatch(list, /Add Turn on lights when someone enters/);
+  let path;
+  window.history.pushState = (_state, _title, value) => { path = value; };
+  instance._loadPanelReads = () => {};
+  instance._newGoal();
+  assert.equal(path, '/heima/automations/goal');
+  const view = markup(instance._renderGoalPage());
+  assert.match(view, /goal-layout.*Step 1 of 1.*Goal.*Choose a place/s);
+  assert.match(view, /Exit/);
+});
+
+test('CA4-245/S13/S14: a goal address preselects only an active Room', () => {
+  const instance = panel();
+  instance._items.room.push({object_id: 'inactive', definition: {display_name: 'Old'},
+    active: false});
+  instance._address = parseAddress('/heima/automations/goal?room=kitchen&step=conditions');
+  instance._restoreGoalPage();
+  assert.equal(instance._goalPlace.room_id, 'kitchen');
+  assert.equal(instance._goalStep, 0);
+  instance._address = parseAddress('/heima/automations/goal?room=unknown&step=review');
+  instance._restoreGoalPage();
+  assert.equal(instance._goalPlace, null);
+  assert.equal(instance._goalStep, 0);
+  instance._address = parseAddress('/heima/automations/goal?room=inactive&step=review');
+  instance._restoreGoalPage();
+  assert.equal(instance._goalPlace, null);
+});
+
+test('CA4-245/S12: New goal asks to reopen, discard or cancel an open draft', () => {
+  const instance = goalDraftPanel();
+  instance._openGoalDraft = instance._draft;
+  instance._newGoal();
+  assert.match(markup(instance._renderGoalPrompt()), /Reopen.*Discard.*Cancel/s);
+  buttonAction(instance._renderGoalPrompt(), 'Cancel')();
+  assert.equal(instance._openGoalDraft, instance._draft);
+  instance._newGoal();
+  buttonAction(instance._renderGoalPrompt(), 'Reopen')();
+  assert.equal(instance._address.type, 'goal');
+});
+
+test('CA4-245/S24: Apply clears an open draft and names staged-device consequence', async () => {
+  const instance = goalDraftPanel();
+  instance._openGoalDraft = instance._draft;
+  instance._edits = [{object_kind: 'sensor', object_id: 'motion', operation: 'add', payload: {}}];
+  instance._preview = {impact: {entries: []}, impact_fingerprint: 'ok',
+    errors: [], conflicts: []};
+  instance._conflicts = [];
+  instance._loadSession = async () => {};
+  instance._loadObjects = async () => {};
+  instance._loadSetupProgress = async () => {};
+  instance._loadPanelReads = async () => {};
+  assert.match(markup(instance._renderChanges()), /Applying discards the open goal draft/);
+  await instance._applyChanges();
+  assert.equal(instance._openGoalDraft, null);
+  assert.equal(instance._draft, null);
+  assert.equal(instance._edits.length, 0);
+});
+
+test('CA4-245/S11: Exit retains a staged Sensor and Reopen returns to step 3', () => {
+  const instance = goalDraftPanel();
+  instance._draftNeeds = [
+    {kind: 'generated_producer', met: true, fact_ref: {fact_type: 'one'}},
+    {kind: 'generated_producer', met: false, fact_ref: {fact_type: 'two'}},
+  ];
+  instance._edits = [{owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion',
+    operation: 'add', payload: {sensor_id: 'motion'}}];
+  instance._draft.stagedEditKeys = ['sensor\0motion'];
+  instance._navigate('automations');
+  assert.equal(instance._draft, null);
+  assert.equal(instance._edits.length, 1);
+  instance._newGoal();
+  buttonAction(instance._renderGoalPrompt(), 'Reopen')();
+  assert.equal(instance._goalStep, 2);
+  assert.equal(instance._draft.goalLabel, 'Turn on the light');
+});
+
+test('CA4-245/S32: discard keeps only a staged Sensor another Reaction needs', async () => {
+  const instance = goalDraftPanel();
+  instance._openGoalDraft = {...instance._draft,
+    stagedEditKeys: ['sensor\0motion', 'guard_profile\0kitchen_guards']};
+  instance._edits = [
+    {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion',
+      operation: 'add', payload: {sensor_id: 'motion', display_name: 'Motion'}},
+    {owner_layer: 'layer5', object_kind: 'guard_profile', object_id: 'kitchen_guards',
+      operation: 'add', payload: {guard_profile_id: 'kitchen_guards'}},
+    {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'other',
+      operation: 'add', payload: {reaction_id: 'other', sensor_id: 'motion'}},
+  ];
+  instance.hass.callWS = async request => ({errors:
+    request.edit?.object_id === 'other' && !request.change_set.edits.some(edit =>
+      edit.object_kind === 'sensor' && edit.object_id === 'motion')
+      ? [{code: 'unknown_reference', field_path: '/sensor_id', params: {}}] : []});
+  instance._newGoal();
+  await instance._confirmGoalPrompt();
+  assert.deepEqual(instance._edits.map(edit => edit.object_id), ['motion', 'other']);
+  assert.equal(instance._openGoalDraft, null);
+  assert.match(markup(instance._renderGoalStep()), /Kept because another automation.*Motion/s);
+});
+
+test('CA4-245/S33: changing place asks; cancel retains draft; same goal is unchanged', async () => {
+  const instance = goalDraftPanel();
+  instance._openGoalDraft = {...instance._draft,
+    goalKey: ['kitchen', 'light', '1'].join('\0')};
+  instance._goalPlace = {scope: 'room', room_id: 'kitchen'};
+  instance._selectGoalChoice({roomId: 'kitchen', goal: {reaction_descriptor_id: 'light', version: '1'}});
+  assert.ok(instance._goalPrompt == null);
+  instance._selectGoalPlace({scope: 'room', room_id: 'bathroom'});
+  assert.equal(instance._goalPrompt.kind, 'switch');
+  buttonAction(instance._renderGoalPrompt(), 'Cancel')();
+  assert.equal(instance._goalPlace.room_id, 'kitchen');
+  assert.equal(instance._openGoalDraft.goalKey, ['kitchen', 'light', '1'].join('\0'));
+  instance._selectGoalPlace({scope: 'room', room_id: 'bathroom'});
+  instance.hass.callWS = async () => ({errors: []});
+  await instance._confirmGoalPrompt();
+  assert.equal(instance._openGoalDraft, null);
+  assert.equal(instance._goalPlace?.room_id, 'bathroom');
+});
+
+test('CA4-245/S16: Whole house has Other automations and no Room goals', () => {
+  const instance = panel();
+  instance._address = parseAddress('/heima/automations/goal');
+  instance._goalPlace = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+  instance._descriptors = [{reaction_descriptor_id: 'weather', version: '1',
+    label_key: 'reaction_descriptor.safety.weather_protection.label'}];
+  instance._goalsByRoom = {kitchen: {goals: [{label_key: 'goal.light'}]}};
+  const view = markup(instance._renderGoalStep());
+  assert.match(view, /Whole house.*Other automations/s);
+  assert.doesNotMatch(view, /goal.light/);
+  instance._selectGoalChoice({descriptor: instance._descriptors[0], place: instance._goalPlace});
+  assert.equal(instance._goalSelection.descriptor.reaction_descriptor_id, 'weather');
+});
+
+test('CA4-245/S16: an other automation has Settings and shows subject validator errors', async () => {
+  const instance = panel();
+  instance._address = parseAddress('/heima/automations/goal');
+  instance._baseGeneration = 'g1';
+  instance._goalPlace = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+  const descriptor = {reaction_descriptor_id: 'weather', version: '1',
+    label_key: 'reaction_descriptor.routine.actuation_bundle.label',
+    legal_action_intents: ['cover_position'], permitted_direct_envelope: {}};
+  instance._descriptors = [descriptor];
+  instance._needSerial = 0;
+  instance._validateSerial = 0;
+  instance._loadPanelReads = () => {};
+  instance.requestUpdate = () => {};
+  instance.hass.callWS = async () => ({errors: [{object_kind: 'reaction',
+    object_id: 'weather_goal', field_path: '/subject', code: 'invalid_value', params: {}}]});
+  instance._selectGoalChoice({descriptor, place: instance._goalPlace});
+  instance._startSelectedGoal();
+  assert.deepEqual(instance._goalStepTokens(), ['goal', 'settings', 'review']);
+  instance._draft.payload.reaction_id = 'weather_goal';
+  await instance._validateDraft();
+  assert.match(markup(instance._renderReactionFields()), /Subject.*This value is invalid/s);
+});
+
+test('CA4-245/S2: a Room goal names its needed devices and enters the channel step', () => {
+  const instance = panel();
+  instance._address = parseAddress('/heima/automations/goal?room=kitchen');
+  instance._goalPlace = {scope: 'room', room_id: 'kitchen'};
+  instance._descriptors = [{reaction_descriptor_id: 'light', version: '1',
+    label_key: 'goal.light', member_channel_pairs: {light_state: [
+      {channel_kind: 'light', actuation_adapter_id: 'ha_light'}]}}];
+  const goal = {reaction_descriptor_id: 'light', version: '1', label_key: 'goal.light',
+    needs: [{kind: 'channel', actuation_adapter_ids: ['ha_light']}], required_guard_bindings: []};
+  instance._goalsByRoom = {kitchen: {goals: [goal]}};
+  const view = instance._renderGoalStep();
+  assert.match(markup(view), /Needs: Light/);
+  instance._selectGoalChoice({roomId: 'kitchen', goal, place: instance._goalPlace});
+  assert.equal(instance._goalSelection?.goal, goal);
+  let chosen;
+  instance._chooseGoal = (roomId, selected) => { chosen = {roomId, selected}; };
+  instance._startSelectedGoal();
+  assert.deepEqual(chosen, {roomId: 'kitchen', selected: goal});
+});
+
+test('CA4-245/S3/S29: group choice is in the channel step and counter includes Conditions', () => {
+  const instance = goalDraftPanel();
+  instance._draft.descriptor = {legal_action_intents: ['light_state'], max_actuation_members: 8,
+    member_channel_pairs: {light_state: [{channel_kind: 'light', actuation_adapter_id: 'ha_light'}]}};
+  instance._draft.payload.canonical_descriptor_configuration.bundle = [
+    {action_intent: 'light_state', actuator_id: 'a', controlled_channel: 'on_off'},
+    {action_intent: 'light_state', actuator_id: 'b', controlled_channel: 'on_off'},
+  ];
+  instance._draftNeeds = [{kind: 'channel', met: true,
+    actuation_adapter_ids: ['ha_light'], suggestion_keys: []}];
+  instance._goalStep = 1;
+  instance._goalChangeStep = 0;
+  instance._goalCheckedPairs = {};
+  instance._items.actuator = ['a', 'b'].map(id => ({object_id: id,
+    definition: {display_name: id, where: {scope: 'room', room_id: 'kitchen'},
+      channels: [{channel_kind: 'light', actuation_adapter_id: 'ha_light',
+        controlled_channel: 'on_off'}]}}));
+  instance._renderErrors = () => '';
+  const view = markup(instance._renderGoalPage());
+  assert.match(view, /Step 2 of 4/);
+  assert.match(view, /Each on its own.*Together.*Use selection/s);
+  instance._goalStep = 3;
+  assert.doesNotMatch(markup(instance._renderGoalReview()), /Each on its own|Together/);
+});
+
+test('CA4-245/S10: Review has Change rows, visible names and a closed Advanced section', () => {
+  const instance = goalDraftPanel();
+  instance._draft.payload.display_name = 'Kitchen lights';
+  instance._draft.payload.group_label = 'Evening lights';
+  instance._draft.groupCreate = true;
+  instance._draft.memberNames = ['Main light'];
+  instance._draft.payload.canonical_descriptor_configuration.bundle = [
+    {action_intent: 'light_state', controlled_channel: 'on_off'}];
+  instance._draftNeeds = [];
+  instance._goalStep = 2;
+  instance._renderErrors = () => '';
+  const view = markup(instance._renderGoalReview());
+  assert.match(view, /Goal.*Change.*Conditions.*Change/s);
+  assert.match(view, /Kitchen lights.*Evening lights.*Main light/s);
+  assert.match(view, /<ha-expansion-panel><summary>Advanced/);
+  assert.match(view, /trial \(notification only\).*before Apply/);
+  assert.doesNotMatch(view, /controlled_channel/);
+});
+
+test('CA4-245 Conditions: required bindings are locked and done only when present', () => {
+  const instance = goalDraftPanel();
+  const binding = {capability: {capability_id: 'occupancy', version: '1'}};
+  instance._draft.goal = {required_guard_bindings: [binding]};
+  instance._draft.payload.canonical_descriptor_configuration.guard_profile_id = 'kitchen_guards';
+  instance._items.guard_profile = [{object_id: 'kitchen_guards', definition: {bindings: []}}];
+  assert.equal(instance._goalConditionsDone(), false);
+  assert.match(markup(instance._renderGoalConditions()), /Someone is home.*Required by the goal/s);
+  instance._items.guard_profile[0].definition.bindings = [binding];
+  assert.equal(instance._goalConditionsDone(), true);
+});
+
+test('CA4-245 popstate: back to Automations and forward to goal keep the draft', () => {
+  const instance = goalDraftPanel();
+  instance._draftNeeds = [{kind: 'generated_producer', met: false,
+    fact_ref: {fact_type: 'presence'}}];
+  instance._openGoalDraft = instance._draft;
+  window.location.href = 'http://localhost/heima/automations';
+  instance._handlePopState();
+  assert.equal(instance._draft, null);
+  assert.equal(instance._openGoalDraft.goalLabel, 'Turn on the light');
+  window.location.href = 'http://localhost/heima/automations/goal?room=kitchen&step=presence';
+  instance._handlePopState();
+  assert.equal(instance._draft.goalLabel, 'Turn on the light');
+  assert.equal(instance._goalStep, 1);
+});
+
+test('CA4-245/S4/S27: a nested Fusion Back keeps its Sensor level', () => {
+  const instance = goalDraftPanel();
+  const root = instance._draft;
+  const sensor = {kind: 'sensor', payload: {sensor_id: 'motion', display_name: 'Motion'}};
+  instance._nestedStack = [{type: 'device', kind: 'sensor', consumer: root, goalStep: 1},
+    {type: 'producer', step: 'fusion', consumer: root, parentDraft: sensor,
+      headingConsumer: sensor}];
+  instance._syncNestedFlows();
+  instance._draft = {kind: 'fusion_rule', payload: {fusion_id: ''}};
+  instance._validateDraft = () => {};
+  assert.match(markup(instance._renderGoalPage()), /nested-step.*Sensor.*nested-step.*Fusion/s);
+  instance._cancelProducerFlow();
+  assert.equal(instance._nestedStack.length, 1);
+  assert.equal(instance._draft, sensor);
+  assert.equal(instance._deviceFlow.kind, 'sensor');
+});
+
+test('CA4-245/S32: nested edits remain owned by the goal through two stack levels', () => {
+  const instance = goalDraftPanel();
+  const root = instance._draft;
+  instance._nestedStack = [{type: 'producer', step: 'input', consumer: root},
+    {type: 'producer', step: 'fusion', consumer: root}];
+  instance._syncNestedFlows();
+  instance._draft = {kind: 'fusion_rule', payload: {fusion_id: 'f1'}};
+  instance._rememberGoalEdit({object_kind: 'fusion_rule', object_id: 'f1'});
+  assert.deepEqual(instance._nestedStack.map(level => level.consumer.stagedEditKeys),
+    [['fusion_rule\0f1'], ['fusion_rule\0f1']]);
+  assert.deepEqual(instance._openGoalDraft.stagedEditKeys, ['fusion_rule\0f1']);
+});
+
 test('CA4-245/S31: goal Review add to changes leaves the goal address', async () => {
   const instance = goalDraftPanel();
   let path;
@@ -92,6 +374,26 @@ test('CA4-245/S31 first start: goal Review returns to the goals step', async () 
   assert.equal(navigated, false);
   assert.equal(instance._draft, null);
   assert.equal(instance._address.type, 'goal');
+});
+
+test('CA4-245/S31 grouped goal also closes its draft after Add to changes', async () => {
+  const instance = goalDraftPanel();
+  instance._openGoalDraft = instance._draft;
+  instance._draft.groupCreate = true;
+  instance._draft.groupBaseId = 'lights';
+  instance._draft.memberNames = ['A', 'B'];
+  instance._draft.payload.group_label = 'Kitchen lights';
+  instance._draft.payload.canonical_descriptor_configuration.bundle = [
+    {action_intent: 'light_state', actuator_id: 'a', controlled_channel: 'on_off',
+      parameters: {}},
+    {action_intent: 'light_state', actuator_id: 'b', controlled_channel: 'on_off',
+      parameters: {}},
+  ];
+  await instance._stageDraft();
+  assert.equal(instance._openGoalDraft, null);
+  assert.equal(instance._draft, null);
+  assert.equal(instance._address.type, undefined);
+  assert.equal(instance._edits.filter(edit => edit.object_kind === 'reaction').length, 2);
 });
 
 test('CA4-245/S15: resident goal and changes addresses show Overview', () => {
@@ -231,7 +533,7 @@ test('CA4-245 goal draft step updates the page address', () => {
   const instance = panel();
   let path;
   window.history.replaceState = (_state, _title, value) => { path = value; };
-  instance._goalStep = 0;
+  instance._goalStep = 1;
   instance._draftNeeds = [{kind: 'channel', actuation_adapter_ids: ['ha_light']}];
   instance._draft = {goalLabel: 'Light', descriptor: {legal_action_intents: ['light_state'],
     member_channel_pairs: {light_state: [{actuation_adapter_id: 'ha_light'}]}},
@@ -239,7 +541,10 @@ test('CA4-245 goal draft step updates the page address', () => {
     canonical_descriptor_configuration: {bundle: [{action_intent: 'light_state'}]}}};
   instance._setGoalAddress();
   assert.equal(path, '/heima/automations/goal?room=kitchen&step=light_state');
-  instance._goalStep = 1;
+  instance._goalStep = 2;
+  instance._setGoalAddress();
+  assert.equal(path, '/heima/automations/goal?room=kitchen&step=conditions');
+  instance._goalStep = 3;
   instance._setGoalAddress();
   assert.equal(path, '/heima/automations/goal?room=kitchen&step=review');
 });

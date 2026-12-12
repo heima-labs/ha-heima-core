@@ -106,9 +106,13 @@ test.describe('clean HA panel', () => {
     await select(page, 'field.household_role', label('choice.household_role.resident'));
     await button(page, 'stage_add').click();
     await page.getByRole('tab', {name: label('automations')}).click();
+    await button(page, 'new_goal').click();
+    await expect(page.getByRole('button', {name: label('goal_step_goal')})).toBeVisible();
+    await page.getByRole('button', {name: 'Kitchen', exact: true}).click();
     await page.getByRole('button', {
-      name: label('reaction_descriptor.routine.actuation_bundle.label'), exact: true,
+      name: new RegExp(label('reaction_descriptor.routine.actuation_bundle.label')),
     }).click();
+    await button(page, 'goal_start').click();
     const needs = page.locator('section.goal-steps');
     await expect(needs).toBeVisible();
     await needs.getByText(/light\.kitchen_lights|Kitchen Lights/i).locator('..')
@@ -133,7 +137,9 @@ test.describe('clean HA panel', () => {
       if (!(await checkbox.isChecked())) await checkbox.check({force: true}); // ha-checkbox hides its input under an icon
     }
     await button(page, 'add_to_consumer').click();
-    await needs.getByRole('button', {name: label('goal_step_review')}).click();
+    await page.getByRole('button', {name: label('goal_step_conditions')}).click();
+    await expect(page.getByText(label('goal_conditions_intro'))).toBeVisible();
+    await button(page, 'goal_step_next').click();
     await expect(page.getByRole('heading', {name:
       `${label('reaction_descriptor.routine.actuation_bundle.label')} · Kitchen`})).toBeVisible();
     await button(page, 'advanced').click();
