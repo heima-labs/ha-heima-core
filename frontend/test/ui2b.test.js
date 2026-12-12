@@ -97,7 +97,7 @@ test('CA4-245/S18: guard profiles are listed in Automations', () => {
   panel._address = {section: 'automations', type: 'guard_profile'};
   const text = JSON.stringify(panel._renderAdmin('automations'));
   assert.match(text, /kitchen_guards/);
-  assert.match(text, /Add Guard profile/);
+  assert.match(text, /Add Conditions/);
   assert.equal(panel._hasPage(true), false);
   panel._selected = panel._items.guard_profile[0];
   panel._address.id = 'kitchen_guards';

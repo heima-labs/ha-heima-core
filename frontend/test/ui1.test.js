@@ -56,7 +56,7 @@ test('CA4-242/S4: standalone guard profile names itself and uses Add', () => {
   const heading = instance._nestedHeading();
   assert.ok(templates(heading).some(item => item.values.includes(
     'For guard profile «kitchen_guards» · Kitchen: add Sensor')));
-  assert.equal(instance._nestedBackLabel(), 'Back to guard profile');
+  assert.equal(instance._nestedBackLabel(), 'Back to conditions');
   assert.equal(instance._nestedSaveLabel(), 'Add');
 
   instance._producerFlow.consumer.payload.subject = {scope: 'casa'};

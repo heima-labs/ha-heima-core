@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseAddress} from '../src/addresses.js';
+import en from '../locales/en.json' with {type: 'json'};
+import it from '../locales/it.json' with {type: 'json'};
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations', pathname: '/heima/automations',
@@ -13,6 +15,17 @@ function markup(value) {
   if (value?.strings && value?.values) return value.strings.map((part, index) =>
     part + markup(value.values[index])).join('');
   return value == null ? '' : String(value);
+}
+
+function buttonAction(value, label) {
+  if (!value?.values) return undefined;
+  for (let index = 0; index < value.values.length; index += 1) {
+    if (typeof value.values[index] === 'function' &&
+        markup(value.values[index + 1]) === label) return value.values[index];
+    const nested = buttonAction(value.values[index], label);
+    if (nested) return nested;
+  }
+  return undefined;
 }
 
 function panel() {
@@ -68,11 +81,28 @@ test('CA4-245/S18: Actuator page has read-only settings and no details column', 
   const view = markup(instance.render());
   assert.match(view, /Kitchen.*Kitchen lamp/s);
   assert.match(view, /Change/);
+  assert.match(view, /<h3>Settings<\/h3>/);
   assert.match(view, /Used by.*First reaction.*Second reaction/s);
   assert.match(view, /Removing this device can make these automations invalid/);
   assert.match(view, /readonly/);
   assert.match(view, /\?disabled=true/);
   assert.doesNotMatch(view, /<aside|<pre|opaque-id/);
+});
+
+test('CA4-245 object headings and Conditions removal use house words in both locales', () => {
+  for (const [language, labels] of [['en', en], ['it', it]]) {
+    const instance = panel();
+    instance.hass.locale.language = language;
+    instance._address = {section: 'automations', type: 'guard_profile', id: 'opaque-id'};
+    instance._selected = {object_kind: 'guard_profile', object_id: 'opaque-id',
+      definition: {display_name: 'Room conditions'}, used_by: []};
+    instance._formSchemas.guard_profile = {fields: []};
+    const view = markup(instance._renderObjectPage());
+    assert.match(view, new RegExp(`<h3>${labels.settings}</h3>`));
+    assert.match(view, new RegExp(labels.guard_profile_removal_consequence.replaceAll('.', '\\.')));
+    assert.equal(labels['kind.guard_profile'], language === 'en' ? 'Conditions' : 'Condizioni');
+    assert.doesNotMatch(view, /guard profile|profilo di guardia/i);
+  }
 });
 
 test('CA4-245/S19: Actuator page names dependent Reactions and removal consequence', () => {
@@ -135,6 +165,28 @@ test('CA4-245/S30: member link opens its group and reload returns to the list', 
   const residentPage = markup(reloaded.render());
   assert.match(residentPage, /First reaction.*Second reaction/s);
   assert.doesNotMatch(residentPage, /Group name/);
+});
+
+test('CA4-245/S30: learner member page stages one group rename', async () => {
+  const instance = panel();
+  instance._address = {section: 'automations', type: 'reaction', id: 'r1'};
+  instance._selected = {object_kind: 'reaction', object_id: 'r1', authored: false,
+    fingerprint: 'saved', definition: instance._items.reaction[0].definition};
+  instance._formSchemas.reaction = {fields: []};
+  instance._renameName = 'First reaction';
+  instance._renameGroup = 'New group';
+  instance._baseGeneration = 'base';
+  const requests = [];
+  instance.hass.callWS = async request => { requests.push(request); return {errors: []}; };
+  instance.requestUpdate = () => {};
+  const view = instance._renderObjectPage();
+  assert.match(markup(view), /Name.*Group label \(blank to leave\).*Keep rename in this session/s);
+  const click = buttonAction(view, 'Keep rename in this session');
+  assert.equal(typeof click, 'function');
+  await click();
+  assert.deepEqual(instance._edits.map(edit => [edit.object_id, edit.operation, edit.payload]), [
+    ['r1', 'rename', {display_name: 'First reaction', group_label: 'New group'}]]);
+  assert.equal(requests.length, 1);
 });
 
 test('CA4-245 goal draft step updates the page address', () => {

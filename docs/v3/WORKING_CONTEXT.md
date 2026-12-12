@@ -128,32 +128,31 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-1 (CA4-245), complete with e2e limit (2026-12-12)
+## Current slice — NAV-1-FIX (CA4-245), complete (2026-12-12)
 
-Base `ed6e3e23`, planning `8c6ece31`. The 2026-12-11 SPEC-GAP is resolved:
-the group page is a view of `/heima/automations` with no address; reload shows
-the list. Six behaviors implemented: addresses, object pages, object form pages,
-group pages, goal page address, Actuator `used_by`. Changed frontend source,
-en/it locales, Node tests, bundle/build record; HA object query and pytest;
-this context, B0 plan and CA4 reconciliation. Focused Python: 48 passed.
-Node: 258 passed; build passed. V3 gate: 6,412 passed, two skipped; Ruff,
-mypy, economy, diff and compound-decision checks passed. `npm run e2e` was
-attempted but Playwright could not bind `127.0.0.1` in the sandbox; the
-escalation request was rejected without a reason. No e2e cases ran. C-08
-mutmut exempt: panel presentation and object-query adapter. No spec gap or
-unresolved decision. Preserve unrelated untracked `audit.json`,
-`audit_home.json` and `docs/assets/heima-avatar-kit/`. Next: run panel e2e
-where local listening is permitted, then start NAV-2 in a new chat. UI-2c
-remains deferred.
+Base `47fd0472`, planning `8c6ece31`. Restored the Reaction object-page
+Name/Group rename controls, including learner-origin members; replaced the
+object heading with Settings; renamed the guard-profile glossary label and
+removal consequence to Conditions in en/it; changed the sole removed-column
+e2e selector to main. Changed panel source, locales, e2e and Node tests,
+built bundle and build record, and this context. The CA4-245/S30 page
+regression failed before the fix. Focused Node 38 passed; full Node 260 passed;
+build and e2e syntax check passed. V3 gate: 6,412 passed, two skipped; Ruff
+format/check, mypy, economy, diff and compound decisions passed. Coverage is
+informational: S1–S18 and S20–S30 lack pytest markers; several have Node
+tests, and the others belong to later NAV slices. `npm run e2e` was not run:
+the sandbox cannot bind `127.0.0.1`; a separate run follows the commit.
+C-08 mutmut exempt: panel presentation. No spec gap or unresolved decision.
+Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`. Next: run panel e2e where local listening is
+permitted, then start NAV-2 in a new chat. UI-2c remains deferred.
 
-Spec digest: L8 §5.1: `automations` types `reaction`, `proposal`,
-`guard_profile` and `goal` (no id); `changes` is a section with no type.
-Goal uses `room` and `step`; non-admin `goal` or `changes` opens Overview;
-unknown section or type opens Overview. §5.6: selected objects have full
-pages without a details column, in-place Change forms, settings in house
-words and closed Advanced; groups require a page with members and group form.
-§13: Actuator `used_by` lists Reactions whose current generation names it in
-a bundle member. §5.6 V3: goal flow is a full page at its §5.1 address.
+Spec digest: L8 §6.1: every Reaction supports `rename` of `display_name`;
+joining/leaving a group uses `rename` changing only `group_label`, including
+learner-origin members. §5.6 V2: house words for rooms, devices and
+automations; engine objects only in Advanced or System. §5.6 object pages:
+settings in house words. §5.1: `automations` types `reaction`, `proposal`,
+`guard_profile` and `goal`; object pages occupy main without details column.
 Group page and new-object form have no address; reload returns to the list.
 
 ## Previous slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)

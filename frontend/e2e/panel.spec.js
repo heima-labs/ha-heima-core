@@ -124,7 +124,7 @@ test.describe('clean HA panel', () => {
 
     await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
       .getByRole('button', {name: label('accept_suggestion')}).click();
-    await page.getByRole('complementary').getByRole('button', {name: label('advanced'), exact: true}).click();
+    await page.getByRole('main').getByRole('button', {name: label('advanced'), exact: true}).click();
     await expect(page.getByRole('button', {name: new RegExp(`^${label('field.physical_evidence_admission')}.*${
       label('choice.physical_evidence_admission.immediate')}`)})).toBeVisible();
     for (const checkbox of await page.getByRole('checkbox', {

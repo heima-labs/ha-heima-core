@@ -3021,7 +3021,7 @@ class HeimaV3Panel extends LitElement {
         >${this._t('edit_object_button')}</ha-button>
         ${current.authored === false ? '' : html`<ha-button @click=${() => this._stageRemove()}
           >${this._t('remove_object_button')}</ha-button>`}</div>
-      <h3>${this._t('saved_definition')}</h3>${this._renderObjectSettings()}
+      <h3>${this._t('settings')}</h3>${this._renderObjectSettings()}
       ${Array.isArray(current.used_by) ? html`<section class="used-by"><h3>${this._t('used_by')}</h3>
         ${current.used_by.length ? html`<ul>${current.used_by.map(id => html`<li><ha-button
           @click=${() => this._navigate('automations', 'reaction', id)}>${this._objectName('reaction',
@@ -3030,6 +3030,20 @@ class HeimaV3Panel extends LitElement {
           : html`<p>${this._t('used_by_none')}</p>`}
         <p>${this._t(kind === 'actuator' ? 'actuator_removal_consequence'
           : 'guard_profile_removal_consequence')}</p></section>` : ''}
+      ${kind === 'reaction' ? html`
+        <label>${this._t('field.display_name')}
+          <ha-input .value=${this._renameName} @input=${event => {
+            this._renameName = event.target.value;
+            this._errors = [];
+          }}></ha-input>
+          ${this._renderErrors('/display_name')}</label>
+        <label>${this._t('group.label')}
+          <ha-input .value=${this._renameGroup} @input=${event => {
+            this._renameGroup = event.target.value;
+            this._errors = [];
+          }}></ha-input>
+          ${this._renderErrors('/group_label')}</label>
+        <ha-button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</ha-button>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, {}, this._errorOwner()).map(error => this._renderError(error))}`;
   }
