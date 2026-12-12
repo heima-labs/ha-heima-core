@@ -41,8 +41,9 @@ test('backend normalized labels form one entry that opens to independent members
   panel._groupLabels = {};
   panel._errors = [];
   const view = panel._renderAutomations(['administrator']);
-  assert.match(markupOf(view), /<ha-expansion-panel><summary>/);
-  assert.match(markupOf(view), /Café[\s\S]*2 members[\s\S]*a[\s\S]*b[\s\S]*c/);
+  assert.match(markupOf(view), /Café[\s\S]*2 members/);
+  panel._groupPageKey = 'café';
+  assert.match(markupOf(panel._renderGroupPage()), /a[\s\S]*b/);
 });
 
 test('group rename expands to one two-field metadata edit per member', () => {
@@ -105,6 +106,7 @@ function groupPanel(saved) {
   panel._address = {section: 'automations'};
   panel._groupLabels = {};
   panel._openGroupKey = 'kitchen';
+  panel._groupPageKey = 'kitchen';
   panel._errors = [];
   panel._edits = [];
   panel._baseGeneration = 'base';
@@ -158,7 +160,7 @@ test('CA4-219/S1 second-member validation error stages nothing and retains membe
   await panel._stageDraft();
   assert.deepEqual(panel._edits, []);
   assert.equal(panel._errors[0].object_id, 'kitchen_counter');
-  assert.match(textOf(panel._renderInspector()), /kitchen_counter/);
+  assert.match(textOf(panel._renderFormPage()), /kitchen_counter/);
 });
 
 test('CA4-219/S1 empty group base ID shows the required error beside its input', async () => {
@@ -171,7 +173,7 @@ test('CA4-219/S1 empty group base ID shows the required error beside its input',
   panel._edits = [];
   await panel._stageDraft();
   assert.equal(panel._errors[0].field_path, '/reaction_id');
-  assert.match(markupOf(panel._renderInspector()), /Group base ID[\s\S]*required[\s\S]*<\/label>/i);
+  assert.match(markupOf(panel._renderFormPage()), /Group base ID[\s\S]*required[\s\S]*<\/label>/i);
 });
 
 test('CA4-219/S1 removing middle bundle item keeps the third member name', () => {
@@ -331,7 +333,8 @@ test('group disable all skips trial members and shows only not applicable', asyn
   panel._groupLabels = {};
   panel._errors = [];
   panel._loadPanelReads = async () => {};
-  assert.match(markupOf(panel._renderAutomations(['administrator'])), /Disable all/);
+  panel._groupPageKey = 'kitchen';
+  assert.match(markupOf(panel._renderGroupPage()), /Disable all/);
   panel._prepareGroupAction('disable', members);
   assert.equal(panel._pendingAction.commands.length, 2);
   const dialog = markupOf(panel._renderActionDialog());
@@ -502,7 +505,7 @@ test('CA4-219/S5 different delay values show a blank common input', () => {
   assert.equal(fields.find(field => field.path.endsWith('/minimum_delay_seconds')).different, true);
   assert.equal(fields.find(field => field.path.endsWith('/guard_profile_id')).different, false);
   const panel = groupPanel(saved);
-  const markup = markupOf(panel._renderAutomations(['administrator']));
+  const markup = markupOf(panel._renderGroupPage());
   assert.match(markup, /Different values/);
   assert.doesNotMatch(markup, /<ha-input[^>]*value="120"/);
 });
@@ -513,7 +516,7 @@ test('CA4-219/S7 editable_fields makes one member read-only for delay', async ()
   const delay = groupCommonFields(saved).find(field => field.path.endsWith('/minimum_delay_seconds'));
   assert.deepEqual(delay.readonlyMemberIds, ['b']);
   const panel = groupPanel(saved);
-  assert.match(markupOf(panel._renderAutomations(['administrator'])), /Read-only for b/);
+  assert.match(markupOf(panel._renderGroupPage()), /Read-only for b/);
   const group = {members: panel._overview.automations};
   await panel._stageGroupField(group, delay.path, '180');
   assert.deepEqual(panel._edits.map(edit => edit.object_id), ['a']);
@@ -524,7 +527,7 @@ test('CA4-219/S7 editable_fields makes one member read-only for delay', async ()
 test('CA4-219/S8 mixed descriptors show no common-field form', () => {
   const saved = [savedGroupMember('a'), savedGroupMember('b', 120, null, 'other')];
   assert.equal(groupCommonFields(saved), null);
-  assert.doesNotMatch(markupOf(groupPanel(saved)._renderAutomations(['administrator'])),
+  assert.doesNotMatch(markupOf(groupPanel(saved)._renderGroupPage()),
     /Edit common fields/);
 });
 
@@ -541,7 +544,7 @@ test('CA4-219/S9 second-member validation failure stages nothing and binds its e
     '/canonical_descriptor_configuration/minimum_delay_seconds', '180');
   assert.deepEqual(panel._edits, []);
   assert.equal(panel._errors[0].object_id, 'b');
-  assert.match(markupOf(panel._renderAutomations(['administrator'])), /b[\s\S]*out of range/i);
+  assert.match(markupOf(panel._renderGroupPage()), /b[\s\S]*out of range/i);
 });
 
 test('CA4-219/S2 staged rename survives replace and staged remove is skipped', () => {

@@ -191,6 +191,53 @@ def test_guard_profile_query_has_empty_used_by_without_current_reactions(monkeyp
     assert admin.results[0][1]["object"]["used_by"] == []
 
 
+@pytest.mark.spec("CA4-245/S19")
+def test_actuator_list_and_get_report_sorted_current_reactions(monkeypatch):
+    active = stage_routine(routine_change_set(member_count=2))
+    archive = json.loads(active.records[3].definition_bytes)
+    second = deepcopy(archive["definitions"][0])
+    second["reaction_id"] = "alpha_lights"
+    archive["definitions"].append(second)
+    archive["definitions"].reverse()
+    active = SimpleNamespace(
+        records=(
+            *active.records[:3],
+            SimpleNamespace(definition_bytes=canonical_json_bytes(archive)),
+        ),
+        registry=active.registry,
+        producers=active.producers,
+    )
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/objects/list"](hass, admin, {"id": 24, "object_kind": "actuator"})
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 25, "object_kind": "actuator", "object_id": "lamp"}
+    )
+    assert admin.results[0][1]["objects"][0]["used_by"] == ["alpha_lights", "living_lights"]
+    assert admin.results[1][1]["object"]["used_by"] == ["alpha_lights", "living_lights"]
+
+
+@pytest.mark.spec("CA4-245/S19")
+def test_actuator_used_by_ignores_removed_reactions(monkeypatch):
+    active = stage_routine(routine_change_set())
+    archive = json.loads(active.records[3].definition_bytes)
+    archive["definitions"] = []
+    active = SimpleNamespace(
+        records=(
+            *active.records[:3],
+            SimpleNamespace(definition_bytes=canonical_json_bytes(archive)),
+        ),
+        registry=active.registry,
+        producers=active.producers,
+    )
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 26, "object_kind": "actuator", "object_id": "lamp"}
+    )
+    assert admin.results[0][1]["object"]["used_by"] == []
+
+
 class _Connection:
     def __init__(self, *, admin=True):
         self.user = SimpleNamespace(is_admin=admin)

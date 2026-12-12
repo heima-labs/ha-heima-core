@@ -480,7 +480,7 @@ test('staged Actuator edit again renders its schema Location select', async () =
   await panel._editStagedAdd(edit);
   assert.equal(panel._draft.schema, schema);
   panel._renderFields = () => { throw new Error('free-text fallback rendered'); };
-  const rendered = panel._renderInspector();
+  const rendered = panel._renderFormPage();
   const markup = templates(rendered).map(item => item.strings.join('')).join(' ');
   assert.match(markup, /<ha-select/);
   assert.ok(selectedOption(rendered, 'room'));
@@ -533,7 +533,7 @@ test('CA4-220/S3: group draft names member Actuators, including pending adds', (
     entity_id: 'light.one', display_name: 'Lamp one'}}]};
   panel._edits = [{operation: 'add', object_kind: 'actuator', object_id: 'lamp_two',
     payload: {entity_id: 'light.two', display_name: 'Lamp two'}}];
-  const rendered = panel._renderInspector();
+  const rendered = panel._renderFormPage();
   assert.ok(templates(rendered).some(item => item.values.some(value =>
     typeof value === 'string' && value.includes('Lamp one') && value.includes('Lamp two'))));
 });
@@ -555,7 +555,7 @@ test('CA4-220/S4: member draft names its group Actuator', () => {
   panel.hass = {states: {'light.group': {attributes: {group_entities: ['light.one']}}}};
   panel._items = {actuator: [{object_id: 'room_lamps', definition: {
     entity_id: 'light.group', display_name: 'Room lamps'}}]};
-  const rendered = panel._renderInspector();
+  const rendered = panel._renderFormPage();
   assert.ok(templates(rendered).some(item => item.values.some(value =>
     typeof value === 'string' && value.includes('Room lamps'))));
 });
@@ -659,7 +659,7 @@ test('empty HA entity filters admit all domains and device classes', () => {
     domains: [], device_classes: []}}], fields: []};
   panel._draft.templateChoice = 'calendar';
   panel._draft.templateEntityId = 'calendar.home';
-  const template = panel._renderInspector();
+  const template = panel._renderFormPage();
   assert.equal(pickerFilter(template, 'includeDomains'), undefined);
   assert.equal(pickerFilter(template, 'includeDeviceClasses'), undefined);
 });
@@ -686,7 +686,7 @@ test('prefilled dynamic choices mark their option selected', () => {
     '/timing_path_id'), 'room_vacancy_return_delay'));
   panel._draft.schema = {fields: [], templates: [{template_id: 'test', picker: {}}]};
   panel._draft.templateChoice = 'test';
-  assert.ok(selectedOption(panel._renderInspector(), 'test'));
+  assert.ok(selectedOption(panel._renderFormPage(), 'test'));
 });
 
 test('starting a suggestion brings the inspector and first control into view', async () => {
@@ -695,7 +695,7 @@ test('starting a suggestion brings the inspector and first control into view', a
   const control = {focus: () => calls.push('focus')};
   const inspector = {scrollIntoView: options => calls.push(options),
     querySelector: () => control};
-  panel.renderRoot = {querySelector: selector => selector === 'aside' ? inspector : null};
+  panel.renderRoot = {querySelector: selector => selector === 'main .form-card' ? inspector : null};
   panel.isConnected = true;
   Object.defineProperty(panel, 'updateComplete', {value: Promise.resolve()});
   panel._formSchemas = {};
@@ -709,7 +709,7 @@ test('empty Room decisions need field values but no confirm checkboxes', async (
   const panel = panelWith({});
   panel._startSuggestion({object_kind: 'room', definition: {room_id: 'living', floor: null,
     enclosure: null}, required_decisions: ['/floor', '/enclosure']});
-  assert.equal(templates(panel._renderInspector()).filter(item =>
+  assert.equal(templates(panel._renderFormPage()).filter(item =>
     item.strings.join('').includes('class="suggestion-decision"')).length, 0);
   await panel._stageDraft();
   assert.equal(panel._errors[0].field_path, '/floor');
@@ -724,7 +724,7 @@ test('CA4-241/S7: prefilled Room stays editable without confirmation', () => {
   const suggestion = {object_kind: 'sensor', definition: {sensor_id: 'motion',
     where: {scope: 'room', room_id: 'living'}}, required_decisions: []};
   panel._startSuggestion(suggestion);
-  assert.equal(templates(panel._renderInspector()).filter(item =>
+  assert.equal(templates(panel._renderFormPage()).filter(item =>
     item.strings.join('').includes('class="suggestion-decision"')).length, 0);
   assert.equal(panel._missingSuggestionDecision(), undefined);
   panel._setSchemaField('/where/room_id', 'kitchen', {field_path: '/room_id', widget: 'choice'});
@@ -738,12 +738,12 @@ test('null hold variant remains confirmable in single and batch actuator drafts'
   const suggestion = {object_kind: 'actuator', definition: {actuator_id: 'light',
     hold_duration: null}, required_decisions: ['/hold_duration']};
   panel._startSuggestion(suggestion);
-  assert.equal(templates(panel._renderInspector()).filter(item =>
+  assert.equal(templates(panel._renderFormPage()).filter(item =>
     item.strings.join('').includes('class="suggestion-decision"')).length, 1);
   assert.equal(panel._missingSuggestionDecision(), '/hold_duration');
   panel._startSuggestionBatch([suggestion, {...suggestion, definition: {actuator_id: 'light_2',
     hold_duration: null}}]);
-  assert.equal(templates(panel._renderInspector()).filter(item =>
+  assert.equal(templates(panel._renderFormPage()).filter(item =>
     item.strings.join('').includes('class="suggestion-decision"')).length, 1);
   panel._confirmSuggestionDecision('/hold_duration', true);
   assert.equal(panel._missingSuggestionDecision(), undefined);
@@ -761,7 +761,7 @@ test('CA4-241/S7: template prefill Room needs no confirmation and stays editable
   panel.hass = {callWS: async () => ({definition: {sensor_id: 'motion',
     where: {scope: 'room', room_id: 'living'}}, required_decisions: ['/where']})};
   await panel._prefillTemplateEntity('binary_sensor.motion');
-  assert.equal(templates(panel._renderInspector()).filter(item =>
+  assert.equal(templates(panel._renderFormPage()).filter(item =>
     item.strings.join('').includes('class="suggestion-decision"')).length, 0);
   panel._setSchemaField('/where/room_id', 'kitchen', {field_path: '/room_id', widget: 'choice'});
   assert.equal(panel._missingSuggestionDecision(), undefined);
@@ -786,7 +786,7 @@ test('CA4-198/S1-S3: template choice filters entity and applies backend prefill'
       template_id: 'layer2.occupancy_evidence', entity_id: 'binary_sensor.pir'});
     return prefill;
   }};
-  const rendered = panel._renderInspector();
+  const rendered = panel._renderFormPage();
   const picker = templates(rendered).find(item => item.strings.join('').includes('<ha-entity-picker'));
   assert.ok(picker.values.some(value => Array.isArray(value) && value.includes('motion')));
   await panel._prefillTemplateEntity('binary_sensor.pir');
@@ -817,7 +817,7 @@ test('CA4-198/S7, CA4-215/S2: Actuator question and inapplicable reason stay by 
   assert.equal(panel._draft.suggestion, null);
   assert.equal(panel._draft.templateError, 'This entity does not match the template rule.');
   panel._renderErrors = path => path === '/entity_id' ? 'duplicate entity' : '';
-  const rendered = panel._renderInspector();
+  const rendered = panel._renderFormPage();
   assert.ok(templates(rendered).some(item => item.values.includes('This entity does not match the template rule.')));
   assert.ok(templates(rendered).some(item => item.values.includes('duplicate entity')));
   panel.hass = {locale: {language: 'it'}, callWS: async () => { throw {code: 'invalid_format',

@@ -916,6 +916,11 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
 Follow-up after FIX-PANEL-HOME: support `zone_role_binding`, `declared_context_source` and
 `guest_stay_defaults` edits when the panel offers them (Layer 8 §6.2).
 
+CA4-245 navigation sequence (developer decision 2026-12-12, planning `8c6ece31`):
+NAV-1 addresses, object pages and group pages, removing the details column;
+NAV-2 goal flow structure; NAV-3 Conditions step; NAV-4 change set page;
+NAV-5 first start and proposals. Each is one implementation slice.
+
 Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
 from the suggestions following the guide, sees health notifications on the phone, and downloads
 diagnostics; an update to a later beta build keeps the configuration.

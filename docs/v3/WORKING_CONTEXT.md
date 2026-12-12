@@ -1,11 +1,11 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `d7294a22`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `8c6ece31`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-11
+## Verified state — 2026-12-12
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -120,21 +120,30 @@ HEAD changes.
   members, binding advances, Back preserves edits, and nested suggestion forms
   show effective names and return to the next step. CA4-244 S16–S23 have Node
   tests; Node 251 passed, e2e 6/6; V3 gate 6,410 passed, two skipped.
+- NAV-1: guard profiles move to Automations, object and group views occupy the
+  main page, goal drafts carry Room/step addresses, and Actuators report current
+  Reaction users. No persisted schema or runtime authority change.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-1 (CA4-245), blocked by SPEC-GAP (2026-12-11)
+## Current slice — NAV-1 (CA4-245), complete with e2e limit (2026-12-12)
 
-Base `f59e5bf7`, planning `d7294a22`. No implementation or tests run. The only
-slice edit is this handoff; preserve untracked `audit.json`, `audit_home.json`
-and `docs/assets/heima-avatar-kit/`. Question for the developer: what is the
-stable §5.1 URL for a Reaction group page? §5.1 permits
-`/heima/automations/reaction/<reaction_id>` for an individual Reaction but has
-no group type or id; §5.6 requires a separate group page. Using a member's
-reaction address would prevent that member from having its own object page.
-Next: resolve the group page address in planning, then restart NAV-1; UI-2c
+Base `ed6e3e23`, planning `8c6ece31`. The 2026-12-11 SPEC-GAP is resolved:
+the group page is a view of `/heima/automations` with no address; reload shows
+the list. Six behaviors implemented: addresses, object pages, object form pages,
+group pages, goal page address, Actuator `used_by`. Changed frontend source,
+en/it locales, Node tests, bundle/build record; HA object query and pytest;
+this context, B0 plan and CA4 reconciliation. Focused Python: 48 passed.
+Node: 258 passed; build passed. V3 gate: 6,412 passed, two skipped; Ruff,
+mypy, economy, diff and compound-decision checks passed. `npm run e2e` was
+attempted but Playwright could not bind `127.0.0.1` in the sandbox; the
+escalation request was rejected without a reason. No e2e cases ran. C-08
+mutmut exempt: panel presentation and object-query adapter. No spec gap or
+unresolved decision. Preserve unrelated untracked `audit.json`,
+`audit_home.json` and `docs/assets/heima-avatar-kit/`. Next: run panel e2e
+where local listening is permitted, then start NAV-2 in a new chat. UI-2c
 remains deferred.
 
 Spec digest: L8 §5.1: `automations` types `reaction`, `proposal`,
@@ -145,6 +154,7 @@ pages without a details column, in-place Change forms, settings in house
 words and closed Advanced; groups require a page with members and group form.
 §13: Actuator `used_by` lists Reactions whose current generation names it in
 a bundle member. §5.6 V3: goal flow is a full page at its §5.1 address.
+Group page and new-object form have no address; reload returns to the list.
 
 ## Previous slice — GOAL-STEPS-UX (CA4-244 S13–S15), complete (2026-12-11)
 

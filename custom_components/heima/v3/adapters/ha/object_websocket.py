@@ -169,6 +169,16 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         ]
     else:
         return []
+    actuator_used_by: dict[str, list[str]] = {}
+    if kind == "actuator":
+        archive = json.loads(active.records[3].definition_bytes)
+        references: dict[str, set[str]] = {}
+        for reaction in archive.get("definitions", ()):
+            for member in reaction["configuration"].get("bundle", ()):
+                references.setdefault(member["actuator_id"], set()).add(reaction["reaction_id"])
+        actuator_used_by = {
+            actuator_id: sorted(reactions) for actuator_id, reactions in references.items()
+        }
     return [
         {
             "object_kind": kind,
@@ -176,6 +186,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             "definition": encode_layer2_definition(kind, definition),
             "fingerprint": object_definition_fingerprint(kind, definition),
             "editable_fields": ["/stability"] if object_id in registry.generated_ids else None,
+            **({"used_by": actuator_used_by.get(object_id, [])} if kind == "actuator" else {}),
         }
         for object_id, definition in sorted(definitions.items())
     ]

@@ -140,7 +140,7 @@ test('CA4-244/S9: two members default to separate editable group', () => {
   assert.ok(edits.every(edit => edit.payload.group_label === 'Turn on lights · Studio' &&
     edit.payload.canonical_descriptor_configuration.bundle.length === 1));
   instance._goalStep = 2;
-  assert.match(markup(instance._renderInspector()), /Together.*Each on its own/s);
+  assert.match(markup(instance._renderFormPage()), /Together.*Each on its own/s);
 });
 
 test('CA4-244/S10: single-member timing path forces split and notice', () => {
@@ -151,7 +151,7 @@ test('CA4-244/S10: single-member timing path forces split and notice', () => {
   config.timing_path_id = 'room_vacancy_return_delay';
   instance._syncGroupChoice();
   instance._goalStep = 2;
-  const view = markup(instance._renderInspector());
+  const view = markup(instance._renderFormPage());
   assert.match(view, /2 automations will be created, one per Light/);
   assert.doesNotMatch(view, /Together/);
 });
@@ -198,11 +198,11 @@ test('CA4-244/S15: equal goal and descriptor labels draw one heading', () => {
     label_key: 'reaction_descriptor.routine.actuation_bundle.label'};
   instance._draft.goalLabel = instance._t(instance._draft.descriptor.label_key);
   instance._goalStep = 1;
-  let view = markup(instance._renderInspector());
+  let view = markup(instance._renderFormPage());
   assert.match(view, /<h2>Turn on lights when someone enters · Studio<\/h2>/);
   assert.doesNotMatch(view, /<p>Turn on lights when someone enters<\/p>/);
   instance._draft.goalLabel = null;
-  view = markup(instance._renderInspector());
+  view = markup(instance._renderFormPage());
   assert.match(view, /<p>Turn on lights when someone enters<\/p>/);
 });
 
@@ -259,7 +259,7 @@ test('CA4-244/S18: later steps and Review have Back without changing the draft',
   assert.equal(instance._goalStep, 0);
   instance._goalStep = 2;
   stepView = instance._renderGoalNeedCards();
-  view = markup(instance._renderInspector());
+  view = markup(instance._renderFormPage());
   assert.match(view, />Back<\/ha-button>/);
   assert.equal((view.match(/class="primary"/g) || []).length, 1);
   buttonClick(stepView, 'Back')();
@@ -336,26 +336,26 @@ test('goal Review stays rendered while edited needs reload', async () => {
     const instance = panel();
     await instance._loadDraftNeed();
     instance._goalStep = instance._draftNeeds.length;
-    assert.match(markup(instance._renderInspector()), /FORM/);
+    assert.match(markup(instance._renderFormPage()), /FORM/);
     let queries = 0;
     instance.hass.callWS = message => message.type === 'heima/v3/goals/list'
       ? (++queries, new Promise(() => {})) : Promise.resolve({errors: []});
     instance._setField(path, value);
     assert.equal(queries, 1);
-    assert.match(markup(instance._renderInspector()), /FORM/, path);
+    assert.match(markup(instance._renderFormPage()), /FORM/, path);
   }
 });
 
 test('goal heading names the Room and full form waits for needs', () => {
   const instance = panel();
   instance._draftNeedsLoading = true;
-  let view = markup(instance._renderInspector());
+  let view = markup(instance._renderFormPage());
   assert.match(view, /Turn on lights · Studio/);
   assert.match(view, /Loading/);
   assert.doesNotMatch(view, /FORM/);
   instance._draftNeedsLoading = false;
   instance._goalStep = 1;
-  view = markup(instance._renderInspector());
+  view = markup(instance._renderFormPage());
   assert.match(view, /FORM/);
 });
 

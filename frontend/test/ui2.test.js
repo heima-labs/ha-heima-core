@@ -69,11 +69,13 @@ test('CA4-243/S5: two edits start as one review line and reveal list and Preview
 
 test('CA4-243/S7: no selection means no details column', () => {
   const instance = panel();
-  assert.equal(instance._hasInspector('devices', true), false);
+  assert.equal(instance._hasPage(true), false);
   instance._address.id = 'still-loading';
-  assert.equal(instance._hasInspector('devices', true), false);
+  assert.equal(instance._hasPage(true), true);
   instance._selected = {object_id: 'light'};
-  assert.equal(instance._hasInspector('devices', true), true);
+  assert.equal(instance._hasPage(true), true);
+  instance._selected = null;
+  assert.doesNotMatch(markup(instance.render()), /<aside/);
 });
 
 test('CA4-243/V3: pending, met and review goal steps', () => {
@@ -108,7 +110,7 @@ test('CA4-243/V5: a form has one filled primary button', () => {
   const instance = panel();
   instance._draft = {kind: 'recipient', id: '', payload: {recipient_id: 'r'},
     schema: {fields: []}, requiredDecisions: [], templateChoice: null};
-  assert.equal((markup(instance._renderInspector()).match(/class="primary"/g) || []).length, 1);
+  assert.equal((markup(instance._renderFormPage()).match(/class="primary"/g) || []).length, 1);
 });
 
 test('CA4-243/V5: a suggestion card has one filled primary button', () => {

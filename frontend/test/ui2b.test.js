@@ -85,20 +85,21 @@ test('UI-2 finding 1: generated producer goal step is named for presence', () =>
   assert.equal(panel._goalNeedLabel({kind: 'generated_producer'}), 'Sensore di presenza');
 });
 
-test('UI-2 finding 3: guard profiles are listed in System only', () => {
-  assert.ok(formKinds.system.includes('guard_profile'));
-  assert.ok(!formKinds.automations.includes('guard_profile'));
+test('CA4-245/S18: guard profiles are listed in Automations', () => {
+  assert.ok(formKinds.automations.includes('guard_profile'));
+  assert.ok(!formKinds.system);
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel.hass = {locale: {language: 'en'}};
   panel._items = {guard_profile: [{object_id: 'kitchen_guards', definition: {}}]};
   panel._edits = [];
   panel._suggestions = [];
   panel._descriptors = [];
-  panel._address = {section: 'system', type: 'guard_profile'};
-  const text = JSON.stringify(panel._renderAdmin('system'));
+  panel._address = {section: 'automations', type: 'guard_profile'};
+  const text = JSON.stringify(panel._renderAdmin('automations'));
   assert.match(text, /kitchen_guards/);
   assert.match(text, /Add Guard profile/);
-  assert.equal(panel._hasInspector('system', true), false);
+  assert.equal(panel._hasPage(true), false);
   panel._selected = panel._items.guard_profile[0];
-  assert.equal(panel._hasInspector('system', true), true);
+  panel._address.id = 'kitchen_guards';
+  assert.equal(panel._hasPage(true), true);
 });
