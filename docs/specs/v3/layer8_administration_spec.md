@@ -175,7 +175,9 @@ without calling Layer 8:
   at the named step, or at its first step not done when the token names no step of it. Without one
   it opens the Goal step, with the Room preselected when `room` names an active Room. A nested
   level (§6.6 "Nested creation") has no address: its unsaved form cannot be restored, so it opens
-  its step. `changes` and `goal` are administrator addresses; for any other role they open the
+  its step. A Reaction group page (§5.6 "Object pages") has no address either: a group has no id
+  (Layer 5 §4.2, CA4-219) and its label is a name, so it opens from the Automations list and a
+  reload returns to that list. `changes` and `goal` are administrator addresses; for any other role they open the
   Overview.
 - `todo` opens the resident To do section; for an administrator it opens the Overview's items to do
   with that request selected.
@@ -382,7 +384,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   consequence of removing it; and its history slice (§7). "Change" opens its form in place of the
   page at the same address. A new object's form opens as a page of its section. A Reaction group
   opens its group page, which lists the members and holds the group form (§6.1); the list never
-  edits a group inline.
+  edits a group inline. The group page is a view of `/heima/automations` with no address of its
+  own (§5.1); each member's page shows "Group: <group label>" with a link that opens it.
 - **V5 One primary action.** A form or card has one filled primary button; others are outlined. The
   session change set shows as one line, "Review changes (n)", that opens the change set page
   `/heima/changes` (CA4-245):
