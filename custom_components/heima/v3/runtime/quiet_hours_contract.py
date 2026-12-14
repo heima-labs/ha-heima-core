@@ -11,12 +11,11 @@ FIXED_CASA_BOOLEAN_FACT_TYPES = {
 }
 
 
-def validate_quiet_hours_contract(
+def validate_fixed_casa_boolean_claim_contract(
     fact_type: str,
     contract: FactValueContract,
     path: str,
-    *,
-    where: Location | None = None,
+    where: Location,
 ) -> None:
     capability = FIXED_CASA_BOOLEAN_FACT_TYPES.get(fact_type)
     if capability is None:
@@ -24,8 +23,6 @@ def validate_quiet_hours_contract(
     if contract != FactValueContract("boolean"):
         raise StagingFailure("invalid_value", path, f"{fact_type} needs a boolean output contract")
     if capability == "quiet_hours.v1":
-        return
-    if where is None:
         return
     if where != Location("casa"):
         raise StagingFailure("invalid_value", "/where", f"{fact_type} needs casa")

@@ -20,7 +20,9 @@ from custom_components.heima.v3.runtime.change_set_staging import decode_change_
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
-from custom_components.heima.v3.runtime.quiet_hours_contract import validate_quiet_hours_contract
+from custom_components.heima.v3.runtime.quiet_hours_contract import (
+    validate_fixed_casa_boolean_claim_contract,
+)
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityState,
     ReactionIdentity,
@@ -448,14 +450,18 @@ def test_quiet_validator_reports_exact_binding_fields(change, expected):
 def test_quiet_output_contract_decision(fact_type, contract, reject):
     if reject:
         with pytest.raises(StagingFailure) as caught:
-            validate_quiet_hours_contract(fact_type, contract, "/mapping")
+            validate_fixed_casa_boolean_claim_contract(
+                fact_type, contract, "/mapping", Location("casa")
+            )
         assert (caught.value.code, caught.value.field_path, caught.value.params) == (
             "invalid_value",
             "/mapping",
             {},
         )
     else:
-        validate_quiet_hours_contract(fact_type, contract, "/mapping")
+        validate_fixed_casa_boolean_claim_contract(
+            fact_type, contract, "/mapping", Location("casa")
+        )
 
 
 def _sensor_replace(base, change_set, *, entity_id=None, remove=False):

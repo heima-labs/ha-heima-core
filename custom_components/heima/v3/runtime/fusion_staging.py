@@ -27,7 +27,10 @@ from .producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
-from .quiet_hours_contract import FIXED_CASA_BOOLEAN_FACT_TYPES, validate_quiet_hours_contract
+from .quiet_hours_contract import (
+    FIXED_CASA_BOOLEAN_FACT_TYPES,
+    validate_fixed_casa_boolean_claim_contract,
+)
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate, qualifying_weather_sensor
 from .staging_error import StagingErrorCode, StagingFailure
@@ -1200,7 +1203,7 @@ def stage_fusion_candidates(
                 "Directional Stability requires a boolean output contract",
             )
         try:
-            validate_quiet_hours_contract(
+            validate_fixed_casa_boolean_claim_contract(
                 rule.produces, output_contract, "/configuration", where=rule.where
             )
         except StagingFailure as failure:

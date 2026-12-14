@@ -1094,6 +1094,13 @@ test('CA4-246/S16: producer templates follow the requirement value contract', ()
       parameters: {direction: 'above'}, input_slots: ['wind']}};
   assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
     ['layer2.environmental.wind', 'layer2.boolean_state']);
+  panel._producerFlow.requirement = ambientRequirement;
+  assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
+    ['layer2.environmental.illuminance']);
+  panel._producerFlow.requirement = {fact_type: 'quiet_hours.active',
+    value_contract: {kind: 'boolean'}, location_kinds: ['casa'], fusion: null};
+  assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
+    ['layer2.boolean_state']);
 });
 
 test('CA4-246/S16: choosing a wind reading sets its canonical unit', () => {

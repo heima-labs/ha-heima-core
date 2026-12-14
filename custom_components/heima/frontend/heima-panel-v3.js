@@ -2690,7 +2690,7 @@ function ai(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:e69b829b74f32434".slice(16), oi = {
+var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), oi = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -4300,7 +4300,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:e69b829b74f32434".slice(16), 
   }
   _producerTemplates() {
     let e = this._producerFlow?.requirement, i = (e?.fusion?.input_slots || (e?.slot ? [e.slot] : [])).map((a) => `layer2.environmental.${a}`);
-    return e?.value_contract?.kind === "boolean" && i.push("layer2.boolean_state"), (this._formSchemas.sensor?.templates || []).filter((a) => i.includes(a.template_id));
+    return e?.value_contract?.kind === "boolean" && e?.fact_type !== null && e?.fact_type !== void 0 && i.push("layer2.boolean_state"), (this._formSchemas.sensor?.templates || []).filter((a) => i.includes(a.template_id));
   }
   _producerInputs() {
     let e = this._producerTemplates().filter((a) => a.template_id !== "layer2.boolean_state").flatMap((a) => a.picker?.device_classes || []), t = (this._items.sensor || []).map((a) => ({

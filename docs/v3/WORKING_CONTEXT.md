@@ -145,18 +145,20 @@ HEAD changes.
 - GC-1b1: optional wind/precipitation reading and hazard guards, hazard producer
   registration, privacy rejection and panel source templates; see Current slice.
 
-## Current slice — GC-1b1, complete (2026-12-14)
+## Current slice — GC-1b1-FIX, complete (2026-12-14)
 
-Base `9cc372eb`, planning `3ace0441`. Changed guard staging/evaluation, fixed
-boolean claim and hazard registration, Layer-5 archive conversion, successor and
-bootstrap impact, form references, panel producer flow/templates/locales/bundle,
-and Python/Node tests. Full V3 gate: 6,510 passed, 2 skipped; Ruff, mypy,
-economy, diff and compound decisions passed. `npm test`: 297 passed; panel
-build passed. Scoped C-08: 66 mutants, 65 killed, one equivalent cast-only
-survivor. No unresolved decision or spec question. `npm run e2e` was not run
-as directed. Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`. Next: start GC-1b2 in a new chat at
-`v3-slice-start`; do not combine it with this slice.
+Base `c03153bb`, planning `3ace0441`. Constrained boolean producer templates to
+fixed-fact requirements; renamed the fixed casa boolean validator with required
+`where`; added direct bootstrap wind guard impact coverage. Changed panel source,
+Node/Python tests, validator and callers, bundle/build record, and this handoff.
+`npm test`: 297 passed. `npm run build`: passed. Focused Python: 4 passed.
+Full gate: 6,511 passed, 2 skipped; Ruff, mypy, economy, diff and compound
+decisions passed. Coverage: S10/S14 await descriptors; S11-S13 are GC-1b2.
+C-08 exempt (panel presentation, rename, test); mutmut not run. `npm run e2e`
+not run as directed. No open spec question. Preserve unrelated untracked
+`audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`, and planning
+worktree `CHIAVI` and community document. Next: start GC-1b2 in a new chat at
+`v3-slice-start`.
 
 Spec digest: L5 §3.2 reading is casa measurement Sensor of the matching slot,
 canonical unit and finite positive explicit limit; at/above, unavailable, stale

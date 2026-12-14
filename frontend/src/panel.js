@@ -2049,7 +2049,8 @@ class HeimaV3Panel extends LitElement {
     const requirement = this._producerFlow?.requirement;
     const slots = requirement?.fusion?.input_slots || (requirement?.slot ? [requirement.slot] : []);
     const ids = slots.map(slot => `layer2.environmental.${slot}`);
-    if (requirement?.value_contract?.kind === 'boolean') ids.push('layer2.boolean_state');
+    if (requirement?.value_contract?.kind === 'boolean' && requirement?.fact_type !== null &&
+        requirement?.fact_type !== undefined) ids.push('layer2.boolean_state');
     return (this._formSchemas.sensor?.templates || []).filter(template =>
       ids.includes(template.template_id));
   }

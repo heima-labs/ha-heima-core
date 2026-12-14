@@ -21,6 +21,9 @@ from custom_components.heima.v3.adapters.ha.reaction_resources import (
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.bootstrap_composed_impact import (
+    classify_bootstrap_impacts,
+)
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -55,6 +58,12 @@ from custom_components.heima.v3.runtime.sensor_staging import qualifying_weather
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
+)
+from custom_components.heima.v3.storage.layer2_definition_archive import (
+    read_layer2_definition_archive,
+)
+from custom_components.heima.v3.storage.read_composed_generation import (
+    StoredLayerDefinition,
 )
 from tests.v3.support.active_cycle_writer import drain, run_cycle
 from tests.v3.support.first_start_builders import (
@@ -378,6 +387,86 @@ def test_canonical_unit_change_breaks_bound_reading():
         for entry in preview.impact.entries
         if entry.layer == "layer5"
     }
+
+
+@pytest.mark.spec("CA4-246/S6")
+def test_bootstrap_classifies_stored_wind_guard_against_candidate_sensor():
+    change_set = _change_set()
+    base = _stage(change_set)
+    archive = read_layer2_definition_archive(
+        StoredLayerDefinition(base.records[0].ref, base.records[0].definition_bytes)
+    )
+
+    def impacts(candidate):
+        return classify_bootstrap_impacts(
+            archive,
+            base.records[2],
+            base.records[3],
+            candidate.registry,
+            candidate.semantic,
+            current_invalidated=frozenset(),
+        )
+
+    def wind_guard_entries(entries):
+        return {
+            (entry.classification, entry.cause)
+            for entry in entries
+            if entry.layer == "layer5" and entry.consumer_id == "guard_profile:living_occupancy"
+        }
+
+    assert wind_guard_entries(impacts(base)) == set()
+
+    sensor = base.registry.sensors.by_id["wind_reading"]
+    payload = copy.deepcopy(
+        next(item["payload"] for item in change_set["edits"] if item["object_id"] == "wind_reading")
+    )
+    payload["unit"] = "m/s"
+    payload["unit_contract"]["source_unit"] = "m/s"
+    payload["unit_contract"]["canonical_unit"] = "m/s"
+    unit_edit = {
+        "owner_layer": "layer2",
+        "object_kind": "sensor",
+        "object_id": "wind_reading",
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint("sensor", sensor),
+        "payload": payload,
+    }
+    old = sample_states()
+    changed = SimpleNamespace(
+        state="12",
+        attributes={"unit_of_measurement": "m/s"},
+        last_reported=datetime.now(UTC),
+    )
+    changed_unit = _successor(
+        base,
+        unit_edit,
+        SimpleNamespace(
+            get=lambda entity: changed if entity == "sensor.wind_reading" else old.get(entity)
+        ),
+    )
+    assert wind_guard_entries(impacts(changed_unit)) == {("breaking", "wind guard")}
+
+    replacement = copy.deepcopy(
+        next(item["payload"] for item in change_set["edits"] if item["object_id"] == "wind_reading")
+    )
+    replacement["binding"]["entity_id"] = "sensor.wind_reading_alt"
+    entity_edit = {
+        **unit_edit,
+        "payload": replacement,
+    }
+    alternate = SimpleNamespace(
+        state="39",
+        attributes={"unit_of_measurement": "km/h"},
+        last_reported=datetime.now(UTC),
+    )
+    changed_execution = _successor(
+        base,
+        entity_edit,
+        SimpleNamespace(
+            get=lambda entity: alternate if entity == "sensor.wind_reading_alt" else old.get(entity)
+        ),
+    )
+    assert wind_guard_entries(impacts(changed_execution)) == {("semantic_only", "wind guard")}
 
 
 @pytest.mark.spec("CA4-246/S4")
