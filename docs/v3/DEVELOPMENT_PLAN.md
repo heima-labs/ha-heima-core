@@ -938,6 +938,13 @@ GC-1b2: Layer 2 §2.10 `security.alarm_mode` Sensor rules (CA4-126, not implemen
 `opening_security`. GC-1c: the Layer 2 §3.4 attribute-row table (CA4-209, not implemented;
 for example `weather` `wind_speed` as a `wind` reading). CA4-246 S10, S14 and S16 wait for the
 `safety.weather_protection`, shading and `environment.external_exchange` descriptors.
+GC-1b1 done 2026-12-14 (`c03153bb`, e2e 6/6). GC-1b1-FIX (developer decision 2026-12-14,
+review finding, before GC-1b2): `_producerTemplates` offers `layer2.boolean_state` for every
+boolean requirement, also `ambient_dark`, whose binding accepts only a hysteresis Fusion (Layer 8
+§6.6 "Producer fields": never widen the contract); offer it only for a boolean requirement with a
+fixed `fact_type`. Also: a restart test for the `wind`/`precipitation` branch of
+`bootstrap_composed_impact.py`, and drop the dead `where is None` branch and rename
+`validate_quiet_hours_contract` for fixed casa boolean claims.
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
