@@ -17,7 +17,7 @@ import {requiredDispositions, immediateCommand, canPromote, canDisable, canRevok
 import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
   sensorBatchEdits,
-  rederiveSuggestionId} from './suggestions.js';
+  rederiveSuggestionId, nextId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
   groupCommonFields, groupFieldEdits} from './groups.js';
@@ -483,6 +483,8 @@ class HeimaV3Panel extends LitElement {
     const descriptor = this._descriptors.find(item =>
       item.reaction_descriptor_id === goal.reaction_descriptor_id && item.version === goal.version);
     if (!descriptor) return;
+    const reactionId = nextId(`${roomId}_${descriptor.reaction_descriptor_id.replaceAll('.', '_')}`,
+      new Set(candidateObjects('reaction', this._items, this._edits).map(item => item.id)));
     const profiles = candidateObjects('guard_profile', this._items, this._edits);
     const roomProfiles = profiles.filter(profile => profile.definition?.subject?.scope === 'room' &&
       profile.definition.subject.room_id === roomId);
@@ -503,7 +505,8 @@ class HeimaV3Panel extends LitElement {
     this._startDraft('reaction', descriptor);
     this._goalStep = 1;
     this._goalCheckedPairs = {};
-    this._draft = {...this._draft, goalLabel: this._t(goal.label_key),
+    this._draft = {...this._draft, payload: {...this._draft.payload, reaction_id: reactionId},
+      goalLabel: this._t(goal.label_key),
       goalKey: `${roomId}\0${goal.reaction_descriptor_id}\0${goal.version}`,
       goal: goal, stagedEditKeys: guardProfileId && roomProfiles.length !== 1
         ? [`guard_profile\0${guardProfileId}`] : []};
@@ -589,7 +592,12 @@ class HeimaV3Panel extends LitElement {
     if (choice.goal) this._chooseGoal(choice.roomId, choice.goal);
     else {
       this._startDraft('reaction', choice.descriptor);
-      const payload = {...this._draft.payload, subject: structuredClone(choice.place)};
+      const placeId = choice.place.scope === 'room' ? choice.place.room_id
+        : choice.place.scope === 'zone' ? choice.place.zone_id : 'casa';
+      const reactionId = nextId(`${placeId}_${choice.descriptor.reaction_descriptor_id.replaceAll('.', '_')}`,
+        new Set(candidateObjects('reaction', this._items, this._edits).map(item => item.id)));
+      const payload = {...this._draft.payload, reaction_id: reactionId,
+        subject: structuredClone(choice.place)};
       this._draft = {...this._draft, payload,
         goalLabel: this._t(choice.descriptor.label_key) || this._t('kind.reaction'),
         goalKey: choice.key, otherAutomation: true, stagedEditKeys: [],
@@ -3473,7 +3481,9 @@ class HeimaV3Panel extends LitElement {
       try {
         const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
           edit, change_set: changeSet(this._baseGeneration, edits)});
-        if (response.errors.length) { this._errors = response.errors; return; }
+        const profileErrors = response.errors.filter(error => error.object_kind === 'guard_profile' &&
+          error.object_id === profile.guard_profile_id);
+        if (profileErrors.length) { this._errors = profileErrors; return; }
       } catch { this._validationUnavailable = true; return; }
       this._edits = edits;
       this._draft = {...this._draft, stagedEditKeys: [...stagedEditKeys]};
@@ -3526,7 +3536,7 @@ class HeimaV3Panel extends LitElement {
               <ha-button @click=${() => this._navigate('devices', producer.kind, producer.id)}
                 >${this._t('open_related')}</ha-button></p>` : ''}` : ''}</div>`;
       })}
-      ${this._goalConditionsChanged() && (this._draft.guardUsers || []).length
+      ${(this._draft.guardUsers || []).length
         ? html`<p>${this._t('goal_conditions_shared',
         {names: this._draft.guardUsers.map(id => this._objectName('reaction',
           (this._items.reaction || []).find(item => item.object_id === id)?.definition, id))

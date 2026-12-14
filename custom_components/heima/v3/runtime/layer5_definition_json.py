@@ -116,7 +116,9 @@ def encode_layer5_definition(kind: str, item: dict[str, object]) -> dict[str, ob
     }
 
 
-def decode_layer5_definition(kind: str, value: object, object_id: str) -> dict[str, object]:
+def decode_layer5_definition(
+    kind: str, value: object, object_id: str, *, defer_reaction_validation: bool = False
+) -> dict[str, object]:
     """Validate the complete public definition and return the legacy archive input."""
     if kind == "guard_profile":
         row = _record(value, _PROFILE_FIELDS, "")
@@ -140,12 +142,13 @@ def decode_layer5_definition(kind: str, value: object, object_id: str) -> dict[s
             bindings.append({**capability, **fact, "where": where})
         return {"subject": _archive_location(row["subject"], "/subject"), "bindings": bindings}
     row = _record(value, _REACTION_FIELDS, "")
-    if row["reaction_id"] != object_id:
-        raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
-    if row["relation_profile"] is not None:
-        raise StagingFailure(
-            "unsupported", "/relation_profile", "Direct routine has no relation profile"
-        )
+    if not defer_reaction_validation:
+        if row["reaction_id"] != object_id:
+            raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
+        if row["relation_profile"] is not None:
+            raise StagingFailure(
+                "unsupported", "/relation_profile", "Direct routine has no relation profile"
+            )
     config = row["canonical_descriptor_configuration"]
     if type(config) is not dict:
         raise StagingFailure(

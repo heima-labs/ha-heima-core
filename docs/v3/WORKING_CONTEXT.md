@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `1049b944`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `a6055805`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -130,12 +130,39 @@ HEAD changes.
   guard capabilities; Conditions applies compatible place profiles, edits required
   and optional bindings, and stages revalidation of shared users. No stored or
   runtime authority contract changed.
+- NAV-3-FIX: goal and other-automation drafts prefill a collision-safe Reaction
+  id and validate at once; unrelated Reaction errors retain capability results.
+  Conditions stages invalid shared-user revalidations for preview and names users
+  before a change. No persisted schema or runtime authority change.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-3 (CA4-245), complete (2026-12-14)
+## Current slice — NAV-3-FIX (CA4-245), complete (2026-12-14)
+
+Base `48a98747`, planning `a6055805`. Changed Layer-5 decoder/staging,
+Conditions panel, Node/Python regressions, built panel and CA4 reconciliation.
+New regressions failed on base. Focused Python: 46 error-contract and 5
+capability tests passed; Node: 294 passed; build passed. Final V3 gate: 6,417
+passed, 2 skipped; Ruff, mypy, economy, diff and compound checks passed.
+Spec coverage informational: S1–S18, S20–S38 and S40 lack Python attribution;
+S40 is exercised by Node tests. C-08: staging function exceeds 300 mutants
+(prior metadata: 919); decoder has 262, but its mutation run stopped on an
+unrelated baseline failure before any mutant ran. C-09: no changed compound
+decisions. `npm run e2e` not run as directed. No open spec question. Next:
+separate NAV-3 E2E run. Preserve unrelated untracked `audit.json`,
+`audit_home.json` and `docs/assets/heima-avatar-kit/`.
+
+Spec digest: L8 §6.5 Goal Reaction id prefills `<place>_<descriptor>` with dots
+replaced and suffix for active/pending-add collisions; editable in Advanced.
+L8 §6.2 returns required/permitted capabilities whenever descriptor and members
+validate, including other errors. L8 §6.5 Conditions names other shared-profile
+users and trial consequence. L8 §6.3 shows invalid revalidation errors in preview
+bound to that Reaction; removing the edit restores `breaking`. L5 §3.2 owns
+member-derived capabilities.
+
+## Previous slice — NAV-3 (CA4-245), complete (2026-12-14)
 
 Base `21ef693b`, planning `1049b944`. Changed Layer-5 staging and websocket
 validation, Conditions panel and locales, Python/Node scenario tests, built panel,
@@ -155,31 +182,6 @@ applies compatible-only place profile prefill after the first permitted result;
 Conditions lists locked required and checked optional capabilities from the
 binding variants, stages add/replace on changes, and revalidates shared users.
 L8 §6.6 keeps producer choices unfiltered and requires an empty Fusion threshold.
-
-## Previous slice — NAV-2-FIX (CA4-245), complete (2026-12-14)
-
-Base `42ba92c2`, planning `73f89b16`. Changed panel source, Node regressions,
-built panel bundle/build record and this handoff. The three regressions failed
-on base. `npm test`: 282 passed; `npm run build`: passed. V3 gate: 6,412
-passed, 2 skipped; Ruff format/check, mypy, economy, diff check and compound
-decisions passed. CA4-245 marker coverage is informational; S1–S18 and S20–S33
-are covered by frontend Node tests. C-08 mutmut exempt: panel presentation.
-No spec gap or unresolved decision. `npm run e2e` not run as directed; a
-separate run follows this commit. Next: separate E2 run, then NAV-3 in a new
-chat. Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`.
-
-Spec digest: L8 §5.1 goal address uses room and step; with a draft restore the
-named step, else first incomplete; without a draft preselect only an active
-Room. L8 §5.6 V3 Goal, needs/settings, Conditions (goals only in NAV-2), Review;
-counter includes all steps. §6.5 lists Room goals and required guard bindings;
-other automations use descriptors not offered by `goals/list`. §6.1 group choice
-is in channel step. Review has Change rows, visible names, Advanced closed,
-trial notice and no member-channel field. §6.6 one nested stack, top-only Back,
-save selects child. Exit keeps one open in-memory draft across navigation;
-New goal prompts reopen/discard; S33 switching asks first; discard removes its
-staged edits except edits needed by another validated change-set edit. Apply
-discards the open draft after successful apply and names the consequence.
 
 ## Previous slice — NAV-1-FIX2 (CA4-245/S31), complete (2026-12-12)
 

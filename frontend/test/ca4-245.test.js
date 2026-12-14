@@ -95,6 +95,53 @@ function conditionPanel() {
   return instance;
 }
 
+function validatingGoalPanel() {
+  const instance = conditionPanel();
+  instance._t = value => value;
+  instance._descriptors = [{reaction_descriptor_id: 'routine.actuation_bundle', version: '1',
+    label_key: 'goal.light'}];
+  instance._startDraft = (_kind, descriptor) => { instance._draft = {kind: 'reaction', id: '',
+    descriptor, touchedPaths: [], payload: {reaction_id: '',
+      canonical_descriptor_configuration: {trigger: {where: {room_id: ''}}, bundle: []}}}; };
+  instance._loadDraftNeed = () => {};
+  instance._syncGroupChoice = () => {};
+  instance._setGoalAddress = () => {};
+  instance._validateSerial = 0;
+  return instance;
+}
+
+test('CA4-245/S40: choosing a Room goal prefills a free Reaction id and validates Conditions', async () => {
+  const instance = validatingGoalPanel();
+  instance._items.reaction.push({object_id: 'kitchen_routine_actuation_bundle'});
+  instance._edits.push({object_kind: 'reaction', object_id: 'kitchen_routine_actuation_bundle_2',
+    operation: 'add', payload: {reaction_id: 'kitchen_routine_actuation_bundle_2'}});
+  const calls = [];
+  instance.hass.callWS = async request => { calls.push(request); return {errors: [],
+    required_guard_capabilities: [], permitted_guard_capabilities: []}; };
+  instance._chooseGoal('kitchen', {reaction_descriptor_id: 'routine.actuation_bundle',
+    version: '1', label_key: 'goal.light', required_guard_bindings: []});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(instance._draft.payload.reaction_id, 'kitchen_routine_actuation_bundle_3');
+  assert.ok(calls.some(request => request.type === 'heima/v3/change_set/validate_edit' &&
+    request.edit.object_id === 'kitchen_routine_actuation_bundle_3'));
+  assert.equal(instance._goalConditionsDone(), true);
+});
+
+test('CA4-245/S40: starting an other automation prefills and validates its Reaction id', async () => {
+  const instance = validatingGoalPanel();
+  const place = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+  const calls = [];
+  instance.hass.callWS = async request => { calls.push(request); return {errors: [],
+    required_guard_capabilities: [], permitted_guard_capabilities: []}; };
+  instance._goalSelection = {descriptor: instance._descriptors[0], place, key: 'other'};
+  instance._startSelectedGoal();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(instance._draft.payload.reaction_id, 'casa_routine_actuation_bundle');
+  assert.ok(calls.some(request => request.type === 'heima/v3/change_set/validate_edit' &&
+    request.edit.object_id === 'casa_routine_actuation_bundle'));
+  assert.equal(instance._goalConditionsDone(), true);
+});
+
 test('CA4-245/S1/S17: New goal opens the full page with one Reaction entry', () => {
   const instance = panel();
   instance._descriptors = [{reaction_descriptor_id: 'light', version: '1',
@@ -534,6 +581,37 @@ test('CA4-245/S8/S28: shared profile change stages one replace and linked revali
   assert.deepEqual(new Set(instance._draft.stagedEditKeys), new Set([
     'guard_profile\0kitchen_guards', 'reaction\0r1', 'reaction\0r2']));
   assert.equal(instance._goalStep, 1);
+});
+
+test('CA4-245/S8: invalid shared-user revalidation reaches preview', async () => {
+  const instance = conditionPanel();
+  instance._items.guard_profile = [{object_kind: 'guard_profile', object_id: 'kitchen_guards',
+    owner_layer: 'layer5', fingerprint: 'profile-fp', definition: {guard_profile_id: 'kitchen_guards',
+      subject: {scope: 'room', room_id: 'kitchen'}, bindings: []}}];
+  instance._draft.guardCapabilities = {required: [], permitted: [occupancy.capability]};
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards',
+    subject: {scope: 'room', room_id: 'kitchen'}, bindings: [occupancy]};
+  instance._draft.guardUsers = ['r1'];
+  assert.equal(instance._goalConditionsDone(), true);
+  instance.hass.callWS = async request => request.type === 'heima/v3/objects/get'
+    ? {composed_generation_id: 'g1', object: {object_kind: 'reaction', object_id: 'r1',
+      owner_layer: 'layer5', fingerprint: 'r1-fp', definition: {reaction_id: 'r1'}}}
+    : {errors: [{object_kind: 'reaction', object_id: 'r1', field_path: '/trigger',
+      code: 'invalid_value', params: {}}]};
+  await instance._stageGoalConditions();
+  assert.equal(instance._edits.filter(edit => edit.object_kind === 'reaction').length, 1);
+  assert.equal(instance._goalStep, 1);
+});
+
+test('CA4-245/S8: shared-profile users are named before a Conditions change', () => {
+  const instance = conditionPanel();
+  const profile = {guard_profile_id: 'kitchen_guards',
+    subject: {scope: 'room', room_id: 'kitchen'}, bindings: []};
+  instance._items.guard_profile = [{object_id: 'kitchen_guards', definition: profile}];
+  instance._draft.guardCapabilities = {required: [], permitted: []};
+  instance._draft.conditionsProfile = structuredClone(profile);
+  instance._draft.guardUsers = ['r1'];
+  assert.match(markup(instance._renderGoalConditions()), /First reaction.*trial/s);
 });
 
 test('CA4-245/S9: unchanged active profile adds no edit', async () => {

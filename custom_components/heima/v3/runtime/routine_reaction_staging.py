@@ -328,16 +328,29 @@ def stage_routine_reactions(
         return StagedRoutineReactions(stage_empty_layer_generation("layer5"), ())
     profiles: dict[str, tuple[Location, dict[str, object]]] = {}
     reactions: list[dict[str, object]] = []
+    reaction_public_fields: dict[str, tuple[object, object]] = {}
     claims = {(claim.fact_type, claim.where.key) for claim in semantic.state_claims}
     for edit in edits:
         kind = edit["object_kind"]
         object_id = cast(str, edit["object_id"])
         try:
             if kind in ("guard_profile", "reaction"):
+                raw_payload = edit["payload"]
                 edit = {
                     **edit,
-                    "payload": decode_layer5_definition(kind, edit["payload"], object_id),
+                    "payload": decode_layer5_definition(
+                        kind,
+                        raw_payload,
+                        object_id,
+                        defer_reaction_validation=kind == "reaction",
+                    ),
                 }
+                if kind == "reaction":
+                    public_reaction = cast(dict[str, object], raw_payload)
+                    reaction_public_fields[object_id] = (
+                        public_reaction["reaction_id"],
+                        public_reaction["relation_profile"],
+                    )
             if kind == "guard_profile":
                 row = _record(edit["payload"], _PROFILE_FIELDS, "Guard profile", "")
                 subject = _room(row["subject"], "Guard profile subject", "/subject")
@@ -377,19 +390,7 @@ def stage_routine_reactions(
             if type(payload) is not dict:
                 raise StagingFailure("invalid_type", None, "Reaction payload needs an object")
             display_name = payload.get("display_name")
-            if display_name is not None:
-                if type(display_name) is not str:
-                    raise StagingFailure(
-                        "invalid_type", "/display_name", "Reaction name needs a string"
-                    )
-                presentation_name_key(display_name, explicit=True)
             group_label = payload.get("group_label")
-            if group_label is not None:
-                if type(group_label) is not str:
-                    raise StagingFailure(
-                        "invalid_type", "/group_label", "Reaction group label needs a string"
-                    )
-                presentation_name_key(group_label, explicit=True, path="/group_label")
             configuration = {
                 key: value
                 for key, value in payload.items()
@@ -416,49 +417,43 @@ def stage_routine_reactions(
                     "Reaction Room is not staged",
                     {"reference_kind": "room"},
                 )
-            profile_id = row["guard_profile_id"]
-            if type(profile_id) is not str:
-                raise StagingFailure(
-                    "invalid_type",
-                    "/guard_profile_id",
-                    "Guard profile id needs a string",
+            trigger: dict[str, object] | None = None
+            trigger_failure: StagingFailure | None = None
+            try:
+                trigger = _record(row["trigger"], _TRIGGER_FIELDS, "Routine trigger", "/trigger")
+                trigger_where = _room(
+                    trigger["where"], "Routine trigger Location", "/trigger/where"
                 )
-            if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
-                raise StagingFailure(
-                    "invalid_value",
-                    "/canonical_envelope",
-                    "Routine needs the zero-axis empty-key envelope",
-                )
-            trigger = _record(row["trigger"], _TRIGGER_FIELDS, "Routine trigger", "/trigger")
-            trigger_where = _room(trigger["where"], "Routine trigger Location", "/trigger/where")
-            if trigger["kind"] != "state_transition":
-                raise StagingFailure(
-                    "invalid_value", "/trigger/kind", "Routine needs a state transition"
-                )
-            if trigger["fact_type"] != "occupancy":
-                raise StagingFailure(
-                    "invalid_value", "/trigger/fact_type", "Routine needs occupancy"
-                )
-            if trigger_where != subject:
-                raise StagingFailure(
-                    "conflict",
-                    "/trigger/where",
-                    "Routine trigger Room differs from Reaction",
-                )
-            if (trigger["from_value"], trigger["to_value"]) not in (
-                ("present", "absent"),
-                ("absent", "present"),
-            ):
-                raise StagingFailure(
-                    "invalid_value", "/trigger", "Routine needs an occupancy transition"
-                )
-            if ("occupancy", subject.key) not in claims:
-                raise StagingFailure(
-                    "unknown_reference",
-                    "/trigger/where",
-                    "Routine needs a staged room occupancy claim",
-                    {"reference_kind": "occupancy_claim"},
-                )
+                if trigger["kind"] != "state_transition":
+                    raise StagingFailure(
+                        "invalid_value", "/trigger/kind", "Routine needs a state transition"
+                    )
+                if trigger["fact_type"] != "occupancy":
+                    raise StagingFailure(
+                        "invalid_value", "/trigger/fact_type", "Routine needs occupancy"
+                    )
+                if trigger_where != subject:
+                    raise StagingFailure(
+                        "conflict",
+                        "/trigger/where",
+                        "Routine trigger Room differs from Reaction",
+                    )
+                if (trigger["from_value"], trigger["to_value"]) not in (
+                    ("present", "absent"),
+                    ("absent", "present"),
+                ):
+                    raise StagingFailure(
+                        "invalid_value", "/trigger", "Routine needs an occupancy transition"
+                    )
+                if ("occupancy", subject.key) not in claims:
+                    raise StagingFailure(
+                        "unknown_reference",
+                        "/trigger/where",
+                        "Routine needs a staged room occupancy claim",
+                        {"reference_kind": "occupancy_claim"},
+                    )
+            except StagingFailure as failure:
+                trigger_failure = failure
             members = row["bundle"]
             if type(members) is not list:
                 raise StagingFailure("invalid_type", "/bundle", "Routine bundle needs an array")
@@ -486,67 +481,25 @@ def stage_routine_reactions(
                 )
             elif path in ROUTINE_ACTUATION_BUNDLE.single_member_timing_paths and len(members) != 1:
                 raise StagingFailure("invalid_value", "/bundle", "Delayed routine needs one member")
-            elif (trigger["from_value"], trigger["to_value"]) != ("present", "absent"):
-                raise StagingFailure(
-                    "invalid_value",
-                    "/trigger",
-                    "Delayed routine needs a vacancy trigger",
-                )
-            elif type(maximum) not in (int, float):
-                raise StagingFailure(
-                    "invalid_type",
-                    "/maximum_delay_seconds",
-                    "Room-vacancy maximum needs a number",
-                )
-            if path is not None:
-                minimum = row["minimum_delay_seconds"]
-                seed = row["seed_delay_seconds"]
-                if type(minimum) not in (int, float):
-                    raise StagingFailure(
-                        "invalid_type",
-                        "/minimum_delay_seconds",
-                        "Room-vacancy minimum needs a number",
-                    )
-                if type(seed) not in (int, float):
-                    raise StagingFailure(
-                        "invalid_type",
-                        "/seed_delay_seconds",
-                        "Room-vacancy seed needs a number",
-                    )
-                try:
-                    window = LearnedWindow(
-                        _window(seed, "/seed_delay_seconds"),
-                        "occupancy",
-                        subject,
-                        _window(minimum, "/minimum_delay_seconds"),
-                        _window(maximum, "/maximum_delay_seconds"),
-                    )
-                except StagingFailure:
-                    raise
-                except ValueError as error:
-                    raise StagingFailure(
-                        "out_of_range",
-                        "/seed_delay_seconds",
-                        "Room-vacancy seed must be within its bounds",
-                    ) from error
-                for field, value in (
-                    ("minimum_delay_seconds", window.minimum),
-                    ("seed_delay_seconds", window.seed),
-                    ("maximum_delay_seconds", window.maximum),
+            elif trigger_failure is None:
+                valid_trigger = cast(dict[str, object], trigger)
+                if (valid_trigger["from_value"], valid_trigger["to_value"]) != (
+                    "present",
+                    "absent",
                 ):
-                    if field == "minimum_delay_seconds" and value.seconds < 60:
-                        raise StagingFailure(
-                            "out_of_range",
-                            f"/{field}",
-                            "Room-vacancy delay needs 60s minimum",
-                            {"min": 60},
-                        )
-                    if not (value.seconds * 1000).is_integer():
-                        raise StagingFailure(
-                            "invalid_value",
-                            f"/{field}",
-                            "Room-vacancy delay needs whole milliseconds",
-                        )
+                    raise StagingFailure(
+                        "invalid_value",
+                        "/trigger",
+                        "Delayed routine needs a vacancy trigger",
+                    )
+            if path is not None:
+                if type(maximum) not in (int, float):
+                    raise StagingFailure(
+                        "invalid_type",
+                        "/maximum_delay_seconds",
+                        "Room-vacancy maximum needs a number",
+                    )
+                maximum_window = _window(maximum, "/maximum_delay_seconds")
             compiled: list[dict[str, object]] = []
             for index, raw_member in enumerate(members):
                 member_path = f"/bundle/{index}"
@@ -577,6 +530,85 @@ def stage_routine_reactions(
                         for capability_id in ROUTINE_PERMITTED_CAPABILITIES
                     ],
                 }
+            if path is not None:
+                minimum = row["minimum_delay_seconds"]
+                seed = row["seed_delay_seconds"]
+                if type(minimum) not in (int, float):
+                    raise StagingFailure(
+                        "invalid_type",
+                        "/minimum_delay_seconds",
+                        "Room-vacancy minimum needs a number",
+                    )
+                if type(seed) not in (int, float):
+                    raise StagingFailure(
+                        "invalid_type", "/seed_delay_seconds", "Room-vacancy seed needs a number"
+                    )
+                try:
+                    window = LearnedWindow(
+                        _window(seed, "/seed_delay_seconds"),
+                        "occupancy",
+                        subject,
+                        _window(minimum, "/minimum_delay_seconds"),
+                        maximum_window,
+                    )
+                except StagingFailure:
+                    raise
+                except ValueError as error:
+                    raise StagingFailure(
+                        "out_of_range",
+                        "/seed_delay_seconds",
+                        "Room-vacancy seed must be within its bounds",
+                    ) from error
+                for field, value in (
+                    ("minimum_delay_seconds", window.minimum),
+                    ("seed_delay_seconds", window.seed),
+                    ("maximum_delay_seconds", window.maximum),
+                ):
+                    if field == "minimum_delay_seconds" and value.seconds < 60:
+                        raise StagingFailure(
+                            "out_of_range",
+                            f"/{field}",
+                            "Room-vacancy delay needs 60s minimum",
+                            {"min": 60},
+                        )
+                    if not (value.seconds * 1000).is_integer():
+                        raise StagingFailure(
+                            "invalid_value",
+                            f"/{field}",
+                            "Room-vacancy delay needs whole milliseconds",
+                        )
+            public_id, relation_profile = reaction_public_fields[reaction_id]
+            if public_id != reaction_id:
+                raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
+            if relation_profile is not None:
+                raise StagingFailure(
+                    "unsupported", "/relation_profile", "Direct routine has no relation profile"
+                )
+            if display_name is not None:
+                if type(display_name) is not str:
+                    raise StagingFailure(
+                        "invalid_type", "/display_name", "Reaction name needs a string"
+                    )
+                presentation_name_key(display_name, explicit=True)
+            if group_label is not None:
+                if type(group_label) is not str:
+                    raise StagingFailure(
+                        "invalid_type", "/group_label", "Reaction group label needs a string"
+                    )
+                presentation_name_key(group_label, explicit=True, path="/group_label")
+            profile_id = row["guard_profile_id"]
+            if type(profile_id) is not str:
+                raise StagingFailure(
+                    "invalid_type", "/guard_profile_id", "Guard profile id needs a string"
+                )
+            if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
+                raise StagingFailure(
+                    "invalid_value",
+                    "/canonical_envelope",
+                    "Routine needs the zero-axis empty-key envelope",
+                )
+            if trigger_failure is not None:
+                raise trigger_failure
             if profile_id not in profiles:
                 raise StagingFailure(
                     "unknown_reference",

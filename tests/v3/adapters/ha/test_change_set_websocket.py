@@ -173,6 +173,42 @@ async def test_reaction_guard_capabilities_survive_profile_error_but_not_member_
     assert "permitted_guard_capabilities" not in result
 
 
+@pytest.mark.spec("CA4-245/S39")
+@pytest.mark.asyncio
+async def test_reaction_guard_capabilities_survive_null_trigger(monkeypatch):
+    from tests.v3.support.first_start_builders import routine_change_set, sample_states
+
+    handler, hass = _registered(monkeypatch)
+    hass.states = sample_states()
+    edits = routine_change_set(power=True)["edits"]
+    reaction = next(edit for edit in edits if edit["object_kind"] == "reaction")
+    reaction["payload"]["canonical_descriptor_configuration"]["trigger"] = None
+    connection = _Connection()
+    await handler(hass, connection, _request(23, reaction, edits=edits))
+    result = connection.results[-1][1]
+    assert result["errors"][0]["field_path"] == "/canonical_descriptor_configuration/trigger"
+    assert result["required_guard_capabilities"][0]["capability"]["capability_id"] == "occupancy"
+    assert len(result["permitted_guard_capabilities"]) == 2
+
+
+@pytest.mark.spec("CA4-245/S39")
+@pytest.mark.asyncio
+async def test_reaction_guard_capabilities_survive_id_error(monkeypatch):
+    from tests.v3.support.first_start_builders import routine_change_set, sample_states
+
+    handler, hass = _registered(monkeypatch)
+    hass.states = sample_states()
+    edits = routine_change_set(power=True)["edits"]
+    reaction = next(edit for edit in edits if edit["object_kind"] == "reaction")
+    reaction["payload"]["reaction_id"] = "different"
+    connection = _Connection()
+    await handler(hass, connection, _request(24, reaction, edits=edits))
+    result = connection.results[-1][1]
+    assert result["errors"][0]["field_path"] == "/reaction_id"
+    assert result["required_guard_capabilities"][0]["capability"]["capability_id"] == "occupancy"
+    assert len(result["permitted_guard_capabilities"]) == 2
+
+
 @pytest.mark.asyncio
 async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
     handler, hass = _registered(monkeypatch, areas={"area-living": SimpleNamespace(name="Living")})
