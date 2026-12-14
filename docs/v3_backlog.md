@@ -6333,6 +6333,8 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Amendment 11 (2026-12-14, NAV-3 spec check).** §5.6 V3 and §6.5: the Conditions step also follows an other automation's `settings` step; the goal guard profile rule covers every place (`<room_id>_guards`, `<zone_id>_guards`, `casa_guards`, also with no binding) and reuses a profile only when the draft's contract permits every capability it binds (precedent CA4-201). §6.2/§13: a Reaction edit's validation result carries `required_guard_capabilities` (with the default binding where fixed) and `permitted_guard_capabilities`; the Conditions step lists the required set from it for goals and other automations, a capability without a default shows its producer field, one no longer required stays as a checked optional condition. Scenarios S34–S39. No V3 runtime test ran.
 
+**Amendment 12 (2026-12-14, NAV-3 e2e).** §6.5 "Goal Reaction id": choosing a goal or an other automation prefills `reaction_id` as `<place>_<descriptor id with "_">`, suffixed when taken, in the closed Advanced section, so the draft is validated from its first step. Scenario S40. No V3 runtime test ran.
+
 #### CA4-244 — Goal flow: channel need steps and group choice
 
 **Status:** DONE (2026-12-11; specification readiness). **Severity:** P2 (a met need read "Done" while the Reaction member stayed empty; the step was named by an engine intent; the group checkbox read as a confirmation). **Origin:** developer, 2026-12-11, home panel check (prod `4bcabe41`). **References:** [Layer 8 §5.6, §6.1, §13](specs/v3/layer8_administration_spec.md). **Review:** [CA4-244](specs/v3/reviews/CA4-244.md).

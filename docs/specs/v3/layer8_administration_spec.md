@@ -793,6 +793,13 @@ class SuggestionKey:
   (§6.5 "Goal guard profile"), so it sits in the closed Advanced section (§6.6 "Advanced fields").
   `subject_validator` stays the authority and rejects a place it does not admit, next to the
   subject. There is no other entry point that creates a Reaction.
+- **Goal Reaction id (CA4-245 amendment 12, 2026-12-14).** Choosing a goal or an other automation
+  prefills the Reaction's `reaction_id` with `<place>_<descriptor>`: `<place>` is the `room_id`,
+  the `zone_id` or `casa`, and `<descriptor>` is the `reaction_descriptor_id` with each `.` replaced
+  by `_` (for example `cucina_routine_actuation_bundle`); suffix `_2`, `_3`, ... when the id is
+  taken by an object active or pending `add`. It is a prefilled field, so it sits in the closed
+  Advanced section and stays editable (§6.6 "Advanced fields"). The draft is therefore validated
+  from its first step (§6.2); a group split derives each member's id from it (§6.1).
 - **Goal guard profile (CA4-239).** Choosing a goal prefills the Reaction's `guard_profile_id`. If
   exactly one guard profile, active or pending `add`, has that Room as subject, it is that profile;
   otherwise the same change set gets an `add` of `<room_id>_guards` (suffix `_2`, `_3`, ... when
