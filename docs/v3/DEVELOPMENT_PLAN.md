@@ -937,7 +937,8 @@ failures: the test above (Fusion commits and seeds Room/casa occupancy: 5 seeds)
 `test_failed_active_batch_retries_all_cycles_in_one_write` and
 `test_next_cycle_runs_while_failed_global_closure_is_pending` (the dwell deadline job requests an
 extra cycle). Fix (developer decision 2026-12-14, option 1): a `generated_room_exit` marker makes
-`fast_room_exit` keep the generated dwell; the three tests use it.
+`fast_room_exit` keep the generated dwell; the three tests use it. Done 2026-12-14 (`98c749ed`):
+a 100 ms-per-cycle delay census found three more tests (six marked); both C-08 targets ran.
 FIX-AMBIENT-MONOTONIC (tracked 2026-12-14, developer decision; decide at the next V3 drift
 review): Fusion reads ambient `time.monotonic()` at `runtime/active_cycle_execution.py:1003`
 (`fusion.run`) and `adapters/ha/active_cycle.py:510` (cutover), against `CODE_RULES.md` §11
