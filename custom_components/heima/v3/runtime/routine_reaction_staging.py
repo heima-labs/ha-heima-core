@@ -27,6 +27,7 @@ from .reaction_guard_capabilities import (
     public_default_guard_binding,
     routine_required_capabilities,
     validate_ambient_dark_binding,
+    validate_quiet_hours_binding,
 )
 from .reaction_presentation import reaction_composed_collision_key
 from .registry_candidate import RegistryCandidate
@@ -141,6 +142,11 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
     if "ambient_dark" in ids:
         validate_ambient_dark_binding(
             cast(dict[str, object], bindings[0]), "/bindings/0", subject, registry
+        )
+    if "quiet_hours.v1" in ids:
+        index = ids.index("quiet_hours.v1")
+        validate_quiet_hours_binding(
+            cast(dict[str, object], bindings[index]), f"/bindings/{index}", registry
         )
 
 

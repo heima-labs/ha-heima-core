@@ -980,12 +980,16 @@ class HeimaV3Panel extends LitElement {
           payload.where = structuredClone(subject);
           payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
         }
+        if (!this._producerFlow.requirement.fusion)
+          payload.fact_type = this._producerFlow.requirement.fact_type;
       }
       if (this._draft.deviceFlow === true && this._deviceFlow?.kind === 'sensor') {
         payload.where = structuredClone(this._deviceFlow.consumer.payload.subject);
         payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
       }
-      const decisions = (prefill.required_decisions || []).filter(path => path !== '/where');
+      const decisions = (prefill.required_decisions || []).filter(path => path !== '/where' &&
+        !(this._producerFlow?.step === 'sensor' && !this._producerFlow.requirement.fusion &&
+          path === '/fact_type'));
       const producerDecisions = payload.where?.scope === 'room' && payload.where.room_id ||
         payload.where?.scope === 'casa' || payload.where?.scope === 'zone' && payload.where.zone_id ||
         payload.where?.scope === 'room_group' && payload.where.room_ids?.length
@@ -2006,8 +2010,11 @@ class HeimaV3Panel extends LitElement {
         return;
       }
       if (this._producerFlow?.step === 'sensor') {
-        this._startFusionProducer({fact_type: payload.fact_type, where: payload.where,
-          unit: payload.unit});
+        if (this._producerFlow.requirement.fusion)
+          this._startFusionProducer({fact_type: payload.fact_type, where: payload.where,
+            unit: payload.unit});
+        else this._finishProducerFlow({produces: payload.fact_type, where: payload.where,
+          display_name: payload.display_name});
         return;
       }
       if (this._producerFlow?.step === 'fusion') {
@@ -2038,6 +2045,9 @@ class HeimaV3Panel extends LitElement {
   }
 
   _producerTemplates() {
+    if (this._producerFlow && !this._producerFlow.requirement.fusion)
+      return (this._formSchemas.sensor?.templates || []).filter(template =>
+        template.template_id === 'layer2.boolean_state');
     const slots = this._producerFlow?.requirement.fusion?.input_slots || [];
     const ids = slots.map(slot => `layer2.environmental.${slot}`);
     return (this._formSchemas.sensor?.templates || []).filter(template =>

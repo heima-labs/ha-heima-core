@@ -1301,10 +1301,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     def _delay_signature(self, plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple[object, ...]:
         trigger = snapshot.semantic_claims.get(plan.trigger_key)
         guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
-        dark = (
-            snapshot.current_layer2_facts.get(plan.ambient_dark_key)
-            if plan.ambient_dark_key is not None
-            else None
+        action_facts = tuple(
+            snapshot.current_layer2_facts.get(item.key) for item in plan.action_guards
         )
         member = plan.members[0]
         key = member.actuator_id, member.controlled_channel
@@ -1321,8 +1319,13 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             trigger.value if trigger is not None else None,
             trigger.how.available if trigger is not None else False,
             *guard_signature,
-            dark.value if dark is not None else None,
-            dark.how.available if dark is not None else False,
+            *(
+                (
+                    fact.value if fact is not None else None,
+                    fact.how.available if fact is not None else False,
+                )
+                for fact in action_facts
+            ),
             snapshot.hold_admission_view.fingerprint,
             snapshot.reaction_authority_view.fingerprint,
             observation.revision if observation is not None else None,
@@ -1336,16 +1339,19 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self, plan: RoutinePlan, snapshot: DecisionSnapshot
     ) -> tuple[object, ...]:
         guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
-        dark = (
-            snapshot.current_layer2_facts.get(plan.ambient_dark_key)
-            if plan.ambient_dark_key is not None
-            else None
+        action_facts = tuple(
+            snapshot.current_layer2_facts.get(item.key) for item in plan.action_guards
         )
         return (
             guard.value if guard is not None else None,
             guard.how.available if guard is not None else False,
-            dark.value if dark is not None else None,
-            dark.how.available if dark is not None else False,
+            *(
+                (
+                    fact.value if fact is not None else None,
+                    fact.how.available if fact is not None else False,
+                )
+                for fact in action_facts
+            ),
         )
 
     def _current_delay_permission(self, plan: RoutinePlan) -> bool:

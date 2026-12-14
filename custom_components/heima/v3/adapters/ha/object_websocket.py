@@ -23,6 +23,7 @@ from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
+from ...runtime.registry_producer_signatures import registry_producer_signatures
 from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
 from ...runtime.successor_change_set import decode_successor_change_set
 from .change_set_snapshot import _HassWithServices, snapshot_notify_services
@@ -485,6 +486,14 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     if isinstance(rule.strategy, FormulaStrategy)
                 ),
                 notify_services=services,
+                state_producers=tuple(
+                    (FactRef(fact_type, where), signature.value_contract)
+                    for (fact_type, where), signature in registry_producer_signatures(
+                        registry
+                    ).items()
+                )
+                if kind == "guard_profile"
+                else (),
             )
         connection.send_result(message["id"], plain(asdict(form_schema(kind, refs))))
 

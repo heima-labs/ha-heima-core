@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import cast
 
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
 from ..contracts.location import Location
 from .fusion_staging import FormulaStrategy
@@ -53,7 +54,10 @@ AMBIENT_DARK_LOCATION_KINDS = frozenset({"room", "zone", "casa"})
 _SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))
 
 # routine.actuation_bundle.guards.v1: permitted capabilities in canonical order.
-ROUTINE_PERMITTED_CAPABILITIES = ("ambient_dark", "occupancy")
+ROUTINE_PERMITTED_CAPABILITIES = ("ambient_dark", "occupancy", "quiet_hours.v1")
+QUIET_HOURS_FACT_TYPE = "quiet_hours.active"
+QUIET_HOURS_WHERE = Location("casa")
+QUIET_HOURS_CONTRACT = FactValueContract("boolean")
 
 
 def routine_required_capabilities(member_variants: tuple[str, ...]) -> tuple[str, ...]:
@@ -155,3 +159,44 @@ def ambient_dark_key(binding: Mapping[str, object]) -> FactIdentityKey:
 def ambient_dark_passes(fact: HouseFact | None) -> bool:
     """Pure evaluator: only an available exact `True` (dark) passes."""
     return fact is not None and fact.how.available and fact.value is True
+
+
+def validate_quiet_hours_binding(
+    binding: Mapping[str, object], path: str, registry: RegistryCandidate
+) -> None:
+    """Require the current boolean casa claim of a staged Layer-2 producer."""
+    if binding.keys() != _AMBIENT_DARK_FIELDS:
+        raise StagingFailure("invalid_value", path, "quiet_hours.v1 binding has unexpected fields")
+    if binding["version"] != "1":
+        raise StagingFailure("invalid_value", f"{path}/version", "quiet_hours.v1 needs version 1")
+    if binding["fact_type"] != QUIET_HOURS_FACT_TYPE:
+        raise StagingFailure(
+            "invalid_value", f"{path}/fact_type", "quiet_hours.v1 needs quiet_hours.active"
+        )
+    where = binding_location(binding["where"], f"{path}/where")
+    if where != QUIET_HOURS_WHERE:
+        raise StagingFailure("invalid_value", f"{path}/where", "quiet_hours.v1 needs casa")
+    claim = (QUIET_HOURS_FACT_TYPE, QUIET_HOURS_WHERE)
+    contract = registry.fusions.value_contracts.get(claim)
+    if contract is None:
+        contract = registry.sensors.value_contracts.get(claim)
+    if contract is None:
+        raise StagingFailure(
+            "unknown_reference",
+            f"{path}/fact_type",
+            "quiet_hours.v1 needs a staged Layer-2 producer",
+            {"reference_kind": "state_producer"},
+        )
+    if contract != QUIET_HOURS_CONTRACT:
+        raise StagingFailure(
+            "invalid_value", f"{path}/fact_type", "quiet_hours.v1 needs a boolean producer"
+        )
+
+
+def quiet_hours_key(binding: Mapping[str, object]) -> FactIdentityKey:
+    return state_identity_key(QUIET_HOURS_FACT_TYPE, QUIET_HOURS_WHERE)
+
+
+def quiet_hours_passes(fact: HouseFact | None) -> bool:
+    """Only an available exact False permits action."""
+    return fact is not None and fact.how.available and fact.value is False

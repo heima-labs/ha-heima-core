@@ -41,6 +41,38 @@ def _items(generation, snapshot):
     }
 
 
+@pytest.mark.spec("CA4-209/S1")
+@pytest.mark.parametrize("domain", ("schedule", "input_boolean", "binary_sensor"))
+def test_boolean_state_template_prefills_supported_entity_without_suggestion(domain):
+    entity = EntitySnapshot(f"{domain}.casa", domain, None, None, None, None, None)
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    assert _items(SuggestionGeneration(), snapshot) == {}
+    item = template_prefill("layer2.boolean_state", entity, SuggestionGeneration(), snapshot)
+    assert item is not None
+    assert item.definition["binding"] == {
+        "kind": "state_read_binding",
+        "entity_id": entity.entity_id,
+        "source": "state",
+    }
+    assert item.definition["interpretation"] == {
+        "kind": "mapping_interpretation",
+        "mapping": {"on": True, "off": False},
+        "default": {"kind": "no_default"},
+    }
+    assert item.definition["sensor_id"] is None
+    assert item.definition["fact_type"] is None
+    assert item.definition["where"] is None
+    assert set(item.required_decisions) == {"/sensor_id", "/fact_type", "/where"}
+
+
+def test_boolean_state_template_rejects_numeric_sensor():
+    entity = EntitySnapshot("sensor.casa", "sensor", None, None, None, None, None)
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    assert (
+        template_prefill("layer2.boolean_state", entity, SuggestionGeneration(), snapshot) is None
+    )
+
+
 @pytest.mark.spec("CA4-215/S5")
 def test_template_prefill_does_not_skip_an_existing_actuator_entity():
     entity = EntitySnapshot("switch.shelly", "switch", None, None, None, None, None)

@@ -920,10 +920,10 @@ CA4-245 navigation sequence (developer decision 2026-12-12, planning `8c6ece31`)
 NAV-1 addresses, object pages and group pages, removing the details column;
 NAV-2 goal flow structure; NAV-3 Conditions step; NAV-4 change set page;
 NAV-5 first start and proposals. Each is one implementation slice.
-GC-1 (developer decision 2026-12-14, after NAV-3): the remaining capabilities that
-`routine.actuation_bundle.guards.v1` permits (`privacy`, `quiet_hours.v1`, `opening_security`,
-`precipitation`, `wind`; Layer 5 §3.2): binding validators, evaluators, guard binding variants;
-spec check per capability first. Amends D-AD-1.
+GC-1 (developer decision 2026-12-14, after NAV-3): split into GC-1a, only
+`quiet_hours.v1` binding, evaluator, producer and panel flow; GC-1b (`privacy`,
+`opening_security`, `precipitation`, `wind`) waits for a new CA4. The split amends
+D-AD-1.
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`

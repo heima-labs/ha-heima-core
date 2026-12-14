@@ -140,29 +140,30 @@ HEAD changes.
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
+- GC-1a: optional `quiet_hours.v1` routine action guard, boolean casa producer,
+  Sensor template, and panel producer flow; see Current slice for evidence.
 
-## Current slice — FIX-MUTMUT-BASELINE, complete (2026-12-14)
+## Current slice — GC-1a, complete (2026-12-14)
 
-Base `30b4a0a0`, planning `54ef45af`. The `generated_room_exit` fixture marker
-keeps the generated 120 s dwell in six time-sensitive active-cycle tests.
-Changed `pytest-v3.ini`, `tests/v3/conftest.py`, three test modules, this context,
-and two mutation evidence records. The pre-fix race reproduced; the first three
-tests passed 5 of 5 post-fix runs. Both mutmut clean baselines passed. Recovery:
-56 killed, 6 survived, 3 timed out; decoder: 192 killed, 70 survived. All
-non-equivalent changed-line survivors were killed by focused tests; the rest
-are classified in `testing/FIX_MUTMUT_BASELINE_MUTATION.md`. Focused tests:
-23 passed. Full gate: 6,434 passed, 2 skipped; Ruff, mypy, economy, diff and
-compound-decision checks passed. No public HA contract or runtime code changed.
-No open spec question. Next: GC-1 in a new chat. Preserve unrelated untracked
-`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/`.
+Base `f66f7082`, planning `54ef45af`. Changed guard capability/staging/decision,
+continuation, impact, Sensor/Fusion contract, form/prefill, websocket references,
+panel, locales and bundle, tests, plan, D-AD-1, and this context. Evidence:
+`testing/GC1A_MUTATION_EVIDENCE.md`. Full gate: 6,469 passed, 2 skipped;
+Ruff, mypy, economy and diff passed. `npm test`: 295 passed; build passed.
+Selected mutmut run completed; direct replay killed all meaningful changed-line
+survivors. `npm run e2e` failed to bind in the sandbox; automatic approval
+review rejected the escalated retry. No open spec question. Preserve unrelated
+untracked `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
+Next: await new CA4 for GC-1b, then start a new chat at `v3-slice-start`.
 
-Spec digest: L2 §2.4 Fusion confirms at `now_seconds >= pending.due_seconds`;
-the generated Room vacancy dwell is 120 s. The test fixture substitutes 0.04 s
-except for `generated_room_exit` tests. C-08 applies to the failing-edit staging
-helper and Layer-5 decoder changed in NAV-3-FIX2/FIX. L8 §6.2 amendment 13:
-other failing edits do not suppress a Reaction's guard capabilities; remove
-the other failing edits and stage again. L8 §6.3/CA4-239: preview removes
-failing edits and suppresses dependent unknown_reference errors.
+Spec digest: L5 §3.2: fixed `quiet_hours.active@casa` current FactRef;
+exact staged boolean Layer-2 producer; only available exact `False` passes.
+L5 §5.1/CA4-202: any bound guard input change requests one fresh open-activation
+evaluation. L2 §3.4: boolean-state Sensor accepts binary_sensor, input_boolean,
+schedule and maps on/off to True/False, other states unavailable. L8 §6.6:
+fixed producer requirement; choices use active or pending adds with equal
+fact_type, contract and legal Location; Sensor add chooses its claim on save.
+CA4-50/S6 exempt because Layer-6 delivery is absent.
 
 ## Previous slice — NAV-3 (CA4-245), complete (2026-12-14)
 

@@ -119,6 +119,7 @@ class SchemaReferences:
     formulas: tuple[RegisteredFormula, ...] | None = None
     fusion_producers: tuple[tuple[FusionRule, FactValueContract], ...] = ()
     notify_services: tuple[str, ...] = ()
+    state_producers: tuple[tuple[FactRef, FactValueContract], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -292,6 +293,23 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
             }
         )
     )
+    quiet_requirement = ProducerRequirement(
+        reaction_guard_capabilities.QUIET_HOURS_FACT_TYPE,
+        reaction_guard_capabilities.QUIET_HOURS_CONTRACT,
+        frozenset({"casa"}),
+        None,
+    )
+    quiet_choices = tuple(
+        sorted(
+            {
+                ref.fact_type
+                for ref, contract in refs.state_producers
+                if ref.fact_type == quiet_requirement.fact_type
+                and ref.where == reaction_guard_capabilities.QUIET_HOURS_WHERE
+                and contract == quiet_requirement.value_contract
+            }
+        )
+    )
     occupancy = reaction_guard_capabilities.OCCUPANCY_BINDING
     result = []
     for capability_id in reaction_guard_capabilities.ROUTINE_PERMITTED_CAPABILITIES:
@@ -348,6 +366,30 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
                             "version": reaction_guard_capabilities.AMBIENT_DARK_BINDING_VERSION,
                         },
                         "canonical_binding": {"fact_type": None, "where": _default(Location)},
+                    },
+                )
+            )
+        elif capability_id == "quiet_hours.v1":
+            result.append(
+                VariantPresentation(
+                    capability_id,
+                    {"/capability/capability_id": capability_id},
+                    "object",
+                    (
+                        FieldPresentation(
+                            "/canonical_binding/fact_type",
+                            "choice",
+                            quiet_choices,
+                            reference="state_producer",
+                            requirement=quiet_requirement,
+                        ),
+                    ),
+                    {
+                        "capability": {"capability_id": capability_id, "version": "1"},
+                        "canonical_binding": {
+                            "fact_type": reaction_guard_capabilities.QUIET_HOURS_FACT_TYPE,
+                            "where": _default(Location),
+                        },
                     },
                 )
             )
@@ -794,6 +836,12 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
                 "layer2.occupancy_evidence",
                 "sensor",
                 HAPickerFilter("entity", ("binary_sensor",), ("motion", "occupancy", "presence")),
+                None,
+            ),
+            PurposeTemplate(
+                "layer2.boolean_state",
+                "sensor",
+                HAPickerFilter("entity", ("binary_sensor", "input_boolean", "schedule")),
                 None,
             ),
             *(

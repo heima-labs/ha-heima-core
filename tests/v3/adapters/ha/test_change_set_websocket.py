@@ -118,6 +118,7 @@ async def test_reaction_validation_exposes_member_guard_capabilities(monkeypatch
     assert result["permitted_guard_capabilities"] == [
         {"capability_id": "ambient_dark", "version": "1"},
         {"capability_id": "occupancy", "version": "1"},
+        {"capability_id": "quiet_hours.v1", "version": "1"},
     ]
     assert result["required_guard_capabilities"] == (
         [
@@ -160,7 +161,7 @@ async def test_reaction_guard_capabilities_survive_profile_error_but_not_member_
         result["errors"][0]["field_path"] == "/canonical_descriptor_configuration/guard_profile_id"
     )
     assert result["required_guard_capabilities"][0]["capability"]["capability_id"] == "occupancy"
-    assert len(result["permitted_guard_capabilities"]) == 2
+    assert len(result["permitted_guard_capabilities"]) == 3
     reaction["payload"]["canonical_descriptor_configuration"]["bundle"][0]["actuator_id"] = (
         "missing"
     )
@@ -188,7 +189,7 @@ async def test_reaction_guard_capabilities_survive_null_trigger(monkeypatch):
     result = connection.results[-1][1]
     assert result["errors"][0]["field_path"] == "/canonical_descriptor_configuration/trigger"
     assert result["required_guard_capabilities"][0]["capability"]["capability_id"] == "occupancy"
-    assert len(result["permitted_guard_capabilities"]) == 2
+    assert len(result["permitted_guard_capabilities"]) == 3
 
 
 @pytest.mark.spec("CA4-245/S39")
@@ -206,7 +207,7 @@ async def test_reaction_guard_capabilities_survive_id_error(monkeypatch):
     result = connection.results[-1][1]
     assert result["errors"][0]["field_path"] == "/reaction_id"
     assert result["required_guard_capabilities"][0]["capability"]["capability_id"] == "occupancy"
-    assert len(result["permitted_guard_capabilities"]) == 2
+    assert len(result["permitted_guard_capabilities"]) == 3
 
 
 @pytest.mark.spec("CA4-245/S41")
@@ -256,7 +257,7 @@ async def test_reaction_guard_capabilities_after_earlier_failing_edit(monkeypatc
             "capability_id": "occupancy",
             "version": "1",
         }
-        assert len(result["permitted_guard_capabilities"]) == 2
+        assert len(result["permitted_guard_capabilities"]) == 3
 
 
 @pytest.mark.asyncio

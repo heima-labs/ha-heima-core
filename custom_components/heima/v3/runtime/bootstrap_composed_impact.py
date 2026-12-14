@@ -146,30 +146,36 @@ def classify_bootstrap_impacts(
         if "layer5:guard_profile:" + profile_id in current_invalidated:
             continue
         definition = cast(dict[str, object], profile["definition"])
-        profile_causes: list[ImpactClassification] = []
-        occupancy_changed = False
+        profile_causes: list[tuple[ImpactClassification, str]] = []
         for binding in cast(list[dict[str, object]], definition["bindings"]):
             if binding["capability_id"] == "occupancy":
                 result = classify_semantic(
                     (cast(str, binding["fact_type"]), _location(binding["where"]))
                 )
-                occupancy_changed = result is not None
             else:
                 source = (cast(str, binding["fact_type"]), _location(binding["where"]))
                 prior = old_layer2.get(source)
                 current = new_layer2.get(source)
-                result = (
-                    "breaking"
-                    if current is None
-                    else "semantic_only"
-                    if prior is None or current.execution_fingerprint != prior
-                    else None
-                )
+                if current is None:
+                    result = "breaking"
+                elif binding["capability_id"] == "quiet_hours.v1":
+                    if current.value_contract.kind != "boolean":
+                        result = "breaking"
+                    elif prior != current.execution_fingerprint:
+                        result = "semantic_only"
+                    else:
+                        result = None
+                elif prior != current.execution_fingerprint:
+                    result = "semantic_only"
+                else:
+                    result = None
             if result is not None:
-                profile_causes.append(result)
+                profile_causes.append((result, cast(str, binding["capability_id"])))
         if profile_causes:
             profile_classification: ImpactClassification = (
-                "breaking" if "breaking" in profile_causes else "semantic_only"
+                "breaking"
+                if any(kind == "breaking" for kind, _ in profile_causes)
+                else "semantic_only"
             )
             profile_impacts[profile_id] = profile_classification
             entries.append(
@@ -177,7 +183,7 @@ def classify_bootstrap_impacts(
                     "layer5",
                     "guard_profile:" + profile_id,
                     profile_classification,
-                    "occupancy guard" if occupancy_changed else "ambient_dark guard",
+                    profile_causes[0][1] + " guard",
                 )
             )
 

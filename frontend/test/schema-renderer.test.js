@@ -1078,6 +1078,43 @@ const ambientRequirement = {fact_type: null, value_contract: {kind: 'boolean'},
     parameters: {direction: 'below'}, input_slots: ['illuminance']}};
 const ambientPath = '/bindings/0/canonical_binding/fact_type';
 
+test('CA4-209/S1: quiet-hours producer uses boolean Sensor and selects its claim', async () => {
+  const panel = producerPanel();
+  const requirement = {fact_type: 'quiet_hours.active', value_contract: {kind: 'boolean'},
+    location_kinds: ['casa'], fusion: null};
+  panel._formSchemas.sensor.templates.push({template_id: 'layer2.boolean_state',
+    picker: {domains: ['binary_sensor', 'input_boolean', 'schedule'], device_classes: []}});
+  panel.hass.callWS = async request => request.type === 'config/entity_registry/list'
+    ? ['schedule.casa', 'input_boolean.quiet', 'binary_sensor.quiet', 'sensor.lux']
+      .map(entity_id => ({entity_id, disabled_by: null, hidden_by: null,
+        entity_category: null}))
+    : request.type === 'heima/v3/forms/template_prefill'
+      ? {object_kind: 'sensor', template_id: 'layer2.boolean_state',
+        definition: {sensor_id: null, fact_type: null, where: null,
+          binding: {kind: 'state_read_binding', entity_id: request.entity_id, source: 'state'},
+          interpretation: {kind: 'mapping_interpretation', mapping: {on: true, off: false},
+            default: {kind: 'no_default'}}},
+        required_decisions: ['/sensor_id', '/fact_type', '/where']}
+      : {errors: []};
+  panel._startProducerFlow(ambientPath, requirement);
+  await Promise.resolve();
+  assert.deepEqual(panel._producerEntityChoices().map(row => row.entity_id),
+    ['schedule.casa', 'input_boolean.quiet', 'binary_sensor.quiet']);
+  await panel._createProducerSensor('schedule.casa');
+  assert.equal(panel._draft.templateChoice, 'layer2.boolean_state');
+  assert.equal(panel._draft.payload.fact_type, 'quiet_hours.active');
+  assert.equal(panel._draft.payload.where, null);
+  assert.deepEqual(panel._draft.requiredDecisions, ['/sensor_id', '/where']);
+  panel._draft.payload.sensor_id = 'quiet_hours';
+  panel._draft.payload.where = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+  await panel._stageDraft();
+  assert.equal(panel._edits[0].object_kind, 'sensor');
+  assert.equal(panel._draft.kind, 'guard_profile');
+  assert.equal(panel._draft.payload.bindings[0].canonical_binding.fact_type, 'quiet_hours.active');
+  assert.deepEqual(panel._draft.payload.bindings[0].canonical_binding.where,
+    {scope: 'casa', room_id: null, zone_id: null, room_ids: null});
+});
+
 function producerSuggestionField() {
   return {field_path: '/bindings', widget: 'list', item_fields: [{field_path: '',
     widget: 'variant', variants: [{variant: 'ambient_dark',

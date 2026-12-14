@@ -189,6 +189,24 @@ def occupancy_prefill(
     )
 
 
+def boolean_state_prefill(entity: EntitySnapshot) -> EntityPrefill | None:
+    """Prefill the generic Layer-2 boolean state source without claiming an identity."""
+    if entity.domain not in ("binary_sensor", "input_boolean", "schedule"):
+        return None
+    definition = _sensor_base(entity)
+    definition["interpretation"] = {
+        "kind": "mapping_interpretation",
+        "mapping": {"on": True, "off": False},
+        "default": {"kind": "no_default"},
+    }
+    return EntityPrefill(
+        "sensor",
+        definition,
+        ("/sensor_id", "/fact_type", "/where"),
+        "layer2.boolean_state",
+    )
+
+
 def environmental_prefill(
     entity: EntitySnapshot, chosen_location: str | None, taken_sensor_ids: set[str]
 ) -> EntityPrefill | None:

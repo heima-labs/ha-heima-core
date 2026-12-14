@@ -10,6 +10,7 @@ from .form_schema import form_schema
 from .layer2_definition_json import encode_layer2_definition
 from .layer2_suggestion_prefill import (
     actuator_prefill,
+    boolean_state_prefill,
     device_sibling_prefill,
     empty_decisions,
     environmental_prefill,
@@ -136,6 +137,8 @@ def template_prefill(
     actuator_ids = {actuator.actuator_id for actuator in generation.actuators}
     if template_id == "layer2.occupancy_evidence":
         prefill = occupancy_prefill(entity, room_id, sensor_ids)
+    elif template_id == "layer2.boolean_state":
+        prefill = boolean_state_prefill(entity)
     elif template_id.startswith("layer2.environmental."):
         prefill = environmental_prefill(entity, room_id, sensor_ids)
     else:

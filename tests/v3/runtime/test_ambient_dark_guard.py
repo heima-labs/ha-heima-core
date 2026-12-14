@@ -434,8 +434,8 @@ async def test_daylight_entry_continues_once_at_dusk_with_same_activation(tmp_pa
 def test_ambient_dark_evaluator_passes_only_available_true(fact, failed):
     """S3: an unavailable or stale lux input makes the output unavailable; it vetoes."""
     plan = load_routine_plans(_stage(_dark_change_set()).records[3])[0]
-    assert plan.ambient_dark_key is not None
-    facts = {} if fact is None else {plan.ambient_dark_key: fact}
+    assert len(plan.action_guards) == 1
+    facts = {} if fact is None else {plan.action_guards[0].key: fact}
     snapshot = SimpleNamespace(current_layer2_facts=facts)
     assert failed_action_guards(plan, snapshot) == failed
 
@@ -448,8 +448,8 @@ def test_casa_outdoor_lux_binding_stages():
     )
     preview = _stage(_dark_change_set(_dark_binding("outdoor_dark", CASA), extra=edits))
     plan = load_routine_plans(preview.records[3])[0]
-    assert plan.ambient_dark_key.where == Location("casa")
-    snapshot = SimpleNamespace(current_layer2_facts={plan.ambient_dark_key: _fact(False)})
+    assert plan.action_guards[0].key.where == Location("casa")
+    snapshot = SimpleNamespace(current_layer2_facts={plan.action_guards[0].key: _fact(False)})
     assert failed_action_guards(plan, snapshot) == ("ambient_dark",)
 
 
@@ -606,7 +606,7 @@ def test_other_strategy_and_raw_boolean_are_rejected():
 def test_routine_without_binding_is_unaffected_in_daylight():
     preview = _stage(_dark_change_set(False))
     plan = load_routine_plans(preview.records[3])[0]
-    assert plan.ambient_dark_key is None
+    assert plan.action_guards == ()
     assert failed_action_guards(plan, SimpleNamespace(current_layer2_facts={})) == ()
 
 
@@ -723,7 +723,7 @@ def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
     elif bindings == "unknown":
         items[0] = {
             **dark,
-            "capability": {**dark["capability"], "capability_id": "quiet_hours.v1"},
+            "capability": {**dark["capability"], "capability_id": "privacy"},
         }
     elif bindings == "extra_field":
         items[0] = {**dark, "previous_cycle": False}
@@ -947,7 +947,7 @@ async def test_admin_added_dark_binding_creates_notification_only_generation(tmp
             ).fetchall()
         assert [row[0] for row in indexes] == [0, 1]
         plan = load_routine_plans(runtime.active_composition.records[3])[0]
-        assert plan.ambient_dark_key is not None
+        assert plan.action_guards[0].capability_id == "ambient_dark"
     finally:
         await runtime.aclose()
 

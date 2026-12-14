@@ -27,6 +27,7 @@ from .producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
+from .quiet_hours_contract import validate_quiet_hours_contract
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate
 from .staging_error import StagingErrorCode, StagingFailure
@@ -1175,6 +1176,10 @@ def stage_fusion_candidates(
                 "/stability",
                 "Directional Stability requires a boolean output contract",
             )
+        try:
+            validate_quiet_hours_contract(rule.produces, output_contract, "/configuration")
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
         try:
             validate_cooking_heat_source_contract(
                 rule.produces,

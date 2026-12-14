@@ -88,7 +88,7 @@ def test_purpose_templates_match_layer2_rules_and_filters():
         "atmospheric_pressure",
         "pressure",
     )
-    assert len(sensors) == 11
+    assert len(sensors) == 12
     actuators = {item.template_id: item for item in form_schema("actuator").templates}
     assert actuators["layer2.channel.ha_light_v1"].picker.domains == ("light",)
     assert actuators["layer2.channel.ha_switch_v1"].picker.domains == ("switch",)
@@ -548,7 +548,7 @@ def test_guard_fact_type_choices_follow_active_fact_types():
         ),
     )
     bindings = _field(schema.fields, "/bindings")
-    ambient, occupancy = bindings.item_fields[0].variants
+    ambient, occupancy, _ = bindings.item_fields[0].variants
     canonical = _field(ambient.item_fields, "/canonical_binding")
     fact_type = _field(canonical.item_fields, "/fact_type")
     assert fact_type.choices == ("living.dark",)
@@ -561,6 +561,62 @@ def test_guard_fact_type_choices_follow_active_fact_types():
 
 @pytest.mark.spec("CA4-209/S16")
 @pytest.mark.spec("CA4-209/S4")
+@pytest.mark.spec("CA4-209/S1")
+def test_quiet_hours_variant_requires_boolean_casa_producer():
+    refs = SchemaReferences(
+        state_producers=(
+            (FactRef("quiet_hours.active", Location("casa")), FactValueContract("boolean")),
+            (FactRef("other.boolean", Location("casa")), FactValueContract("boolean")),
+            (
+                FactRef("quiet_hours.active", Location("room", room_id="living")),
+                FactValueContract("boolean"),
+            ),
+        )
+    )
+    binding = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
+    quiet = next(v for v in binding.variants if v.variant == "quiet_hours.v1")
+    fact = _field(quiet.item_fields, "/canonical_binding/fact_type")
+    assert fact.choices == ("quiet_hours.active",)
+    assert fact.requirement.fact_type == "quiet_hours.active"
+    assert fact.requirement.value_contract == FactValueContract("boolean")
+    assert fact.requirement.location_kinds == frozenset({"casa"})
+    assert fact.requirement.fusion is None
+    assert quiet.default["canonical_binding"]["where"]["scope"] == "casa"
+    assert form_schema("sensor").templates[1].template_id == "layer2.boolean_state"
+
+
+@pytest.mark.spec("CA4-209/S1")
+@pytest.mark.parametrize(
+    ("fact_type", "where", "contract", "expected"),
+    [
+        (
+            "quiet_hours.active",
+            Location("casa"),
+            FactValueContract("boolean"),
+            ("quiet_hours.active",),
+        ),
+        ("other.boolean", Location("casa"), FactValueContract("boolean"), ()),
+        (
+            "quiet_hours.active",
+            Location("room", room_id="living"),
+            FactValueContract("boolean"),
+            (),
+        ),
+        (
+            "quiet_hours.active",
+            Location("casa"),
+            FactValueContract("numeric", canonical_unit="lx"),
+            (),
+        ),
+    ],
+)
+def test_quiet_choice_conditions_each_control_inclusion(fact_type, where, contract, expected):
+    refs = SchemaReferences(state_producers=((FactRef(fact_type, where), contract),))
+    binding = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
+    quiet = next(v for v in binding.variants if v.variant == "quiet_hours.v1")
+    assert _field(quiet.item_fields, "/canonical_binding/fact_type").choices == expected
+
+
 def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatch):
     where = Location("room", room_id="living")
     source = FactRef("light.level", where)
@@ -584,8 +640,8 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatc
     )
     binding = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
     assert binding.widget == "variant"
-    assert [v.variant for v in binding.variants] == ["ambient_dark", "occupancy"]
-    ambient, occupancy = binding.variants
+    assert [v.variant for v in binding.variants] == ["ambient_dark", "occupancy", "quiet_hours.v1"]
+    ambient, occupancy, _ = binding.variants
     assert ambient.match == {"/capability/capability_id": "ambient_dark"}
     assert ambient.default["capability"]["version"] == AMBIENT_DARK_BINDING_VERSION
     fact = _field(_field(ambient.item_fields, "/canonical_binding").item_fields, "/fact_type")

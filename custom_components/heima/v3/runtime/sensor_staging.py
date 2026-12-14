@@ -23,6 +23,7 @@ from .producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
+from .quiet_hours_contract import validate_quiet_hours_contract
 from .read_binding_inventory import (
     AttributeReadBinding,
     CalendarWindowReadBinding,
@@ -472,6 +473,7 @@ def stage_sensor_candidates(
             )
         try:
             value_contract = derive_sensor_value_contract(sensor.sensor_input)
+            validate_quiet_hours_contract(sensor.fact_type, value_contract, "/mapping")
             validate_cooking_heat_source_contract(
                 sensor.fact_type,
                 sensor.sensor_id,
