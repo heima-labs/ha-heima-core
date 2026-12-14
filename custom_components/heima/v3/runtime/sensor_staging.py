@@ -105,8 +105,16 @@ class SensorDefinition:
         for value, label, path in (
             (self.device_id, "Device id", "/device_id"),
             (self.related_opening_id, "Related opening id", "/related_opening_id"),
-            (self.expected_device_class, "Expected device class", "/expected_device_class"),
-            (self.expected_state_class, "Expected state class", "/expected_state_class"),
+            (
+                self.expected_device_class,
+                "Expected device class",
+                "/expected_device_class",
+            ),
+            (
+                self.expected_state_class,
+                "Expected state class",
+                "/expected_state_class",
+            ),
         ):
             if value is not None:
                 _identifier(value, label, path)
@@ -114,7 +122,9 @@ class SensorDefinition:
             presentation_name_key(self.display_name, explicit=True)
         if self.recovery_observation not in ("none", "observed", "power_evidence"):
             raise StagingFailure(
-                "invalid_value", "/recovery_observation", "Unknown Sensor recovery observation role"
+                "invalid_value",
+                "/recovery_observation",
+                "Unknown Sensor recovery observation role",
             )
         if self.recovery_observation == "power_evidence":
             interpretation = self.sensor_input.interpretation
@@ -158,7 +168,10 @@ class SensorDefinition:
                 raise StagingFailure(
                     "invalid_value", "/max_source_age", "Sensor source age is invalid"
                 ) from error
-            if type(self.sensor_input.read.binding) not in (StateReadBinding, AttributeReadBinding):
+            if type(self.sensor_input.read.binding) not in (
+                StateReadBinding,
+                AttributeReadBinding,
+            ):
                 raise StagingFailure(
                     "invalid_value",
                     "/max_source_age",
@@ -186,6 +199,20 @@ class SensorDefinition:
                 raise StagingFailure(
                     "out_of_range", "/numeric_bounds", "Numeric bounds must be ordered"
                 )
+
+
+WEATHER_GUARD_SLOTS = {"wind": "wind_speed", "precipitation": "precipitation"}
+
+
+def qualifying_weather_sensor(sensor: SensorDefinition, capability_id: str) -> bool:
+    """Whether one casa Sensor has the direct reading shape for a weather guard."""
+    if sensor.where != Location("casa"):
+        return False
+    if sensor.expected_device_class != WEATHER_GUARD_SLOTS[capability_id]:
+        return False
+    if sensor.expected_state_class != "measurement":
+        return False
+    return isinstance(sensor.sensor_input.interpretation, NumericInterpretation)
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -332,7 +359,9 @@ def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
             raise StagingFailure("unsupported", "/fact_type", "HA Person evidence is core-derived")
     elif core_person:
         raise StagingFailure(
-            "invalid_value", "/fact_type", "Core Person Sensor has the wrong evidence namespace"
+            "invalid_value",
+            "/fact_type",
+            "Core Person Sensor has the wrong evidence namespace",
         )
     elif (
         sensor.where.scope == "casa" and type(sensor.sensor_input.read.binding) is StateReadBinding
@@ -346,18 +375,26 @@ def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
             )
     if sensor.physical_evidence_admission not in ("immediate", "corroborating"):
         raise StagingFailure(
-            "required", "/physical_evidence_admission", "Physical evidence needs explicit admission"
+            "required",
+            "/physical_evidence_admission",
+            "Physical evidence needs explicit admission",
         )
     if sensor.physical_evidence_vacancy not in ("required", "sufficient"):
         raise StagingFailure(
-            "invalid_value", "/physical_evidence_vacancy", "Unknown physical evidence vacancy"
+            "invalid_value",
+            "/physical_evidence_vacancy",
+            "Unknown physical evidence vacancy",
         )
     if sensor.correlation_group is None:
         raise StagingFailure(
-            "required", "/correlation_group", "Physical evidence correlation group must be nonempty"
+            "required",
+            "/correlation_group",
+            "Physical evidence correlation group must be nonempty",
         )
     _identifier(
-        sensor.correlation_group, "Physical evidence correlation group", "/correlation_group"
+        sensor.correlation_group,
+        "Physical evidence correlation group",
+        "/correlation_group",
     )
 
 
@@ -473,7 +510,9 @@ def stage_sensor_candidates(
             )
         try:
             value_contract = derive_sensor_value_contract(sensor.sensor_input)
-            validate_quiet_hours_contract(sensor.fact_type, value_contract, "/mapping")
+            validate_quiet_hours_contract(
+                sensor.fact_type, value_contract, "/mapping", where=sensor.where
+            )
             validate_cooking_heat_source_contract(
                 sensor.fact_type,
                 sensor.sensor_id,
@@ -487,11 +526,15 @@ def stage_sensor_candidates(
             matched_opening = topology.by_opening_id.get(sensor.related_opening_id)
             if matched_opening is None:
                 raise sensor_failure(
-                    "unknown_reference", "/related_opening_id", "Related Opening is not registered"
+                    "unknown_reference",
+                    "/related_opening_id",
+                    "Related Opening is not registered",
                 )
             if matched_opening.type == "passage":
                 raise sensor_failure(
-                    "invalid_value", "/related_opening_id", "A passage has no state to observe"
+                    "invalid_value",
+                    "/related_opening_id",
+                    "A passage has no state to observe",
                 )
             if sensor.where != Location("room", room_id=matched_opening.room_id):
                 raise sensor_failure(
@@ -500,10 +543,15 @@ def stage_sensor_candidates(
                     "Related Opening must belong to the Sensor room",
                 )
         if sensor.display_name is not None:
-            key = (sensor.where, presentation_name_key(sensor.display_name, explicit=True))
+            key = (
+                sensor.where,
+                presentation_name_key(sensor.display_name, explicit=True),
+            )
             if key in name_keys:
                 raise sensor_failure(
-                    "duplicate", "/display_name", "Duplicate Sensor display name within Location"
+                    "duplicate",
+                    "/display_name",
+                    "Duplicate Sensor display name within Location",
                 )
             name_keys.add(key)
         by_id[sensor.sensor_id] = sensor

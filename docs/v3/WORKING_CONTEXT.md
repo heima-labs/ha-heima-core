@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `54ef45af`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `3ace0441`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -141,55 +141,32 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 - GC-1a: optional `quiet_hours.v1` routine action guard, boolean casa producer,
-  Sensor template, and panel producer flow; see Current slice for evidence.
+  Sensor template, and panel producer flow.
+- GC-1b1: optional wind/precipitation reading and hazard guards, hazard producer
+  registration, privacy rejection and panel source templates; see Current slice.
 
-## Current slice — GC-1a, complete (2026-12-14)
+## Current slice — GC-1b1, complete (2026-12-14)
 
-Base `f66f7082`, planning `54ef45af`. Changed guard capability/staging/decision,
-continuation, impact, Sensor/Fusion contract, form/prefill, websocket references,
-panel, locales and bundle, tests, plan, D-AD-1, and this context. Evidence:
-`testing/GC1A_MUTATION_EVIDENCE.md`. Full gate: 6,469 passed, 2 skipped;
-Ruff, mypy, economy and diff passed. `npm test`: 295 passed; build passed.
-Selected mutmut run completed; direct replay killed all meaningful changed-line
-survivors. `npm run e2e` failed to bind in the sandbox; automatic approval
-review rejected the escalated retry. No open spec question. Preserve unrelated
-untracked `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
-Next: await new CA4 for GC-1b, then start a new chat at `v3-slice-start`.
+Base `9cc372eb`, planning `3ace0441`. Changed guard staging/evaluation, fixed
+boolean claim and hazard registration, Layer-5 archive conversion, successor and
+bootstrap impact, form references, panel producer flow/templates/locales/bundle,
+and Python/Node tests. Full V3 gate: 6,510 passed, 2 skipped; Ruff, mypy,
+economy, diff and compound decisions passed. `npm test`: 297 passed; panel
+build passed. Scoped C-08: 66 mutants, 65 killed, one equivalent cast-only
+survivor. No unresolved decision or spec question. `npm run e2e` was not run
+as directed. Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`. Next: start GC-1b2 in a new chat at
+`v3-slice-start`; do not combine it with this slice.
 
-Spec digest: L5 §3.2: fixed `quiet_hours.active@casa` current FactRef;
-exact staged boolean Layer-2 producer; only available exact `False` passes.
-L5 §5.1/CA4-202: any bound guard input change requests one fresh open-activation
-evaluation. L2 §3.4: boolean-state Sensor accepts binary_sensor, input_boolean,
-schedule and maps on/off to True/False, other states unavailable. L8 §6.6:
-fixed producer requirement; choices use active or pending adds with equal
-fact_type, contract and legal Location; Sensor add chooses its claim on save.
-CA4-50/S6 exempt because Layer-6 delivery is absent.
-
-## Previous slice — NAV-3 (CA4-245), complete (2026-12-14)
-
-Base `21ef693b`, planning `1049b944`. Changed Layer-5 staging and websocket
-validation, Conditions panel and locales, Python/Node scenario tests, built panel,
-and CA4 reconciliation. Focused Python: 10 passed; Node: 290 passed; build passed.
-Final V3 gate: 6,415 passed, 2 skipped; Ruff format/check, mypy, economy, diff
-check and compound decisions passed. CA4-245 marker coverage is informational;
-S1–S18 and S20–S38 are uncovered by its Python scanner, with Node tests for the
-in-scope panel scenarios. C-08 mutmut not run: changed staging functions generate
-1,784 mutants, above the 300 limit. No unresolved decision or spec question.
-`npm run e2e` not run as directed. Next: separate E2E run, then GC-1 in a new
-chat. Preserve unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`.
-
-Spec digest: L8 §6.2 returns required and permitted guard capabilities from L5
-staging when descriptor and members validate, even with other errors. L8 §6.5
-applies compatible-only place profile prefill after the first permitted result;
-Conditions lists locked required and checked optional capabilities from the
-binding variants, stages add/replace on changes, and revalidates shared users.
-L8 §6.6 keeps producer choices unfiltered and requires an empty Fusion threshold.
-
-## Previous slice — NAV-1-FIX2 (CA4-245/S31), complete (2026-12-12)
-
-Review Add to changes closes the flow; outside first start, Automations is the
-interim route until NAV-4 adds `/heima/changes`. First start returns to goals.
+Spec digest: L5 §3.2 reading is casa measurement Sensor of the matching slot,
+canonical unit and finite positive explicit limit; at/above, unavailable, stale
+or nonnumeric veto. Hazard is fixed casa boolean fact, boolean Sensor or above
+hysteresis over qualifying reading; only available exact False passes. Both
+use frozen admission snapshot and `action_guard_active`. Privacy is unbindable.
+L2 §3.4 rejects other hazard producers, contracts, locations, input shapes and
+competing producers. L5 §5.1 input change requests one open-activation
+reevaluation. L8 §6.6 offers nested shape variants and value-contract templates.
+CA4-246 S10/S14 and part of S16 have no descriptor; S11-S13 are GC-1b2.
 
 ## Relevant decisions and limits
 

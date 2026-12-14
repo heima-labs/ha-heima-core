@@ -409,7 +409,11 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         snapshot = snapshot_suggestion_ha(_hass)
         suggestions = compute_configuration_suggestions(generation, snapshot)
         goals, staged = derive_goal_device_needs(
-            generation, layer5_edits, suggestions, snapshot, cast(str, message["room_id"])
+            generation,
+            layer5_edits,
+            suggestions,
+            snapshot,
+            cast(str, message["room_id"]),
         )
         connection.send_result(
             message_id,
@@ -481,7 +485,10 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     for claim in registry.producers.state_claims
                 ),
                 fusion_producers=tuple(
-                    (rule, registry.fusions.value_contracts[(rule.produces, rule.where)])
+                    (
+                        rule,
+                        registry.fusions.value_contracts[(rule.produces, rule.where)],
+                    )
                     for rule in registry.fusions.rules
                     if isinstance(rule.strategy, FormulaStrategy)
                 ),
@@ -494,6 +501,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 )
                 if kind == "guard_profile"
                 else (),
+                sensor_producers=registry.sensors.sensors if kind == "guard_profile" else (),
             )
         connection.send_result(message["id"], plain(asdict(form_schema(kind, refs))))
 
@@ -533,7 +541,9 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         entity = next((item for item in snapshot.entities if item.entity_id == entity_id), None)
         if entity is None:
             connection.send_error(
-                message_id, "template_not_applicable", "template_not_applicable.entity_missing"
+                message_id,
+                "template_not_applicable",
+                "template_not_applicable.entity_missing",
             )
             return
         suggestion = template_prefill(template_id, entity, generation, snapshot)

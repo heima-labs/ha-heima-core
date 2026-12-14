@@ -27,9 +27,9 @@ from .producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
-from .quiet_hours_contract import validate_quiet_hours_contract
+from .quiet_hours_contract import FIXED_CASA_BOOLEAN_FACT_TYPES, validate_quiet_hours_contract
 from .room_staging import StagedRoomInventory
-from .sensor_staging import SensorCandidate
+from .sensor_staging import SensorCandidate, qualifying_weather_sensor
 from .staging_error import StagingErrorCode, StagingFailure
 from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
@@ -793,6 +793,29 @@ def _derive_casa_occupancy(
     ), diagnostics
 
 
+def qualifying_hazard_fusion(rule: FusionRule, sensors: SensorCandidate) -> bool:
+    """Admit only above hysteresis over the matching casa measurement Sensor."""
+    strategy = rule.strategy
+    if not isinstance(strategy, FormulaStrategy):
+        return False
+    if strategy.formula_id != "numeric.hysteresis_condition.v1":
+        return False
+    if cast(Mapping[str, object], strategy.configuration).get("direction") != "above":
+        return False
+    source = rule.inputs[0]
+    sensor = next(
+        (
+            item
+            for item in sensors.sensors
+            if (item.fact_type, item.where) == (source.fact_type, source.where)
+        ),
+        None,
+    )
+    if sensor is None:
+        return False
+    return qualifying_weather_sensor(sensor, FIXED_CASA_BOOLEAN_FACT_TYPES[rule.produces])
+
+
 def stage_fusion_candidates(
     rules: tuple[FusionRule, ...],
     *,
@@ -1177,9 +1200,22 @@ def stage_fusion_candidates(
                 "Directional Stability requires a boolean output contract",
             )
         try:
-            validate_quiet_hours_contract(rule.produces, output_contract, "/configuration")
+            validate_quiet_hours_contract(
+                rule.produces, output_contract, "/configuration", where=rule.where
+            )
         except StagingFailure as failure:
             raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
+        if rule.produces in (
+            "environment.wind_hazard",
+            "environment.precipitation_hazard",
+        ):
+            if not qualifying_hazard_fusion(rule, sensors):
+                raise _rule_failure(
+                    rule,
+                    "invalid_value",
+                    "/strategy",
+                    "Hazard needs above hysteresis over a matching casa measurement Sensor",
+                )
         try:
             validate_cooking_heat_source_contract(
                 rule.produces,

@@ -15,6 +15,7 @@ from ..storage.sqlite_composed_generation import stage_layer_record
 from .composed_impact import ComposedImpactEntry, ImpactClassification
 from .core_formula_bootstrap import build_initial_core_unit_registry
 from .light_state_translation import ROOM_VACANCY_RETURN_DELAY
+from .reaction_guard_capabilities import validate_weather_binding
 from .registry_candidate import RegistryCandidate
 from .registry_producer_signatures import registry_producer_signatures
 from .routine_decision import load_routine_plans
@@ -160,6 +161,23 @@ def classify_bootstrap_impacts(
                     result = "breaking"
                 elif binding["capability_id"] == "quiet_hours.v1":
                     if current.value_contract.kind != "boolean":
+                        result = "breaking"
+                    elif prior != current.execution_fingerprint:
+                        result = "semantic_only"
+                    else:
+                        result = None
+                elif binding["capability_id"] in ("wind", "precipitation"):
+                    try:
+                        validate_weather_binding(
+                            binding,
+                            "/bindings/0",
+                            binding["capability_id"],
+                            registry,
+                        )
+                        valid_weather = True
+                    except StagingFailure:
+                        valid_weather = False
+                    if not valid_weather:
                         result = "breaking"
                     elif prior != current.execution_fingerprint:
                         result = "semantic_only"

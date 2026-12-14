@@ -61,7 +61,9 @@ def _archive_location(value: object, path: str) -> dict[str, object]:
     row = _record(value, _LOCATION_FIELDS, path)
     if row["room_ids"] is not None:
         raise StagingFailure(
-            "unsupported", f"{path}/room_ids", "Layer-5 Location names one place, not a room set"
+            "unsupported",
+            f"{path}/room_ids",
+            "Layer-5 Location names one place, not a room set",
         )
     if row["scope"] == "zone":
         if row["room_id"] is not None:
@@ -73,12 +75,17 @@ def _archive_location(value: object, path: str) -> dict[str, object]:
 
 
 def _binding_from_archive(binding: dict[str, object]) -> dict[str, object]:
+    canonical: dict[str, object] = {
+        "fact_type": binding["fact_type"],
+        "where": _public_location(binding["where"]),
+    }
+    canonical.update({key: binding[key] for key in ("kind", "unit", "limit") if key in binding})
     return {
-        "capability": {"capability_id": binding["capability_id"], "version": binding["version"]},
-        "canonical_binding": {
-            "fact_type": binding["fact_type"],
-            "where": _public_location(binding["where"]),
+        "capability": {
+            "capability_id": binding["capability_id"],
+            "version": binding["version"],
         },
+        "canonical_binding": canonical,
     }
 
 
@@ -131,23 +138,38 @@ def decode_layer5_definition(
             path = f"/bindings/{index}"
             entry = _record(binding, frozenset({"capability", "canonical_binding"}), path)
             capability = _record(
-                entry["capability"], frozenset({"capability_id", "version"}), path + "/capability"
+                entry["capability"],
+                frozenset({"capability_id", "version"}),
+                path + "/capability",
             )
+            binding_kind = capability["capability_id"]
+            canonical = entry["canonical_binding"]
+            weather = binding_kind in ("wind", "precipitation")
+            extra = frozenset({"kind"}) if weather else frozenset()
+            if weather:
+                if type(canonical) is dict:
+                    if canonical.get("kind") == "reading":
+                        extra |= {"unit", "limit"}
             fact = _record(
                 entry["canonical_binding"],
-                frozenset({"fact_type", "where"}),
+                frozenset({"fact_type", "where"}) | extra,
                 path + "/canonical_binding",
             )
             where = _archive_location(fact["where"], path + "/canonical_binding/where")
             bindings.append({**capability, **fact, "where": where})
-        return {"subject": _archive_location(row["subject"], "/subject"), "bindings": bindings}
+        return {
+            "subject": _archive_location(row["subject"], "/subject"),
+            "bindings": bindings,
+        }
     row = _record(value, _REACTION_FIELDS, "")
     if not defer_reaction_validation:
         if row["reaction_id"] != object_id:
             raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
         if row["relation_profile"] is not None:
             raise StagingFailure(
-                "unsupported", "/relation_profile", "Direct routine has no relation profile"
+                "unsupported",
+                "/relation_profile",
+                "Direct routine has no relation profile",
             )
     config = row["canonical_descriptor_configuration"]
     if type(config) is not dict:
@@ -170,7 +192,8 @@ def decode_layer5_definition(
             "trigger": {
                 **cast(dict[str, object], trigger),
                 "where": _archive_location(
-                    trigger["where"], "/canonical_descriptor_configuration/trigger/where"
+                    trigger["where"],
+                    "/canonical_descriptor_configuration/trigger/where",
                 ),
             },
         }

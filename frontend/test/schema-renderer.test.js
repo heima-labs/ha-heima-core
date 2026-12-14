@@ -1078,6 +1078,37 @@ const ambientRequirement = {fact_type: null, value_contract: {kind: 'boolean'},
     parameters: {direction: 'below'}, input_slots: ['illuminance']}};
 const ambientPath = '/bindings/0/canonical_binding/fact_type';
 
+test('CA4-246/S16: producer templates follow the requirement value contract', () => {
+  const panel = producerPanel();
+  panel._formSchemas.sensor.templates.push(
+    {template_id: 'layer2.environmental.wind', picker: {domains: ['sensor'], device_classes: ['wind_speed']}},
+    {template_id: 'layer2.boolean_state', picker: {domains: ['binary_sensor'], device_classes: []}},
+  );
+  panel._producerFlow = {step: 'input', requirement: {fact_type: null,
+    value_contract: {kind: 'numeric'}, slot: 'wind', location_kinds: ['casa']}};
+  assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
+    ['layer2.environmental.wind']);
+  panel._producerFlow.requirement = {fact_type: 'environment.wind_hazard',
+    value_contract: {kind: 'boolean'}, location_kinds: ['casa'],
+    fusion: {strategy_id: 'numeric.hysteresis_condition.v1',
+      parameters: {direction: 'above'}, input_slots: ['wind']}};
+  assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
+    ['layer2.environmental.wind', 'layer2.boolean_state']);
+});
+
+test('CA4-246/S16: choosing a wind reading sets its canonical unit', () => {
+  const panel = producerPanel();
+  panel._draft.payload.bindings = [{capability: {capability_id: 'wind', version: '1'},
+    canonical_binding: {kind: 'reading', fact_type: null, where: {scope: 'casa'},
+      unit: null, limit: null}}];
+  panel._items.sensor = [{object_id: 'roof_wind', definition: {fact_type: 'environment.roof_wind',
+    where: {scope: 'casa'}, unit_contract: {canonical_unit: 'km/h'}}}];
+  panel._setSchemaField('/bindings/0/canonical_binding/fact_type', 'environment.roof_wind',
+    {field_path: '/fact_type', widget: 'choice'});
+  assert.equal(panel._draft.payload.bindings[0].canonical_binding.unit, 'km/h');
+  assert.equal(panel._draft.payload.bindings[0].canonical_binding.limit, null);
+});
+
 test('CA4-209/S1: quiet-hours producer uses boolean Sensor and selects its claim', async () => {
   const panel = producerPanel();
   const requirement = {fact_type: 'quiet_hours.active', value_contract: {kind: 'boolean'},

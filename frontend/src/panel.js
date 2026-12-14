@@ -980,7 +980,8 @@ class HeimaV3Panel extends LitElement {
           payload.where = structuredClone(subject);
           payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
         }
-        if (!this._producerFlow.requirement.fusion)
+        if (this._producerFlow.requirement.fact_type &&
+          (!this._producerFlow.requirement.fusion || this._draft.templateChoice === 'layer2.boolean_state'))
           payload.fact_type = this._producerFlow.requirement.fact_type;
       }
       if (this._draft.deviceFlow === true && this._deviceFlow?.kind === 'sensor') {
@@ -2010,11 +2011,11 @@ class HeimaV3Panel extends LitElement {
         return;
       }
       if (this._producerFlow?.step === 'sensor') {
-        if (this._producerFlow.requirement.fusion)
+        if (this._producerFlow.requirement.fusion && this._draft.templateChoice !== 'layer2.boolean_state')
           this._startFusionProducer({fact_type: payload.fact_type, where: payload.where,
             unit: payload.unit});
         else this._finishProducerFlow({produces: payload.fact_type, where: payload.where,
-          display_name: payload.display_name});
+          display_name: payload.display_name, unit: payload.unit});
         return;
       }
       if (this._producerFlow?.step === 'fusion') {
@@ -2045,17 +2046,17 @@ class HeimaV3Panel extends LitElement {
   }
 
   _producerTemplates() {
-    if (this._producerFlow && !this._producerFlow.requirement.fusion)
-      return (this._formSchemas.sensor?.templates || []).filter(template =>
-        template.template_id === 'layer2.boolean_state');
-    const slots = this._producerFlow?.requirement.fusion?.input_slots || [];
+    const requirement = this._producerFlow?.requirement;
+    const slots = requirement?.fusion?.input_slots || (requirement?.slot ? [requirement.slot] : []);
     const ids = slots.map(slot => `layer2.environmental.${slot}`);
+    if (requirement?.value_contract?.kind === 'boolean') ids.push('layer2.boolean_state');
     return (this._formSchemas.sensor?.templates || []).filter(template =>
       ids.includes(template.template_id));
   }
 
   _producerInputs() {
-    const classes = this._producerTemplates().flatMap(template => template.picker?.device_classes || []);
+    const classes = this._producerTemplates().filter(template =>
+      template.template_id !== 'layer2.boolean_state').flatMap(template => template.picker?.device_classes || []);
     const active = (this._items.sensor || []).map(item => ({id: item.object_id,
       definition: item.definition}));
     const pending = this._edits.filter(edit => edit.operation === 'add' &&
@@ -2145,6 +2146,8 @@ class HeimaV3Panel extends LitElement {
     let payload = setPayloadField(condition ? consumer.conditionsProfile : consumer.payload,
       path, fusion.produces);
     payload = setPayloadField(payload, path.replace(/\/fact_type$/, '/where'), fusion.where);
+    if (this._producerFlow.requirement.value_contract?.kind === 'numeric')
+      payload = setPayloadField(payload, path.replace(/\/fact_type$/, '/unit'), fusion.unit);
     this._popNested();
     if (this._producerFlow) this._popNested();
     this._draft = condition ? {...consumer, conditionsProfile: payload} : {...consumer, payload};
@@ -2562,6 +2565,18 @@ class HeimaV3Panel extends LitElement {
       payload = setPayloadField(current, path, raw === '' ? null : raw === 'true');
     } else {
       payload = setPayloadField(current, path, raw);
+    }
+    if (path.endsWith('/canonical_binding/fact_type') && path.startsWith('/bindings/')) {
+      const bindingPath = path.replace(/\/fact_type$/, '');
+      const parts = path.slice(1).split('/');
+      const binding = current?.bindings?.[Number(parts[1])]?.canonical_binding;
+      if (binding?.kind === 'reading') {
+        const producers = [...(this._items.sensor || []).map(item => item.definition),
+          ...this._edits.filter(edit => edit.object_kind === 'sensor' && edit.operation === 'add')
+            .map(edit => edit.payload)];
+        const sensor = producers.find(item => item?.fact_type === raw && item?.where?.scope === 'casa');
+        payload = setPayloadField(payload, `${bindingPath}/unit`, sensor?.unit_contract?.canonical_unit || sensor?.unit || null);
+      }
     }
     if (condition) this._setConditionProfile(payload);
     else this._setDraftPayload(path, payload);

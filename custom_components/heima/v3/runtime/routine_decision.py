@@ -3,9 +3,10 @@
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from hashlib import sha256
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.cycle_barrier import CycleInputBarrier
@@ -27,6 +28,8 @@ from .reaction_guard_capabilities import (
     ambient_dark_passes,
     quiet_hours_key,
     quiet_hours_passes,
+    weather_key,
+    weather_passes,
 )
 
 type RoutineOutcome = Literal["not_triggered", "guards_unsatisfied", "abstained", "eligible"]
@@ -243,12 +246,41 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 if delay_window is not None
                 else None,
                 tuple(
-                    ActionGuard(capability_id, key(bindings[capability_id]), passes)
-                    for capability_id, key, passes in (
-                        ("ambient_dark", ambient_dark_key, ambient_dark_passes),
-                        ("quiet_hours.v1", quiet_hours_key, quiet_hours_passes),
+                    sorted(
+                        (
+                            tuple(
+                                ActionGuard(capability_id, key(bindings[capability_id]), passes)
+                                for capability_id, key, passes in (
+                                    (
+                                        "ambient_dark",
+                                        ambient_dark_key,
+                                        ambient_dark_passes,
+                                    ),
+                                    (
+                                        "quiet_hours.v1",
+                                        quiet_hours_key,
+                                        quiet_hours_passes,
+                                    ),
+                                )
+                                if capability_id in bindings
+                            )
+                            + tuple(
+                                ActionGuard(
+                                    capability_id,
+                                    weather_key(bindings[capability_id]),
+                                    partial(
+                                        weather_passes,
+                                        limit=cast(float, bindings[capability_id]["limit"])
+                                        if bindings[capability_id]["kind"] == "reading"
+                                        else None,
+                                    ),
+                                )
+                                for capability_id in ("precipitation", "wind")
+                                if capability_id in bindings
+                            )
+                        ),
+                        key=lambda guard: guard.capability_id,
                     )
-                    if capability_id in bindings
                 ),
             )
         )
@@ -333,7 +365,12 @@ def evaluate_routine(
         suppressions: tuple[str, ...] = ("missing_required_input",)
         failed: tuple[str, ...] = ()
     elif trigger == "unmatched":
-        outcome, reasons, suppressions, failed = "not_triggered", ("trigger_not_matched",), (), ()
+        outcome, reasons, suppressions, failed = (
+            "not_triggered",
+            ("trigger_not_matched",),
+            (),
+            (),
+        )
     else:
         guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
         if plan.guard_key is None:

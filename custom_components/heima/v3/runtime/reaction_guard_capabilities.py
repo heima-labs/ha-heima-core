@@ -1,6 +1,7 @@
 """Closed Initial-V3 Reaction guard capabilities used by routine bundles (Layer 5 §3.2)."""
 
 from collections.abc import Mapping
+from math import isfinite
 from typing import cast
 
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
@@ -9,6 +10,7 @@ from ..contracts.house_facts import HouseFact
 from ..contracts.location import Location
 from .fusion_staging import FormulaStrategy
 from .registry_candidate import RegistryCandidate
+from .sensor_staging import qualifying_weather_sensor
 from .staging_error import StagingFailure
 
 OCCUPANCY_BINDING: dict[str, object] = {
@@ -29,7 +31,10 @@ def public_default_guard_binding(capability_id: str) -> dict[str, object] | None
         return None
     where = cast(dict[str, object], binding["where"])
     return {
-        "capability": {"capability_id": binding["capability_id"], "version": binding["version"]},
+        "capability": {
+            "capability_id": binding["capability_id"],
+            "version": binding["version"],
+        },
         "canonical_binding": {
             "fact_type": binding["fact_type"],
             "where": {
@@ -54,7 +59,17 @@ AMBIENT_DARK_LOCATION_KINDS = frozenset({"room", "zone", "casa"})
 _SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))
 
 # routine.actuation_bundle.guards.v1: permitted capabilities in canonical order.
-ROUTINE_PERMITTED_CAPABILITIES = ("ambient_dark", "occupancy", "quiet_hours.v1")
+ROUTINE_PERMITTED_CAPABILITIES = (
+    "ambient_dark",
+    "occupancy",
+    "precipitation",
+    "quiet_hours.v1",
+    "wind",
+)
+WEATHER_HAZARD_FACT_TYPES = {
+    "wind": "environment.wind_hazard",
+    "precipitation": "environment.precipitation_hazard",
+}
 QUIET_HOURS_FACT_TYPE = "quiet_hours.active"
 QUIET_HOURS_WHERE = Location("casa")
 QUIET_HOURS_CONTRACT = FactValueContract("boolean")
@@ -86,7 +101,10 @@ def binding_location(value: object, path: str) -> Location:
 
 
 def validate_ambient_dark_binding(
-    binding: Mapping[str, object], path: str, subject: Location, registry: RegistryCandidate
+    binding: Mapping[str, object],
+    path: str,
+    subject: Location,
+    registry: RegistryCandidate,
 ) -> None:
     """Stage `ambient_dark` v1 against the exact hysteresis producer it names.
 
@@ -132,7 +150,9 @@ def validate_ambient_dark_binding(
     strategy = rule.strategy
     if not isinstance(strategy, FormulaStrategy) or strategy.formula_id != _HYSTERESIS:
         raise StagingFailure(
-            "invalid_value", f"{path}/fact_type", "ambient_dark needs a hysteresis condition"
+            "invalid_value",
+            f"{path}/fact_type",
+            "ambient_dark needs a hysteresis condition",
         )
     configuration = cast(Mapping[str, object], strategy.configuration)
     if configuration["direction"] != AMBIENT_DARK_PARAMETERS["direction"]:
@@ -171,7 +191,9 @@ def validate_quiet_hours_binding(
         raise StagingFailure("invalid_value", f"{path}/version", "quiet_hours.v1 needs version 1")
     if binding["fact_type"] != QUIET_HOURS_FACT_TYPE:
         raise StagingFailure(
-            "invalid_value", f"{path}/fact_type", "quiet_hours.v1 needs quiet_hours.active"
+            "invalid_value",
+            f"{path}/fact_type",
+            "quiet_hours.v1 needs quiet_hours.active",
         )
     where = binding_location(binding["where"], f"{path}/where")
     if where != QUIET_HOURS_WHERE:
@@ -189,7 +211,9 @@ def validate_quiet_hours_binding(
         )
     if contract != QUIET_HOURS_CONTRACT:
         raise StagingFailure(
-            "invalid_value", f"{path}/fact_type", "quiet_hours.v1 needs a boolean producer"
+            "invalid_value",
+            f"{path}/fact_type",
+            "quiet_hours.v1 needs a boolean producer",
         )
 
 
@@ -200,3 +224,119 @@ def quiet_hours_key(binding: Mapping[str, object]) -> FactIdentityKey:
 def quiet_hours_passes(fact: HouseFact | None) -> bool:
     """Only an available exact False permits action."""
     return fact is not None and fact.how.available and fact.value is False
+
+
+def validate_weather_binding(
+    binding: Mapping[str, object],
+    path: str,
+    capability_id: str,
+    registry: RegistryCandidate,
+) -> None:
+    """Validate the reading or fixed hazard state against its staged producer."""
+    kind = binding.get("kind")
+    fields = _AMBIENT_DARK_FIELDS | {"kind"}
+    if kind == "reading":
+        fields |= {"unit", "limit"}
+    if binding.keys() != fields:
+        raise StagingFailure(
+            "required" if fields - binding.keys() else "invalid_value",
+            path,
+            "Weather binding fields are invalid",
+        )
+    if binding["version"] != "1":
+        raise StagingFailure("invalid_value", f"{path}/version", "Weather binding needs version 1")
+    where = binding_location(binding["where"], f"{path}/where")
+    if where != QUIET_HOURS_WHERE:
+        raise StagingFailure("invalid_value", f"{path}/where", "Weather guard needs casa")
+    claim = (cast(str, binding["fact_type"]), where)
+    if kind == "reading":
+        sensor = next(
+            (item for item in registry.sensors.sensors if (item.fact_type, item.where) == claim),
+            None,
+        )
+        if sensor is None:
+            raise StagingFailure(
+                "unknown_reference",
+                f"{path}/fact_type",
+                "Reading needs a staged Sensor",
+                {"reference_kind": "state_producer"},
+            )
+        if not qualifying_weather_sensor(sensor, capability_id):
+            raise StagingFailure(
+                "invalid_value",
+                f"{path}/fact_type",
+                "Reading needs a casa measurement Sensor of the matching slot",
+            )
+        contract = registry.sensors.value_contracts[claim]
+        if contract.kind != "numeric":
+            raise StagingFailure("invalid_value", f"{path}/unit", "Reading needs a numeric Sensor")
+        if binding["unit"] != contract.canonical_unit:
+            raise StagingFailure(
+                "invalid_value",
+                f"{path}/unit",
+                "Reading unit must equal Sensor canonical unit",
+            )
+        limit = binding["limit"]
+        if not positive_finite_limit(limit):
+            raise StagingFailure(
+                "invalid_value",
+                f"{path}/limit",
+                "Reading limit must be finite and positive",
+            )
+        return
+    if kind != "hazard_state":
+        raise StagingFailure("invalid_value", f"{path}/kind", "Unknown weather binding shape")
+    if binding["fact_type"] != WEATHER_HAZARD_FACT_TYPES[capability_id]:
+        raise StagingFailure(
+            "invalid_value",
+            f"{path}/fact_type",
+            "Hazard binding needs its fixed fact type",
+        )
+    hazard_contract = registry.sensors.value_contracts.get(claim)
+    if hazard_contract is None:
+        hazard_contract = registry.fusions.value_contracts.get(claim)
+    if hazard_contract is None:
+        raise StagingFailure(
+            "unknown_reference",
+            f"{path}/fact_type",
+            "Hazard needs a staged Layer-2 producer",
+            {"reference_kind": "state_producer"},
+        )
+    if hazard_contract != QUIET_HOURS_CONTRACT:
+        raise StagingFailure(
+            "invalid_value", f"{path}/fact_type", "Hazard needs a boolean producer"
+        )
+
+
+def weather_key(binding: Mapping[str, object]) -> FactIdentityKey:
+    return state_identity_key(cast(str, binding["fact_type"]), QUIET_HOURS_WHERE)
+
+
+def positive_finite_limit(value: object) -> bool:
+    if not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, bool):
+        return False
+    try:
+        if not isfinite(value):
+            return False
+    except OverflowError:
+        return False
+    return value > 0
+
+
+def weather_passes(fact: HouseFact | None, limit: float | None) -> bool:
+    if fact is None:
+        return False
+    if not fact.how.available:
+        return False
+    if limit is None:
+        return fact.value is False
+    value = fact.value
+    if not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, bool):
+        return False
+    if not isfinite(value):
+        return False
+    return value < limit

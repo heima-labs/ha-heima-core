@@ -18,6 +18,8 @@ from .reaction_guard_capabilities import (
     quiet_hours_key,
     validate_ambient_dark_binding,
     validate_quiet_hours_binding,
+    validate_weather_binding,
+    weather_key,
 )
 from .registry_candidate import RegistryCandidate
 from .registry_producer_signatures import registry_producer_signatures
@@ -78,6 +80,29 @@ def _quiet_hours_impact(
     new = registry_producer_signatures(candidate)[claim]
     if new.value_contract != old.value_contract:
         return "breaking"
+    if new.execution_fingerprint != old.execution_fingerprint:
+        return "semantic_only"
+    if claim in impacted_layer2_fact_sources(active, candidate):
+        return "semantic_only"
+    return None
+
+
+def _weather_impact(
+    binding: dict[str, object],
+    capability_id: str,
+    active: RegistryCandidate,
+    candidate: RegistryCandidate,
+) -> ImpactClassification | None:
+    try:
+        validate_weather_binding(binding, "/bindings/0", capability_id, candidate)
+    except StagingFailure:
+        return "breaking"
+    key = weather_key(binding)
+    claim = (key.fact_type, key.where)
+    old = registry_producer_signatures(active)[claim]
+    new = registry_producer_signatures(candidate)[claim]
+    if new.value_contract != old.value_contract:
+        return "breaking"
     if (
         new.execution_fingerprint != old.execution_fingerprint
         or claim in impacted_layer2_fact_sources(active, candidate)
@@ -118,7 +143,10 @@ def compare_reaction_consumer_impacts(
         if "occupancy" in bindings:
             binding = bindings["occupancy"]
             where = binding["where"]
-            guard_key = (binding["fact_type"], Location(where["scope"], room_id=where["room_id"]))
+            guard_key = (
+                binding["fact_type"],
+                Location(where["scope"], room_id=where["room_id"]),
+            )
             old = old_claims.get(guard_key)
             new = new_claims.get(guard_key)
             if old is None:
@@ -145,7 +173,19 @@ def compare_reaction_consumer_impacts(
             if "quiet_hours.v1" in bindings
             else None
         )
-        changes = tuple(item for item in (classification, dark, quiet) if item is not None)
+        weather = {
+            capability_id: _weather_impact(
+                bindings[capability_id],
+                capability_id,
+                active_registry,
+                candidate_registry,
+            )
+            for capability_id in ("precipitation", "wind")
+            if capability_id in bindings
+        }
+        changes = tuple(
+            item for item in (classification, dark, quiet, *weather.values()) if item is not None
+        )
         if changes:
             cause = (
                 "occupancy"
@@ -153,6 +193,10 @@ def compare_reaction_consumer_impacts(
                 else "ambient_dark"
                 if dark is not None
                 else "quiet_hours.v1"
+                if quiet is not None
+                else next(
+                    capability_id for capability_id, result in weather.items() if result is not None
+                )
             )
             entries.append(
                 ComposedImpactEntry(
@@ -162,7 +206,7 @@ def compare_reaction_consumer_impacts(
                     cause + " guard",
                 )
             )
-        guard_changes = tuple(item for item in (dark, quiet) if item is not None)
+        guard_changes = tuple(item for item in (dark, quiet, *weather.values()) if item is not None)
         guard_profiles[profile["guard_profile_id"]] = (
             "breaking"
             if "breaking" in guard_changes

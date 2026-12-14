@@ -18,7 +18,11 @@ from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.location import Location
 from ..contracts.timing import Window
 from . import reaction_guard_capabilities
-from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel, ActuatorDefaults
+from .actuator_staging import (
+    INITIAL_CORE_CHANNEL_BINDINGS,
+    ActuatorChannel,
+    ActuatorDefaults,
+)
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
 from .formula_registry import RegisteredFormula
@@ -27,6 +31,7 @@ from .layer2_definition_json import _KINDS, _kind
 from .layer2_suggestion_prefill import _ENVIRONMENTAL_SLOTS
 from .layer6_recipient_staging import NotificationRecipient
 from .room_staging import Room
+from .sensor_staging import WEATHER_GUARD_SLOTS, SensorDefinition, qualifying_weather_sensor
 from .topology_staging import Opening
 from .zone_staging import Zone, ZoneRoleBinding
 
@@ -61,7 +66,7 @@ class FusionRequirement:
 @dataclass(frozen=True)
 class ProducerRequirement:
     fact_type: str | None
-    value_contract: FactValueContract
+    value_contract: FactValueContract | Mapping[str, object]
     location_kinds: frozenset[str]
     slot: str | None
     device_classes: tuple[str, ...] = ()
@@ -120,6 +125,7 @@ class SchemaReferences:
     fusion_producers: tuple[tuple[FusionRule, FactValueContract], ...] = ()
     notify_services: tuple[str, ...] = ()
     state_producers: tuple[tuple[FactRef, FactValueContract], ...] = ()
+    sensor_producers: tuple[SensorDefinition, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -310,6 +316,19 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
             }
         )
     )
+    weather_readings = {
+        capability_id: tuple(
+            sorted(
+                (
+                    sensor
+                    for sensor in refs.sensor_producers
+                    if qualifying_weather_sensor(sensor, capability_id)
+                ),
+                key=lambda sensor: sensor.fact_type,
+            )
+        )
+        for capability_id in WEATHER_GUARD_SLOTS
+    }
     occupancy = reaction_guard_capabilities.OCCUPANCY_BINDING
     result = []
     for capability_id in reaction_guard_capabilities.ROUTINE_PERMITTED_CAPABILITIES:
@@ -356,7 +375,13 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
                                     reference="state_producer",
                                     requirement=requirement,
                                 ),
-                                _field("/where", Location, refs, default=None, has_default=False),
+                                _field(
+                                    "/where",
+                                    Location,
+                                    refs,
+                                    default=None,
+                                    has_default=False,
+                                ),
                             ),
                         ),
                     ),
@@ -365,7 +390,10 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
                             "capability_id": capability_id,
                             "version": reaction_guard_capabilities.AMBIENT_DARK_BINDING_VERSION,
                         },
-                        "canonical_binding": {"fact_type": None, "where": _default(Location)},
+                        "canonical_binding": {
+                            "fact_type": None,
+                            "where": _default(Location),
+                        },
                     },
                 )
             )
@@ -390,6 +418,100 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
                             "fact_type": reaction_guard_capabilities.QUIET_HOURS_FACT_TYPE,
                             "where": _default(Location),
                         },
+                    },
+                )
+            )
+        elif capability_id in WEATHER_GUARD_SLOTS:
+            hazard_fact_type = reaction_guard_capabilities.WEATHER_HAZARD_FACT_TYPES[capability_id]
+            reading_requirement = ProducerRequirement(
+                None,
+                {"kind": "numeric"},
+                frozenset({"casa"}),
+                capability_id,
+                device_classes=(WEATHER_GUARD_SLOTS[capability_id],),
+            )
+            hazard_requirement = ProducerRequirement(
+                hazard_fact_type,
+                FactValueContract("boolean"),
+                frozenset({"casa"}),
+                None,
+                fusion=FusionRequirement(
+                    reaction_guard_capabilities.AMBIENT_DARK_STRATEGY_ID,
+                    {"direction": "above"},
+                    (capability_id,),
+                ),
+            )
+            casa = _default(Location)
+            readings = weather_readings[capability_id]
+            reading_default = {
+                "kind": "reading",
+                "fact_type": None,
+                "where": casa,
+                "unit": None,
+                "limit": None,
+            }
+            hazard_default = {
+                "kind": "hazard_state",
+                "fact_type": hazard_fact_type,
+                "where": casa,
+            }
+            result.append(
+                VariantPresentation(
+                    capability_id,
+                    {"/capability/capability_id": capability_id},
+                    "object",
+                    (
+                        FieldPresentation(
+                            "/canonical_binding",
+                            "variant",
+                            variants=(
+                                VariantPresentation(
+                                    "reading",
+                                    {"/kind": "reading"},
+                                    "object",
+                                    (
+                                        FieldPresentation(
+                                            "/fact_type",
+                                            "choice",
+                                            choices=tuple(sensor.fact_type for sensor in readings),
+                                            required_decision=True,
+                                            reference="state_producer",
+                                            requirement=reading_requirement,
+                                        ),
+                                        FieldPresentation(
+                                            "/limit", "number", required_decision=True
+                                        ),
+                                    ),
+                                    reading_default,
+                                ),
+                                VariantPresentation(
+                                    "hazard_state",
+                                    {"/kind": "hazard_state"},
+                                    "object",
+                                    (
+                                        FieldPresentation(
+                                            "/fact_type",
+                                            "choice",
+                                            choices=(hazard_fact_type,)
+                                            if any(
+                                                ref.fact_type == hazard_fact_type
+                                                for ref, contract in refs.state_producers
+                                                if ref.where == Location("casa")
+                                                if contract == FactValueContract("boolean")
+                                            )
+                                            else (),
+                                            reference="state_producer",
+                                            requirement=hazard_requirement,
+                                        ),
+                                    ),
+                                    hazard_default,
+                                ),
+                            ),
+                        ),
+                    ),
+                    {
+                        "capability": {"capability_id": capability_id, "version": "1"},
+                        "canonical_binding": reading_default,
                     },
                 )
             )
@@ -614,7 +736,8 @@ def _field(
             required_decision=required,
         )
     reference_values: dict[
-        str, tuple[tuple[str, ...], Literal["room", "zone", "opening", "state_producer"]]
+        str,
+        tuple[tuple[str, ...], Literal["room", "zone", "opening", "state_producer"]],
     ] = {
         "room_id": (refs.room_ids, "room"),
         "zone_id": (refs.zone_ids, "zone"),
@@ -716,7 +839,11 @@ def _field(
         elif name in ("room_ids", "guest_room_ids"):
             item_fields = (
                 FieldPresentation(
-                    "", "choice", refs.room_ids, required_decision=True, reference="room"
+                    "",
+                    "choice",
+                    refs.room_ids,
+                    required_decision=True,
+                    reference="room",
                 ),
             )
         elif name == "calendar_entity_ids":

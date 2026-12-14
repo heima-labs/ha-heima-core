@@ -28,6 +28,7 @@ from .reaction_guard_capabilities import (
     routine_required_capabilities,
     validate_ambient_dark_binding,
     validate_quiet_hours_binding,
+    validate_weather_binding,
 )
 from .reaction_presentation import reaction_composed_collision_key
 from .registry_candidate import RegistryCandidate
@@ -125,7 +126,9 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         raise StagingFailure(
             "invalid_value",
             f"/bindings/{index}/capability_id",
-            "Routine guard contract does not permit this capability",
+            "CA4-247 privacy semantics are not yet bindable"
+            if ids[index] == "privacy"
+            else "Routine guard contract does not permit this capability",
         )
     if ids != sorted(set(cast(list[str], ids))):
         raise StagingFailure(
@@ -148,6 +151,15 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         validate_quiet_hours_binding(
             cast(dict[str, object], bindings[index]), f"/bindings/{index}", registry
         )
+    for capability_id in ("precipitation", "wind"):
+        if capability_id in ids:
+            index = ids.index(capability_id)
+            validate_weather_binding(
+                cast(dict[str, object], bindings[index]),
+                f"/bindings/{index}",
+                capability_id,
+                registry,
+            )
 
 
 def _definition_failure(kind: str, failure: StagingFailure) -> StagingFailure:
@@ -163,17 +175,23 @@ def _definition_failure(kind: str, failure: StagingFailure) -> StagingFailure:
         path = "/canonical_descriptor_configuration" + path
     elif kind == "guard_profile" and path.startswith("/bindings/"):
         parts = path.split("/")
-        if len(parts) > 3 and parts[3] in (
-            "capability_id",
-            "version",
-            "fact_type",
-            "where",
-        ):
-            parts.insert(
-                3,
-                "capability" if parts[3] in ("capability_id", "version") else "canonical_binding",
-            )
-            path = "/".join(parts)
+        if len(parts) > 3:
+            if parts[3] in (
+                "capability_id",
+                "version",
+                "fact_type",
+                "where",
+                "kind",
+                "unit",
+                "limit",
+            ):
+                parts.insert(
+                    3,
+                    "capability"
+                    if parts[3] in ("capability_id", "version")
+                    else "canonical_binding",
+                )
+                path = "/".join(parts)
     return StagingFailure(failure.code, path, str(failure), failure.params)
 
 
@@ -432,7 +450,9 @@ def stage_routine_reactions(
                 )
                 if trigger["kind"] != "state_transition":
                     raise StagingFailure(
-                        "invalid_value", "/trigger/kind", "Routine needs a state transition"
+                        "invalid_value",
+                        "/trigger/kind",
+                        "Routine needs a state transition",
                     )
                 if trigger["fact_type"] != "occupancy":
                     raise StagingFailure(
@@ -449,7 +469,9 @@ def stage_routine_reactions(
                     ("absent", "present"),
                 ):
                     raise StagingFailure(
-                        "invalid_value", "/trigger", "Routine needs an occupancy transition"
+                        "invalid_value",
+                        "/trigger",
+                        "Routine needs an occupancy transition",
                     )
                 if ("occupancy", subject.key) not in claims:
                     raise StagingFailure(
@@ -526,7 +548,10 @@ def stage_routine_reactions(
                 capability_results[reaction_id] = {
                     "required_guard_capabilities": [
                         {
-                            "capability": {"capability_id": capability_id, "version": "1"},
+                            "capability": {
+                                "capability_id": capability_id,
+                                "version": "1",
+                            },
                             "default_binding": public_default_guard_binding(capability_id),
                         }
                         for capability_id in required
@@ -547,7 +572,9 @@ def stage_routine_reactions(
                     )
                 if type(seed) not in (int, float):
                     raise StagingFailure(
-                        "invalid_type", "/seed_delay_seconds", "Room-vacancy seed needs a number"
+                        "invalid_type",
+                        "/seed_delay_seconds",
+                        "Room-vacancy seed needs a number",
                     )
                 try:
                     window = LearnedWindow(
@@ -588,7 +615,9 @@ def stage_routine_reactions(
                 raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
             if relation_profile is not None:
                 raise StagingFailure(
-                    "unsupported", "/relation_profile", "Direct routine has no relation profile"
+                    "unsupported",
+                    "/relation_profile",
+                    "Direct routine has no relation profile",
                 )
             if display_name is not None:
                 if type(display_name) is not str:
@@ -599,13 +628,17 @@ def stage_routine_reactions(
             if group_label is not None:
                 if type(group_label) is not str:
                     raise StagingFailure(
-                        "invalid_type", "/group_label", "Reaction group label needs a string"
+                        "invalid_type",
+                        "/group_label",
+                        "Reaction group label needs a string",
                     )
                 presentation_name_key(group_label, explicit=True, path="/group_label")
             profile_id = row["guard_profile_id"]
             if type(profile_id) is not str:
                 raise StagingFailure(
-                    "invalid_type", "/guard_profile_id", "Guard profile id needs a string"
+                    "invalid_type",
+                    "/guard_profile_id",
+                    "Guard profile id needs a string",
                 )
             if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
                 raise StagingFailure(

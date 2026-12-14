@@ -131,7 +131,10 @@ def test_required_field_mcdc(has_default, nullable, required):
 
     assert (
         _classification(
-            "unconfigured_field", has_default=has_default, nullable=nullable, default=None
+            "unconfigured_field",
+            has_default=has_default,
+            nullable=nullable,
+            default=None,
         )[2]
         is required
     )
@@ -282,7 +285,9 @@ def test_fusion_input_has_one_fact_ref_presentation():
 
 
 def test_guard_capability_variants_follow_registry():
-    from custom_components.heima.v3.runtime import reaction_guard_capabilities as registry
+    from custom_components.heima.v3.runtime import (
+        reaction_guard_capabilities as registry,
+    )
 
     bindings = _field(form_schema("guard_profile").fields, "/bindings")
     assert (
@@ -548,7 +553,7 @@ def test_guard_fact_type_choices_follow_active_fact_types():
         ),
     )
     bindings = _field(schema.fields, "/bindings")
-    ambient, occupancy, _ = bindings.item_fields[0].variants
+    ambient, occupancy = bindings.item_fields[0].variants[:2]
     canonical = _field(ambient.item_fields, "/canonical_binding")
     fact_type = _field(canonical.item_fields, "/fact_type")
     assert fact_type.choices == ("living.dark",)
@@ -565,7 +570,10 @@ def test_guard_fact_type_choices_follow_active_fact_types():
 def test_quiet_hours_variant_requires_boolean_casa_producer():
     refs = SchemaReferences(
         state_producers=(
-            (FactRef("quiet_hours.active", Location("casa")), FactValueContract("boolean")),
+            (
+                FactRef("quiet_hours.active", Location("casa")),
+                FactValueContract("boolean"),
+            ),
             (FactRef("other.boolean", Location("casa")), FactValueContract("boolean")),
             (
                 FactRef("quiet_hours.active", Location("room", room_id="living")),
@@ -622,7 +630,11 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatc
     source = FactRef("light.level", where)
     strategy = "numeric.hysteresis_condition.v1"
     below = FusionRule(
-        "below", (source,), FormulaStrategy(strategy, {"direction": "below"}), "living.dark", where
+        "below",
+        (source,),
+        FormulaStrategy(strategy, {"direction": "below"}),
+        "living.dark",
+        where,
     )
     above = FusionRule(
         "above",
@@ -632,7 +644,12 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatc
         where,
     )
     refs = SchemaReferences(
-        fact_types=("sensor.dark", "binary_sensor.dark", "living.dark", "living.bright"),
+        fact_types=(
+            "sensor.dark",
+            "binary_sensor.dark",
+            "living.dark",
+            "living.bright",
+        ),
         fusion_producers=(
             (below, FactValueContract("boolean")),
             (above, FactValueContract("boolean")),
@@ -640,8 +657,14 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatc
     )
     binding = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
     assert binding.widget == "variant"
-    assert [v.variant for v in binding.variants] == ["ambient_dark", "occupancy", "quiet_hours.v1"]
-    ambient, occupancy, _ = binding.variants
+    assert [v.variant for v in binding.variants] == [
+        "ambient_dark",
+        "occupancy",
+        "precipitation",
+        "quiet_hours.v1",
+        "wind",
+    ]
+    ambient, occupancy = binding.variants[:2]
     assert ambient.match == {"/capability/capability_id": "ambient_dark"}
     assert ambient.default["capability"]["version"] == AMBIENT_DARK_BINDING_VERSION
     fact = _field(_field(ambient.item_fields, "/canonical_binding").item_fields, "/fact_type")
@@ -674,3 +697,26 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatc
             where,
             None,
         )
+
+
+@pytest.mark.spec("CA4-246/S16")
+def test_weather_guard_shape_requirements_and_empty_limit():
+    binding = _field(form_schema("guard_profile").fields, "/bindings").item_fields[0]
+    assert "privacy" not in {variant.variant for variant in binding.variants}
+    for capability_id in ("wind", "precipitation"):
+        capability = next(item for item in binding.variants if item.variant == capability_id)
+        shapes = _field(capability.item_fields, "/canonical_binding")
+        assert shapes.widget == "variant"
+        reading, hazard = shapes.variants
+        assert reading.match == {"/kind": "reading"}
+        assert hazard.match == {"/kind": "hazard_state"}
+        assert reading.default["limit"] is None
+        assert _field(reading.item_fields, "/limit").required_decision
+        requirement = _field(reading.item_fields, "/fact_type").requirement
+        assert requirement.value_contract == {"kind": "numeric"}
+        assert requirement.slot == capability_id
+        assert requirement.location_kinds == frozenset({"casa"})
+        hazard_requirement = _field(hazard.item_fields, "/fact_type").requirement
+        assert hazard_requirement.fact_type == f"environment.{capability_id}_hazard"
+        assert hazard_requirement.value_contract == FactValueContract("boolean")
+        assert hazard_requirement.fusion.parameters == {"direction": "above"}
