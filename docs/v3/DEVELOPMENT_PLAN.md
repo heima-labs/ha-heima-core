@@ -923,7 +923,12 @@ NAV-5 first start and proposals. Each is one implementation slice.
 GC-1 (developer decision 2026-12-14, after NAV-3): split into GC-1a, only
 `quiet_hours.v1` binding, evaluator, producer and panel flow; GC-1b (`privacy`,
 `opening_security`, `precipitation`, `wind`) waits for a new CA4. The split amends
-D-AD-1.
+D-AD-1. GC-1a done 2026-12-14 (`b056a14b`, e2e 6/6). Review finding for GC-1b
+(Layer 8 §6.6 "Producer fields", Layer 2 §3.4 "Requirement sources"): the panel
+producer flow (`frontend/src/panel.js` `_producerTemplates`) offers
+`layer2.boolean_state` for every requirement without `fusion`; GC-1b must select the
+source templates from the requirement's value contract (a numeric `wind` reading
+needs the numeric slot templates).
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
