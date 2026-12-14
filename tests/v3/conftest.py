@@ -10,8 +10,13 @@ from custom_components.heima.v3.runtime.fusion_staging import Stability
 
 
 @pytest.fixture
-def fast_room_exit(monkeypatch):
-    """Keep older cycle integration tests fast while using generated Room rules."""
+def fast_room_exit(monkeypatch, request):
+    """Keep older cycle integration tests fast while using generated Room rules.
+
+    Mark time-sensitive tests to keep the generated vacancy dwell.
+    """
+    if request.node.get_closest_marker("generated_room_exit") is not None:
+        return
     derive = fusion_staging._derive_room_occupancy
 
     def with_fast_exit(sensors, rooms, generated_stability=None):

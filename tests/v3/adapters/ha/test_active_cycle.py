@@ -2418,6 +2418,7 @@ async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cyc
 
 
 @pytest.mark.asyncio
+@pytest.mark.generated_room_exit
 async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -2849,6 +2850,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.generated_room_exit
 async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -3072,6 +3074,7 @@ async def test_settled_seed_is_visible_before_queued_cycle_takes_write_lock(tmp_
 
 
 @pytest.mark.asyncio
+@pytest.mark.generated_room_exit
 async def test_pending_baseline_seed_is_not_duplicated_by_later_state_change(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -3209,6 +3212,7 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.generated_room_exit
 async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -3406,6 +3410,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.generated_room_exit
 async def test_failed_active_batch_retries_all_cycles_in_one_write(tmp_path, monkeypatch, caplog):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -3574,6 +3579,7 @@ async def test_later_cycle_overflow_resolves_earlier_pending_obligation(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.generated_room_exit
 async def test_next_cycle_runs_while_failed_global_closure_is_pending(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)

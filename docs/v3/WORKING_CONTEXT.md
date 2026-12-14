@@ -141,25 +141,28 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-3-FIX2 (CA4-245/S41), complete (2026-12-14)
+## Current slice — FIX-MUTMUT-BASELINE, complete (2026-12-14)
 
-Base `d3af7408`, planning `54ef45af`. Changed shared HA failing-edit helper,
-preview and validate_edit callers, Python S41/decision tests, CA4 reconciliation
-and mutation evidence. S41 independent Room regression failed on base; required
-Actuator/Room cases omit fields. Focused websocket tests: 22 passed; decision
-tests: 10 passed. Final gate: 6,430 passed, 2 skipped; Ruff, mypy, economy and
-diff passed. Coverage informational: S1–S18, S20–S38, S40 lack Python markers.
-C-08: 65 mutants selected, baseline failed before mutants; C-09 rows recorded
-in `testing/NAV3_FIX2_MUTATION_LIMIT.md`. No open spec question. Next: separate
-NAV-3 E2E run or the next approved slice in a new chat. Preserve unrelated
-untracked `audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/`.
+Base `30b4a0a0`, planning `54ef45af`. The `generated_room_exit` fixture marker
+keeps the generated 120 s dwell in six time-sensitive active-cycle tests.
+Changed `pytest-v3.ini`, `tests/v3/conftest.py`, three test modules, this context,
+and two mutation evidence records. The pre-fix race reproduced; the first three
+tests passed 5 of 5 post-fix runs. Both mutmut clean baselines passed. Recovery:
+56 killed, 6 survived, 3 timed out; decoder: 192 killed, 70 survived. All
+non-equivalent changed-line survivors were killed by focused tests; the rest
+are classified in `testing/FIX_MUTMUT_BASELINE_MUTATION.md`. Focused tests:
+23 passed. Full gate: 6,434 passed, 2 skipped; Ruff, mypy, economy, diff and
+compound-decision checks passed. No public HA contract or runtime code changed.
+No open spec question. Next: GC-1 in a new chat. Preserve unrelated untracked
+`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/`.
 
-Spec digest: L8 §6.2 amendment 13: other failing edits do not suppress a
-Reaction's required/permitted guard capabilities; remove every other failing
-edit and stage again. Keep original `errors`; never remove target. If a member
-needs a removed edit and cannot validate, fields are absent. L8 §6.3/CA4-239:
-preview removes each failing edit and suppresses dependent unknown_reference
-errors; original edit order determines error order. CA4-245 S41 tests this.
+Spec digest: L2 §2.4 Fusion confirms at `now_seconds >= pending.due_seconds`;
+the generated Room vacancy dwell is 120 s. The test fixture substitutes 0.04 s
+except for `generated_room_exit` tests. C-08 applies to the failing-edit staging
+helper and Layer-5 decoder changed in NAV-3-FIX2/FIX. L8 §6.2 amendment 13:
+other failing edits do not suppress a Reaction's guard capabilities; remove
+the other failing edits and stage again. L8 §6.3/CA4-239: preview removes
+failing edits and suppresses dependent unknown_reference errors.
 
 ## Previous slice — NAV-3 (CA4-245), complete (2026-12-14)
 

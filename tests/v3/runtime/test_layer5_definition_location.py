@@ -69,6 +69,21 @@ def test_reaction_subject_and_trigger_where_decode_to_archive_form():
     assert archived["trigger"]["where"] == {"scope": "room", "room_id": "cucina"}
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "code", "path"),
+    [
+        ("reaction_id", "other", "conflict", "/reaction_id"),
+        ("relation_profile", "other", "unsupported", "/relation_profile"),
+    ],
+)
+def test_reaction_decode_validates_by_default(field, value, code, path):
+    payload = _reaction()
+    payload[field] = value
+    with pytest.raises(StagingFailure) as caught:
+        decode_layer5_definition("reaction", payload, "cucina_on")
+    assert (caught.value.code, caught.value.field_path) == (code, path)
+
+
 def test_encode_returns_the_complete_location_field_object():
     profile = encode_layer5_definition(
         "guard_profile",

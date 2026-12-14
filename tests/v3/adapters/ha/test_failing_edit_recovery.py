@@ -18,6 +18,21 @@ def _failure(kind, object_id, *, code="invalid_value", reference_kind=None):
 
 
 @pytest.mark.asyncio
+async def test_initial_failure_removes_edit_before_retry():
+    failure = _failure("room", "bad")
+    good = _edit("room", "good")
+
+    async def stage(remaining):
+        assert remaining["edits"] == [good]
+        return "staged"
+
+    staged, failures = await stage_without_failing_edits(
+        {"edits": [_edit("room", "bad"), good]}, stage, first_failure=failure
+    )
+    assert (staged, failures) == ("staged", [failure])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "missing",
     [None, "owner_layer", "object_kind", "object_id"],
@@ -32,7 +47,10 @@ async def test_failure_identity_requires_all_three_fields(missing):
             raise failure
         return "staged"
 
-    change_set = {"edits": [_edit("room", "bad"), _edit("room", "good")]}
+    bad_edit = _edit("room", "bad")
+    if missing is not None:
+        bad_edit[missing] = None
+    change_set = {"edits": [bad_edit, _edit("room", "good")]}
     if missing is None:
         staged, failures = await stage_without_failing_edits(
             change_set, stage, first_failure=failure
@@ -75,6 +93,7 @@ async def test_failure_edit_match_requires_dictionary_and_identity(candidate):
         ("unknown_reference", "room", True),
         ("invalid_value", "room", False),
         ("unknown_reference", "ha_area", False),
+        ("unknown_reference", "unrecognized", False),
     ],
 )
 async def test_dependent_failure_suppression_needs_code_and_removed_kind(
