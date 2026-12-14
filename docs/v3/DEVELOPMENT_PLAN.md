@@ -920,6 +920,10 @@ CA4-245 navigation sequence (developer decision 2026-12-12, planning `8c6ece31`)
 NAV-1 addresses, object pages and group pages, removing the details column;
 NAV-2 goal flow structure; NAV-3 Conditions step; NAV-4 change set page;
 NAV-5 first start and proposals. Each is one implementation slice.
+GC-1 (developer decision 2026-12-14, after NAV-3): the remaining capabilities that
+`routine.actuation_bundle.guards.v1` permits (`privacy`, `quiet_hours.v1`, `opening_security`,
+`precipitation`, `wind`; Layer 5 §3.2): binding validators, evaluators, guard binding variants;
+spec check per capability first. Amends D-AD-1.
 
 Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
 from the suggestions following the guide, sees health notifications on the phone, and downloads
