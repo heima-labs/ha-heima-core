@@ -105,6 +105,20 @@ test('CA4-245/S13/S14: a goal address preselects only an active Room', () => {
   assert.equal(instance._goalPlace, null);
 });
 
+test('CA4-245/S13/S14: a pending Room in the address preselects nothing', () => {
+  const instance = panel();
+  instance._items.room = [];
+  instance._edits = [{object_kind: 'room', object_id: 'pending', operation: 'add',
+    payload: {room_id: 'pending', display_name: 'Pending'}}];
+  instance._address = parseAddress('/heima/automations/goal?room=pending');
+  instance._restoreGoalPage();
+  assert.equal(instance._goalPlace, null);
+  instance._goalsByRoom.pending = {goals: [{label_key: 'goal.light'}]};
+  const view = markup(instance._renderGoalStep());
+  assert.match(view, /Pending/);
+  assert.doesNotMatch(view, /aria-current=true/);
+});
+
 test('CA4-245/S12: New goal asks to reopen, discard or cancel an open draft', () => {
   const instance = goalDraftPanel();
   instance._openGoalDraft = instance._draft;
@@ -174,6 +188,58 @@ test('CA4-245/S32: discard keeps only a staged Sensor another Reaction needs', a
   assert.deepEqual(instance._edits.map(edit => edit.object_id), ['motion', 'other']);
   assert.equal(instance._openGoalDraft, null);
   assert.match(markup(instance._renderGoalStep()), /Kept because another automation.*Motion/s);
+});
+
+test('CA4-245/S32: discard keeps a draft Sensor that a kept Fusion rule needs', async () => {
+  const instance = goalDraftPanel();
+  instance._openGoalDraft = {...instance._draft,
+    stagedEditKeys: ['sensor\0motion', 'fusion\0motion_fusion']};
+  instance._edits = [
+    {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion',
+      operation: 'add', payload: {sensor_id: 'motion', display_name: 'Motion'}},
+    {owner_layer: 'layer3', object_kind: 'fusion', object_id: 'motion_fusion',
+      operation: 'add', payload: {fusion_id: 'motion_fusion', input: {sensor_id: 'motion'}}},
+    {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'outside',
+      operation: 'add', payload: {reaction_id: 'outside', input: {fusion_id: 'motion_fusion'}}},
+  ];
+  instance.hass.callWS = async request => {
+    const ids = new Set(request.change_set.edits.map(edit => `${edit.object_kind}\0${edit.object_id}`));
+    const errors = [];
+    if (request.edit?.object_id === 'motion_fusion' && !ids.has('sensor\0motion'))
+      errors.push({code: 'unknown_reference', field_path: '/input/sensor_id', params: {}});
+    if (request.edit?.object_id === 'outside' && !ids.has('fusion\0motion_fusion'))
+      errors.push({code: 'unknown_reference', field_path: '/input/fusion_id', params: {}});
+    return {errors};
+  };
+  instance._newGoal();
+  await instance._confirmGoalPrompt();
+  assert.deepEqual(instance._edits.map(edit => edit.object_id), ['motion', 'motion_fusion', 'outside']);
+  assert.match(markup(instance._renderGoalStep()), /Kept because another automation.*Motion/s);
+  assert.match(markup(instance._renderGoalStep()), /Kept because another automation.*motion_fusion/s);
+});
+
+test('CA4-245/S32: discard removes the new guard profile when the Room has two profiles', async () => {
+  const instance = panel();
+  const descriptor = {reaction_descriptor_id: 'light', version: '1'};
+  instance._descriptors = [descriptor];
+  instance._items.guard_profile = ['first', 'second'].map(id => ({object_id: id,
+    definition: {guard_profile_id: id, subject: {scope: 'room', room_id: 'kitchen'}}}));
+  instance._startDraft = () => { instance._draft = {payload: {
+    reaction_id: 'new_reaction', canonical_descriptor_configuration: {}}}; };
+  instance._setDraftPayload = (_path, payload) => { instance._draft.payload = payload; };
+  instance._setGoalAddress = () => {};
+  instance._t = value => value;
+  instance._chooseGoal('kitchen', {reaction_descriptor_id: 'light', version: '1',
+    required_guard_bindings: []});
+  const created = instance._edits.find(edit => edit.object_kind === 'guard_profile');
+  assert.equal(created.object_id, 'kitchen_guards');
+  assert.deepEqual(instance._draft.stagedEditKeys, ['guard_profile\0kitchen_guards']);
+  instance._openGoalDraft = instance._draft;
+  instance._baseGeneration = 'g1';
+  instance.hass.callWS = async () => ({errors: []});
+  instance._newGoal();
+  await instance._confirmGoalPrompt();
+  assert.deepEqual(instance._edits, []);
 });
 
 test('CA4-245/S33: changing place asks; cancel retains draft; same goal is unchanged', async () => {

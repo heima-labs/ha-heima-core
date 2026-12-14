@@ -2646,7 +2646,7 @@ function Yt(s, e, t, i) {
 }
 
 // frontend/src/panel.js
-var ki = { en: ce, it: yt }, et = "HEIMA_BUNDLE_ID:5698eeffaf4c34be".slice(16), Xt = {
+var ki = { en: ce, it: yt }, et = "HEIMA_BUNDLE_ID:58caccfe1e9647cd".slice(16), Xt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2832,10 +2832,10 @@ var ki = { en: ce, it: yt }, et = "HEIMA_BUNDLE_ID:5698eeffaf4c34be".slice(16), 
       let e = this._address.step, t = this._goalStepTokens();
       this._goalStep = t.includes(e) ? t.indexOf(e) : this._firstIncompleteGoalStep();
     } else {
-      let e = this._activeGoalRooms().find((t) => t.id === this._address.room);
+      let e = (this._items?.room || []).find((t) => t.object_id === this._address.room && t.active !== !1 && t.definition?.active !== !1);
       this._goalPlace = e ? {
         scope: "room",
-        room_id: e.id,
+        room_id: e.object_id,
         zone_id: null,
         room_ids: null
       } : null, this._goalSelection = null, this._goalStep = 0;
@@ -2957,7 +2957,7 @@ var ki = { en: ce, it: yt }, et = "HEIMA_BUNDLE_ID:5698eeffaf4c34be".slice(16), 
       goalLabel: this._t(t.label_key),
       goalKey: `${e}\0${t.reaction_descriptor_id}\0${t.version}`,
       goal: t,
-      stagedEditKeys: n && !o.length ? [`guard_profile\0${n}`] : []
+      stagedEditKeys: n && o.length !== 1 ? [`guard_profile\0${n}`] : []
     };
     let l = { scope: "room", room_id: e, zone_id: null, room_ids: null }, c = structuredClone(this._draft.payload.canonical_descriptor_configuration);
     c.trigger?.where?.room_id === "" && (c.trigger.where = { ...l }), c.guard_profile_id = n, this._setDraftPayload("/subject", {
@@ -3057,27 +3057,31 @@ var ki = { en: ce, it: yt }, et = "HEIMA_BUNDLE_ID:5698eeffaf4c34be".slice(16), 
     t === this._draft && (this._draft = a), this._nestedStack?.length && (this._nestedStack = this._nestedStack.map((o) => o.consumer === t ? { ...o, consumer: a } : o), this._syncNestedFlows()), this._openGoalDraft = a;
   }
   async _discardOpenGoal() {
-    let e = new Set(this._openGoalDraft?.stagedEditKeys || []), t = this._edits, i = [];
-    for (let a of this._edits.filter((o) => e.has(this._goalEditKey(o)))) {
-      let o = Ve(t, a), n = o.filter((c) => !e.has(this._goalEditKey(c))), l = !1;
-      for (let c of n) {
-        let d = await this.hass.callWS({
-          type: "heima/v3/change_set/validate_edit",
-          edit: c,
-          change_set: k(this._baseGeneration, t)
-        }), u = await this.hass.callWS({
-          type: "heima/v3/change_set/validate_edit",
-          edit: c,
-          change_set: k(this._baseGeneration, o)
-        });
-        if (!d.errors.length && u.errors.length) {
-          l = !0;
-          break;
+    let e = new Set(this._openGoalDraft?.stagedEditKeys || []), t = this._edits, i;
+    do {
+      i = !1;
+      for (let o of t.filter((n) => e.has(this._goalEditKey(n)))) {
+        let n = Ve(t, o), l = !1;
+        for (let c of n) {
+          let d = await this.hass.callWS({
+            type: "heima/v3/change_set/validate_edit",
+            edit: c,
+            change_set: k(this._baseGeneration, t)
+          }), u = await this.hass.callWS({
+            type: "heima/v3/change_set/validate_edit",
+            edit: c,
+            change_set: k(this._baseGeneration, n)
+          });
+          if (!d.errors.length && u.errors.length) {
+            l = !0;
+            break;
+          }
         }
+        l || (t = n, i = !0);
       }
-      l ? i.push(this._objectName(a.object_kind, a.payload, a.object_id)) : t = o;
-    }
-    this._edits = t, this._goalKeptEdits = i, this._openGoalDraft = null, this._draft = null, this._draftNeeds = [], this._goalStep = 0, this._preview = null, this._operationId = null;
+    } while (i);
+    let a = t.filter((o) => e.has(this._goalEditKey(o))).map((o) => this._objectName(o.object_kind, o.payload, o.object_id));
+    this._edits = t, this._goalKeptEdits = a, this._openGoalDraft = null, this._draft = null, this._draftNeeds = [], this._goalStep = 0, this._preview = null, this._operationId = null;
   }
   async _confirmGoalPrompt() {
     let e = this._goalPrompt;
@@ -5307,9 +5311,9 @@ var ki = { en: ce, it: yt }, et = "HEIMA_BUNDLE_ID:5698eeffaf4c34be".slice(16), 
         zone_id: d.id,
         room_ids: null
       }))
-    ], a = this._activeGoalRooms().find((d) => d.id === this._address.room), o = this._goalPlace || this._draft?.payload.subject || (a ? {
+    ], a = (this._items?.room || []).find((d) => d.object_id === this._address.room && d.active !== !1 && d.definition?.active !== !1), o = this._goalPlace || this._draft?.payload.subject || (a ? {
       scope: "room",
-      room_id: a.id,
+      room_id: a.object_id,
       zone_id: null,
       room_ids: null
     } : null), n = o?.scope === "room" ? this._goalsByRoom?.[o.room_id]?.goals || [] : [], l = new Set(n.map((d) => `${d.reaction_descriptor_id}\0${d.version}`)), c = this._descriptors.filter((d) => !l.has(`${d.reaction_descriptor_id}\0${d.version}`));

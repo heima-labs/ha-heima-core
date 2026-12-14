@@ -351,9 +351,10 @@ class HeimaV3Panel extends LitElement {
       const tokens = this._goalStepTokens();
       this._goalStep = tokens.includes(step) ? tokens.indexOf(step) : this._firstIncompleteGoalStep();
     } else {
-      const room = this._activeGoalRooms()
-        .find(item => item.id === this._address.room);
-      this._goalPlace = room ? {scope: 'room', room_id: room.id, zone_id: null,
+      const room = (this._items?.room || []).find(item =>
+        item.object_id === this._address.room && item.active !== false &&
+        item.definition?.active !== false);
+      this._goalPlace = room ? {scope: 'room', room_id: room.object_id, zone_id: null,
         room_ids: null} : null;
       this._goalSelection = null;
       this._goalStep = 0;
@@ -504,7 +505,7 @@ class HeimaV3Panel extends LitElement {
     this._goalCheckedPairs = {};
     this._draft = {...this._draft, goalLabel: this._t(goal.label_key),
       goalKey: `${roomId}\0${goal.reaction_descriptor_id}\0${goal.version}`,
-      goal: goal, stagedEditKeys: guardProfileId && !roomProfiles.length
+      goal: goal, stagedEditKeys: guardProfileId && roomProfiles.length !== 1
         ? [`guard_profile\0${guardProfileId}`] : []};
     const subject = {scope: 'room', room_id: roomId, zone_id: null, room_ids: null};
     const configuration = structuredClone(this._draft.payload.canonical_descriptor_configuration);
@@ -634,21 +635,27 @@ class HeimaV3Panel extends LitElement {
   async _discardOpenGoal() {
     const keys = new Set(this._openGoalDraft?.stagedEditKeys || []);
     let edits = this._edits;
-    const kept = [];
-    for (const edit of this._edits.filter(item => keys.has(this._goalEditKey(item)))) {
-      const without = discardEdit(edits, edit);
-      const remaining = without.filter(item => !keys.has(this._goalEditKey(item)));
-      let needed = false;
-      for (const other of remaining) {
-        const before = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
-          edit: other, change_set: changeSet(this._baseGeneration, edits)});
-        const after = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
-          edit: other, change_set: changeSet(this._baseGeneration, without)});
-        if (!before.errors.length && after.errors.length) { needed = true; break; }
+    let changed;
+    do {
+      changed = false;
+      for (const edit of edits.filter(item => keys.has(this._goalEditKey(item)))) {
+        const without = discardEdit(edits, edit);
+        let needed = false;
+        for (const other of without) {
+          const before = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+            edit: other, change_set: changeSet(this._baseGeneration, edits)});
+          const after = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+            edit: other, change_set: changeSet(this._baseGeneration, without)});
+          if (!before.errors.length && after.errors.length) { needed = true; break; }
+        }
+        if (!needed) {
+          edits = without;
+          changed = true;
+        }
       }
-      if (needed) kept.push(this._objectName(edit.object_kind, edit.payload, edit.object_id));
-      else edits = without;
-    }
+    } while (changed);
+    const kept = edits.filter(edit => keys.has(this._goalEditKey(edit)))
+      .map(edit => this._objectName(edit.object_kind, edit.payload, edit.object_id));
     this._edits = edits;
     this._goalKeptEdits = kept;
     this._openGoalDraft = null;
@@ -3226,10 +3233,11 @@ class HeimaV3Panel extends LitElement {
     {scope: 'casa', room_id: null, zone_id: null, room_ids: null},
     ...zones.map(zone => ({scope: 'zone', room_id: null, zone_id: zone.id,
       room_ids: null}))];
-    const activeAddressRoom = this._activeGoalRooms()
-      .find(room => room.id === this._address.room);
+    const activeAddressRoom = (this._items?.room || []).find(room =>
+      room.object_id === this._address.room && room.active !== false &&
+      room.definition?.active !== false);
     const place = this._goalPlace || this._draft?.payload.subject ||
-      (activeAddressRoom ? {scope: 'room', room_id: activeAddressRoom.id,
+      (activeAddressRoom ? {scope: 'room', room_id: activeAddressRoom.object_id,
         zone_id: null, room_ids: null} : null);
     const goals = place?.scope === 'room'
       ? this._goalsByRoom?.[place.room_id]?.goals || [] : [];

@@ -131,19 +131,18 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-2 (CA4-245), complete (2026-12-12)
+## Current slice — NAV-2-FIX (CA4-245), complete (2026-12-14)
 
-Base `547a5ca0`, planning `73f89b16`. Changed panel source, en/it labels,
-Node and E2 tests, built bundle/build record, reconciliation and this handoff.
-Goal selection, full step list and Review, nested stack, open draft lifecycle
-and address restore are implemented. `npm test`: 279 passed;
-`npm run build`: passed;
-`node --check frontend/e2e/panel.spec.js` passed. V3 gate: 6,412 passed,
-2 skipped; Ruff, mypy, economy, diff check and compound decisions passed;
-CA4-245 pytest marker coverage informational. C-08 mutmut exempt: panel
-presentation. `npm run e2e` not run as directed; a separate run follows this
-commit. No spec gap or unresolved NAV-2 decision. Preserve unrelated untracked
-audit JSON and avatar assets. Next: separate E2 run, then NAV-3 in a new chat.
+Base `42ba92c2`, planning `73f89b16`. Changed panel source, Node regressions,
+built panel bundle/build record and this handoff. The three regressions failed
+on base. `npm test`: 282 passed; `npm run build`: passed. V3 gate: 6,412
+passed, 2 skipped; Ruff format/check, mypy, economy, diff check and compound
+decisions passed. CA4-245 marker coverage is informational; S1–S18 and S20–S33
+are covered by frontend Node tests. C-08 mutmut exempt: panel presentation.
+No spec gap or unresolved decision. `npm run e2e` not run as directed; a
+separate run follows this commit. Next: separate E2 run, then NAV-3 in a new
+chat. Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`.
 
 Spec digest: L8 §5.1 goal address uses room and step; with a draft restore the
 named step, else first incomplete; without a draft preselect only an active
