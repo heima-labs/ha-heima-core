@@ -24,6 +24,7 @@ from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
 from .reaction_guard_capabilities import (
     OCCUPANCY_BINDING,
     ROUTINE_PERMITTED_CAPABILITIES,
+    public_default_guard_binding,
     routine_required_capabilities,
     validate_ambient_dark_binding,
 )
@@ -318,6 +319,7 @@ def stage_routine_reactions(
     registry: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
     labels: Mapping[str, Mapping[str, str]],
+    capability_results: dict[str, dict[str, object]] | None = None,
 ) -> StagedRoutineReactions:
     """Validate first-install Layer-5 edits and archive their compiled plans."""
     if not edits:
@@ -420,19 +422,6 @@ def stage_routine_reactions(
                     "invalid_type",
                     "/guard_profile_id",
                     "Guard profile id needs a string",
-                )
-            if profile_id not in profiles:
-                raise StagingFailure(
-                    "unknown_reference",
-                    "/guard_profile_id",
-                    "Routine Reaction needs a staged guard profile",
-                    {"reference_kind": "guard_profile"},
-                )
-            if profiles[profile_id][0] != subject:
-                raise StagingFailure(
-                    "conflict",
-                    "/guard_profile_id",
-                    "Routine guard profile subject differs from Reaction",
                 )
             if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
                 raise StagingFailure(
@@ -574,6 +563,33 @@ def stage_routine_reactions(
             required = routine_required_capabilities(
                 tuple(compiled_light_variant(item) for item in compiled)
             )
+            if capability_results is not None:
+                capability_results[reaction_id] = {
+                    "required_guard_capabilities": [
+                        {
+                            "capability": {"capability_id": capability_id, "version": "1"},
+                            "default_binding": public_default_guard_binding(capability_id),
+                        }
+                        for capability_id in required
+                    ],
+                    "permitted_guard_capabilities": [
+                        {"capability_id": capability_id, "version": "1"}
+                        for capability_id in ROUTINE_PERMITTED_CAPABILITIES
+                    ],
+                }
+            if profile_id not in profiles:
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/guard_profile_id",
+                    "Routine Reaction needs a staged guard profile",
+                    {"reference_kind": "guard_profile"},
+                )
+            if profiles[profile_id][0] != subject:
+                raise StagingFailure(
+                    "conflict",
+                    "/guard_profile_id",
+                    "Routine guard profile subject differs from Reaction",
+                )
             bound = {
                 binding["capability_id"]
                 for binding in cast(list[dict[str, object]], profiles[profile_id][1]["bindings"])
@@ -648,13 +664,14 @@ def restage_routine_reactions(
     renamed_reaction_ids: frozenset[str],
     readded_reaction_ids: frozenset[str] = frozenset(),
     prior_generation_ids: Mapping[str, str] = MappingProxyType({}),
+    capability_results: dict[str, dict[str, object]] | None = None,
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
     from ..storage.empty_layer_generation import stage_empty_layer_generation
 
     empty = stage_empty_layer_generation("layer5")
     if stored.ref == empty.ref and stored.definition_bytes == empty.definition_bytes:
-        result = stage_routine_reactions(additions, registry, semantic, labels)
+        result = stage_routine_reactions(additions, registry, semantic, labels, capability_results)
         if not readded_reaction_ids:
             return result
         candidate = json.loads(result.record.definition_bytes)
@@ -781,6 +798,7 @@ def restage_routine_reactions(
             registry,
             semantic,
             labels,
+            capability_results,
         )
     except StagingFailure as failure:
         if (failure.object_kind, failure.object_id) in {
@@ -917,6 +935,7 @@ def restage_routine_reactions_with_invalidated(
     invalidated_profile_ids: frozenset[str],
     readded_reaction_ids: frozenset[str] = frozenset(),
     prior_generation_ids: Mapping[str, str] = MappingProxyType({}),
+    capability_results: dict[str, dict[str, object]] | None = None,
 ) -> StagedRoutineReactions:
     """Retain invalidated active consumers while staging edited and valid ones."""
     archive = json.loads(stored.definition_bytes)
@@ -954,6 +973,7 @@ def restage_routine_reactions_with_invalidated(
         renamed_reaction_ids,
         readded_reaction_ids,
         prior_generation_ids,
+        capability_results,
     )
     staged = json.loads(valid.record.definition_bytes)
     valid_definitions = {item["reaction_id"]: item for item in staged["definitions"]}

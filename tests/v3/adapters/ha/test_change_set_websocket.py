@@ -101,6 +101,78 @@ def _request(message_id, edit, *, edits=None):
     }
 
 
+@pytest.mark.spec("CA4-245/S39")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("power,required", [(True, True), (False, False)])
+async def test_reaction_validation_exposes_member_guard_capabilities(monkeypatch, power, required):
+    from tests.v3.support.first_start_builders import routine_change_set, sample_states
+
+    handler, hass = _registered(monkeypatch)
+    hass.states = sample_states()
+    edits = routine_change_set(power=power)["edits"]
+    reaction = next(edit for edit in edits if edit["object_kind"] == "reaction")
+    connection = _Connection()
+    await handler(hass, connection, _request(20, reaction, edits=edits))
+    result = connection.results[0][1]
+    assert result["errors"] == []
+    assert result["permitted_guard_capabilities"] == [
+        {"capability_id": "ambient_dark", "version": "1"},
+        {"capability_id": "occupancy", "version": "1"},
+    ]
+    assert result["required_guard_capabilities"] == (
+        [
+            {
+                "capability": {"capability_id": "occupancy", "version": "1"},
+                "default_binding": {
+                    "capability": {"capability_id": "occupancy", "version": "1"},
+                    "canonical_binding": {
+                        "fact_type": "occupancy",
+                        "where": {
+                            "scope": "casa",
+                            "room_id": None,
+                            "zone_id": None,
+                            "room_ids": None,
+                        },
+                    },
+                },
+            }
+        ]
+        if required
+        else []
+    )
+
+
+@pytest.mark.spec("CA4-245/S39")
+@pytest.mark.asyncio
+async def test_reaction_guard_capabilities_survive_profile_error_but_not_member_error(monkeypatch):
+    from tests.v3.support.first_start_builders import routine_change_set, sample_states
+
+    handler, hass = _registered(monkeypatch)
+    hass.states = sample_states()
+    edits = routine_change_set(power=True)["edits"]
+    reaction = next(edit for edit in edits if edit["object_kind"] == "reaction")
+    profile = next(edit for edit in edits if edit["object_kind"] == "guard_profile")
+    profile["payload"]["bindings"] = []
+    connection = _Connection()
+    await handler(hass, connection, _request(21, reaction, edits=edits))
+    result = connection.results[-1][1]
+    assert (
+        result["errors"][0]["field_path"] == "/canonical_descriptor_configuration/guard_profile_id"
+    )
+    assert result["required_guard_capabilities"][0]["capability"]["capability_id"] == "occupancy"
+    assert len(result["permitted_guard_capabilities"]) == 2
+    reaction["payload"]["canonical_descriptor_configuration"]["bundle"][0]["actuator_id"] = (
+        "missing"
+    )
+    await handler(hass, connection, _request(22, reaction, edits=edits))
+    result = connection.results[-1][1]
+    assert result["errors"][0]["field_path"].startswith(
+        "/canonical_descriptor_configuration/bundle/0"
+    )
+    assert "required_guard_capabilities" not in result
+    assert "permitted_guard_capabilities" not in result
+
+
 @pytest.mark.asyncio
 async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
     handler, hass = _registered(monkeypatch, areas={"area-living": SimpleNamespace(name="Living")})

@@ -141,6 +141,7 @@ def stage_change_set_preview(
     retained_roots: RetainedReactionRoots | None = None,
     bootstrap_impact_entries: tuple[ComposedImpactEntry, ...] = (),
     bootstrap_layer4_generation_id: str | None = None,
+    capability_results: dict[str, dict[str, object]] | None = None,
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
@@ -238,7 +239,9 @@ def stage_change_set_preview(
         )
     )
     if stored_layer5 is None:
-        layer5 = stage_routine_reactions(layer5_edits, registry, semantic, labels).record
+        layer5 = stage_routine_reactions(
+            layer5_edits, registry, semantic, labels, capability_results
+        ).record
     elif invalidated:
         invalidated_consumers = layer5_invalidations(invalidated)
         layer5 = restage_routine_reactions_with_invalidated(
@@ -254,6 +257,7 @@ def stage_change_set_preview(
             invalidated_consumers.guard_profiles,
             readded_reaction_ids,
             roots.reactions,
+            capability_results,
         ).record
     else:
         layer5 = restage_routine_reactions(
@@ -267,6 +271,7 @@ def stage_change_set_preview(
             renamed_reaction_ids,
             readded_reaction_ids,
             roots.reactions,
+            capability_results,
         ).record
     layer6_generation, layer6, _ = stage_layer6_recipients(
         frozenset(registry.persons.by_person_id),

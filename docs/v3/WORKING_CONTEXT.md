@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `73f89b16`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `1049b944`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -126,12 +126,37 @@ HEAD changes.
 - NAV-2: full-page Goal steps, one nested stack, and an in-memory open draft
   that survives Exit and navigation; validator-based discard keeps shared edits.
   Panel only; no Home Assistant or persisted contract changed.
+- NAV-3: Reaction edit validation returns member-derived required and permitted
+  guard capabilities; Conditions applies compatible place profiles, edits required
+  and optional bindings, and stages revalidation of shared users. No stored or
+  runtime authority contract changed.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — NAV-2-FIX (CA4-245), complete (2026-12-14)
+## Current slice — NAV-3 (CA4-245), complete (2026-12-14)
+
+Base `21ef693b`, planning `1049b944`. Changed Layer-5 staging and websocket
+validation, Conditions panel and locales, Python/Node scenario tests, built panel,
+and CA4 reconciliation. Focused Python: 10 passed; Node: 290 passed; build passed.
+Final V3 gate: 6,415 passed, 2 skipped; Ruff format/check, mypy, economy, diff
+check and compound decisions passed. CA4-245 marker coverage is informational;
+S1–S18 and S20–S38 are uncovered by its Python scanner, with Node tests for the
+in-scope panel scenarios. C-08 mutmut not run: changed staging functions generate
+1,784 mutants, above the 300 limit. No unresolved decision or spec question.
+`npm run e2e` not run as directed. Next: separate E2E run, then GC-1 in a new
+chat. Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`.
+
+Spec digest: L8 §6.2 returns required and permitted guard capabilities from L5
+staging when descriptor and members validate, even with other errors. L8 §6.5
+applies compatible-only place profile prefill after the first permitted result;
+Conditions lists locked required and checked optional capabilities from the
+binding variants, stages add/replace on changes, and revalidates shared users.
+L8 §6.6 keeps producer choices unfiltered and requires an empty Fusion threshold.
+
+## Previous slice — NAV-2-FIX (CA4-245), complete (2026-12-14)
 
 Base `42ba92c2`, planning `73f89b16`. Changed panel source, Node regressions,
 built panel bundle/build record and this handoff. The three regressions failed

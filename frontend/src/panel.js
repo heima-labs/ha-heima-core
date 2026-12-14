@@ -524,13 +524,13 @@ class HeimaV3Panel extends LitElement {
     return ['goal', ...(draft.otherAutomation ? ['settings'] : needs.map(need =>
       need.kind === 'channel' ? this._goalNeedMember(need, draft).action_intent
         : need.fact_ref?.fact_type || 'fact_type')),
-    ...(draft.otherAutomation ? [] : ['conditions']), 'review'];
+    'conditions', 'review'];
   }
 
   _firstIncompleteGoalStep() {
     const draft = this._draft?.goalLabel ? this._draft : this._openGoalDraft;
     if (!draft) return 0;
-    if (draft.otherAutomation) return 1;
+    if (draft.otherAutomation) return draft.guardCapabilities ? 2 : 1;
     const index = this._goalStepNeeds(draft).findIndex(need => !this._goalStepDone(need, draft));
     if (index >= 0) return index + 1;
     return this._goalStepNeeds(draft).length + 1;
@@ -1456,10 +1456,119 @@ class HeimaV3Panel extends LitElement {
     try {
       const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
         edit, change_set: changeSet(this._baseGeneration, edits)});
-      if (serial === this._validateSerial) this._errors = response.errors;
+      if (serial === this._validateSerial) {
+        this._errors = response.errors;
+        if (draft.goalLabel && draft.kind === 'reaction')
+          this._receiveGoalGuardCapabilities(response);
+      }
     } catch {
       if (serial === this._validateSerial) this._validationUnavailable = true;
     }
+  }
+
+  _receiveGoalGuardCapabilities(response) {
+    const draft = this._draft;
+    if (!Array.isArray(response.permitted_guard_capabilities) ||
+        !Array.isArray(response.required_guard_capabilities)) {
+      this._draft = {...draft, guardCapabilities: null};
+      return;
+    }
+    const required = response.required_guard_capabilities;
+    const permitted = response.permitted_guard_capabilities;
+    const allowed = new Set(permitted.map(item => item.capability_id));
+    const subject = draft.payload.subject;
+    const profiles = candidateObjects('guard_profile', this._items, this._edits);
+    const place = this._goalPlaceKey(subject);
+    const compatible = profiles.filter(profile =>
+      this._goalPlaceKey(profile.definition?.subject) === place &&
+      (profile.definition?.bindings || []).every(binding =>
+        allowed.has(binding.capability.capability_id)));
+    const currentId = draft.payload.canonical_descriptor_configuration.guard_profile_id;
+    const ownCurrent = draft.guardCapabilities && (draft.stagedEditKeys || [])
+      .includes(`guard_profile\0${currentId}`);
+    const selected = ownCurrent ? compatible.find(profile => profile.id === currentId)
+      : compatible.length === 1 ? compatible[0] : null;
+    let profileId = selected?.id;
+    let nextEdits = this._edits;
+    let created = false;
+    if (!profileId) {
+      const taken = new Set(profiles.map(profile => profile.id));
+      const placeId = subject.scope === 'room' ? subject.room_id
+        : subject.scope === 'zone' ? subject.zone_id : 'casa';
+      const base = `${placeId}_guards`;
+      profileId = base;
+      for (let suffix = 2; taken.has(profileId); suffix++) profileId = `${base}_${suffix}`;
+      const definition = {guard_profile_id: profileId, subject: structuredClone(subject),
+        bindings: required.map(item => item.default_binding).filter(Boolean)};
+      nextEdits = putEdit(nextEdits, makeEdit('guard_profile', profileId, definition));
+      created = true;
+    }
+    if (currentId && currentId !== profileId) {
+      const old = nextEdits.find(edit => edit.object_kind === 'guard_profile' &&
+        edit.object_id === currentId && edit.operation === 'add');
+      if (old && !nextEdits.some(edit => edit.object_kind === 'reaction' &&
+        edit.object_id !== draft.id &&
+        edit.payload?.canonical_descriptor_configuration?.guard_profile_id === currentId))
+        nextEdits = discardEdit(nextEdits, old);
+    }
+    const configuration = {...draft.payload.canonical_descriptor_configuration,
+      guard_profile_id: profileId};
+    const profile = candidateObjects('guard_profile', this._items, nextEdits)
+      .find(item => item.id === profileId)?.definition;
+    const previous = draft.conditionsProfile;
+    const bindings = previous?.guard_profile_id === profileId
+      ? structuredClone(previous.bindings) : structuredClone(profile?.bindings || []);
+    for (const item of required) {
+      if (!bindings.some(binding =>
+        binding.capability.capability_id === item.capability.capability_id)) {
+        const variant = this._conditionVariants().find(row =>
+          row.variant === item.capability.capability_id);
+        const binding = item.default_binding || variant?.default;
+        if (binding) bindings.push(structuredClone(binding));
+      }
+    }
+    bindings.sort((a, b) => a.capability.capability_id.localeCompare(b.capability.capability_id));
+    const stagedEditKeys = [...new Set([...(draft.stagedEditKeys || []),
+      ...(created ? [`guard_profile\0${profileId}`] : [])])]
+      .filter(key => key !== `guard_profile\0${currentId}` || currentId === profileId ||
+        nextEdits.some(edit => this._goalEditKey(edit) === key));
+    this._edits = nextEdits;
+    this._draft = {...draft,
+      payload: {...draft.payload, canonical_descriptor_configuration: configuration},
+      guardCapabilities: {required, permitted}, stagedEditKeys,
+      guardUsers: currentId === profileId ? draft.guardUsers : [],
+      conditionsProfile: {...structuredClone(profile || {}), guard_profile_id: profileId,
+        subject: structuredClone(subject), bindings}};
+    this._openGoalDraft = this._draft;
+    if (!created && (this._items.guard_profile || []).some(item => item.object_id === profileId) &&
+      !draft.guardUsersLoadedFor?.includes(profileId))
+      this._loadGoalProfileUsers(profileId);
+    if (currentId !== profileId) this._validateDraft();
+  }
+
+  _conditionVariants() {
+    return this._formSchemas?.guard_profile?.fields?.find(field =>
+      field.field_path === '/bindings')?.item_fields?.[0]?.variants || [];
+  }
+
+  async _loadGoalProfileUsers(profileId) {
+    const draft = this._draft;
+    this._draft = {...draft, guardUsersLoadedFor: [...(draft.guardUsersLoadedFor || []), profileId]};
+    this._openGoalDraft = this._draft;
+    try {
+      const result = await this.hass.callWS({type: 'heima/v3/objects/get',
+        object_kind: 'guard_profile', object_id: profileId});
+      if (result.composed_generation_id !== this._baseGeneration ||
+        this._draft?.payload.canonical_descriptor_configuration.guard_profile_id !== profileId) return;
+      this._draft = {...this._draft, guardUsers: (result.object?.used_by || [])
+        .filter(id => id !== this._draft.payload.reaction_id)};
+      this._openGoalDraft = this._draft;
+    } catch { /* The Conditions step can still stage the profile. */ }
+  }
+
+  _setConditionProfile(profile) {
+    this._draft = {...this._draft, conditionsProfile: profile};
+    this._openGoalDraft = this._draft;
   }
 
   async _loadDraftNeed() {
@@ -2014,16 +2123,19 @@ class HeimaV3Panel extends LitElement {
 
   _finishProducerFlow(fusion) {
     const {consumer, path} = this._producerFlow;
-    let payload = setPayloadField(consumer.payload, path, fusion.produces);
+    const condition = consumer.goalLabel && path.startsWith('/bindings/');
+    let payload = setPayloadField(condition ? consumer.conditionsProfile : consumer.payload,
+      path, fusion.produces);
     payload = setPayloadField(payload, path.replace(/\/fact_type$/, '/where'), fusion.where);
     this._popNested();
     if (this._producerFlow) this._popNested();
-    this._draft = {...consumer, payload};
-    if (consumer.goalLabel) this._goalStep += 1;
+    this._draft = condition ? {...consumer, conditionsProfile: payload} : {...consumer, payload};
+    if (consumer.goalLabel && !condition) this._goalStep += 1;
+    if (condition) this._openGoalDraft = this._draft;
     this._addedToConsumer = this._t('added_to_consumer',
       {object: fusion.display_name || fusion.produces});
     this._errors = [];
-    this._validateDraft();
+    if (!condition) this._validateDraft();
   }
 
   _cancelProducerFlow() {
@@ -2409,7 +2521,8 @@ class HeimaV3Panel extends LitElement {
   }
 
   _setSchemaField(path, raw, field) {
-    const current = this._draft.payload;
+    const condition = path.startsWith('/bindings/') && this._draft?.goalLabel;
+    const current = condition ? this._draft.conditionsProfile : this._draft.payload;
     let payload;
     if (field.choice_values) {
       const index = field.choices.indexOf(raw);
@@ -2432,7 +2545,8 @@ class HeimaV3Panel extends LitElement {
     } else {
       payload = setPayloadField(current, path, raw);
     }
-    this._setDraftPayload(path, payload);
+    if (condition) this._setConditionProfile(payload);
+    else this._setDraftPayload(path, payload);
   }
 
   _renderSchemaFields(fields, value, prefix = '', advancedMode = false, parentName = '', mapValue = false,
@@ -2552,12 +2666,14 @@ class HeimaV3Panel extends LitElement {
   }
 
   _replaceSchemaValue(path, value) {
-    const payload = structuredClone(this._draft.payload);
+    const condition = path.startsWith('/bindings/') && this._draft?.goalLabel;
+    const payload = structuredClone(condition ? this._draft.conditionsProfile : this._draft.payload);
     const parts = path.slice(1).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
     let parent = payload;
     for (const part of parts.slice(0, -1)) parent = parent[part];
     parent[parts.at(-1)] = structuredClone(value);
-    this._setDraftPayload(path, payload);
+    if (condition) this._setConditionProfile(payload);
+    else this._setDraftPayload(path, payload);
   }
 
   _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`),
@@ -3291,22 +3407,135 @@ class HeimaV3Panel extends LitElement {
   }
 
   _goalConditionsDone(draft = this._draft) {
-    const required = draft?.goal?.required_guard_bindings || [];
-    const id = draft?.payload.canonical_descriptor_configuration?.guard_profile_id;
-    const profile = candidateObjects('guard_profile', this._items, this._edits)
-      .find(item => item.id === id)?.definition;
-    return required.every(binding => profile?.bindings?.some(item =>
-      item.capability?.capability_id === binding.capability?.capability_id));
+    if (!draft?.guardCapabilities) return false;
+    const bindings = draft.conditionsProfile?.bindings || [];
+    const hasRequirement = fields => fields?.some(field => field.requirement ||
+      hasRequirement(field.item_fields));
+    return draft.guardCapabilities.required.every(item => bindings.some(binding =>
+      binding.capability?.capability_id === item.capability.capability_id)) &&
+      bindings.every(binding => binding.canonical_binding?.fact_type &&
+        binding.canonical_binding?.where?.scope &&
+        (!hasRequirement(this._conditionVariants().find(item =>
+          item.variant === binding.capability.capability_id)?.item_fields) ||
+          this._conditionProducer(binding)));
+  }
+
+  _goalConditionsChanged(draft = this._draft) {
+    const profile = draft?.conditionsProfile;
+    if (!profile) return false;
+    const prior = candidateObjects('guard_profile', this._items, this._edits)
+      .find(item => item.id === profile.guard_profile_id)?.definition;
+    return JSON.stringify(prior) !== JSON.stringify(profile);
+  }
+
+  _toggleGoalCondition(capabilityId, checked) {
+    if (!this._draft.guardCapabilities || this._draft.guardCapabilities.required.some(item =>
+      item.capability.capability_id === capabilityId)) return;
+    const profile = structuredClone(this._draft.conditionsProfile);
+    if (checked) {
+      const variant = this._conditionVariants().find(item => item.variant === capabilityId);
+      if (variant && !profile.bindings.some(binding =>
+        binding.capability.capability_id === capabilityId))
+        profile.bindings.push(structuredClone(variant.default));
+    } else profile.bindings = profile.bindings.filter(binding =>
+      binding.capability.capability_id !== capabilityId);
+    profile.bindings.sort((a, b) => a.capability.capability_id.localeCompare(b.capability.capability_id));
+    this._setConditionProfile(profile);
+  }
+
+  async _stageGoalConditions() {
+    if (!this._goalConditionsDone()) return;
+    const profile = this._draft.conditionsProfile;
+    const active = (this._items.guard_profile || []).find(item => item.object_id === profile.guard_profile_id);
+    const pending = this._edits.find(edit => edit.object_kind === 'guard_profile' &&
+      edit.object_id === profile.guard_profile_id);
+    const changed = this._goalConditionsChanged();
+    if (changed || pending?.operation === 'add') {
+      const edit = pending?.operation === 'add' || !active
+        ? makeEdit('guard_profile', profile.guard_profile_id, profile)
+        : savedEdit(active, 'replace', profile);
+      let edits = putEdit(this._edits, edit);
+      const stagedEditKeys = new Set([...(this._draft.stagedEditKeys || []),
+        this._goalEditKey(edit)]);
+      if (changed && (this._draft.guardUsers || []).length) {
+        try {
+          const users = await Promise.all(this._draft.guardUsers.map(object_id =>
+            this.hass.callWS({type: 'heima/v3/objects/get', object_kind: 'reaction', object_id})));
+          if (users.some(result => result.composed_generation_id !== this._baseGeneration ||
+            !result.object)) throw new Error('Stale Reaction');
+          for (const result of users) {
+            const adoption = savedEdit(result.object, 'replace', result.object.definition);
+            edits = putEdit(edits, adoption);
+            stagedEditKeys.add(this._goalEditKey(adoption));
+          }
+        } catch { this._validationUnavailable = true; return; }
+      }
+      try {
+        const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+          edit, change_set: changeSet(this._baseGeneration, edits)});
+        if (response.errors.length) { this._errors = response.errors; return; }
+      } catch { this._validationUnavailable = true; return; }
+      this._edits = edits;
+      this._draft = {...this._draft, stagedEditKeys: [...stagedEditKeys]};
+      this._openGoalDraft = this._draft;
+    }
+    this._goalStep += 1;
+  }
+
+  _conditionProducer(binding) {
+    const factType = binding.canonical_binding?.fact_type;
+    const where = binding.canonical_binding?.where;
+    if (!factType || !where) return null;
+    for (const kind of ['sensor', 'fusion_rule']) {
+      const producer = candidateObjects(kind, this._items, this._edits).find(item =>
+        (kind === 'sensor' ? item.definition?.fact_type : item.definition?.produces) === factType &&
+        this._goalPlaceKey(item.definition?.where) === this._goalPlaceKey(where));
+      if (producer) return {...producer, kind};
+    }
+    return null;
   }
 
   _renderGoalConditions() {
-    const required = this._draft.goal?.required_guard_bindings || [];
+    const required = this._draft.guardCapabilities?.required || [];
+    const requiredIds = new Set(required.map(item => item.capability.capability_id));
+    const bindings = this._draft.conditionsProfile?.bindings || [];
+    const variants = this._conditionVariants();
     return html`<section class="goal-conditions"><h3>${this._t('goal_step_conditions')}</h3>
       <p>${this._t('goal_conditions_intro')}</p>
-      ${required.map(binding => html`<p><ha-checkbox .checked=${true} disabled></ha-checkbox>
-        ${this._t(`choice.capability.${binding.capability.capability_id}`) ||
-          binding.capability.capability_id} · ${this._t('goal_required_by_goal')}</p>`)}
-      <ha-button class="primary" @click=${() => { this._goalStep += 1; }}
+      ${variants.map(variant => {
+        const id = variant.variant;
+        const index = bindings.findIndex(binding => binding.capability.capability_id === id);
+        const binding = bindings[index];
+        const locked = requiredIds.has(id);
+        const producer = binding && this._conditionProducer(binding);
+        return html`<div class="condition"><label><ha-checkbox .checked=${index >= 0}
+          ?disabled=${locked || !this._draft.guardCapabilities}
+          @change=${event => this._toggleGoalCondition(id, event.target.checked)}
+          ></ha-checkbox>${this._t(`choice.capability.${id}`) || id}
+          ${locked ? ` · ${this._t('goal_required_by_goal')}` : ''}</label>
+          ${binding ? html`${this._renderSchemaFields((variant.item_fields || []).filter(field =>
+            field.field_path !== '/capability'), binding,
+            `/bindings/${index}`, false, 'binding')}
+            ${this._errors.filter(error => error.object_kind === 'guard_profile' &&
+              error.field_path?.startsWith(`/bindings/${index}`)).map(error =>
+              html`<p role="alert">${this._errorText(error)}</p>`)}
+            ${producer ? html`<p>${this._objectName(producer.kind, producer.definition, producer.id)}
+              ${producer.kind === 'fusion_rule' ? html` · ${this._t('goal_producer_threshold')}: ${
+                producer.definition.strategy?.configuration?.entry_threshold ?? ''} / ${
+                producer.definition.strategy?.configuration?.exit_threshold ?? ''}` : ''}
+              <ha-button @click=${() => this._navigate('devices', producer.kind, producer.id)}
+                >${this._t('open_related')}</ha-button></p>` : ''}` : ''}</div>`;
+      })}
+      ${this._goalConditionsChanged() && (this._draft.guardUsers || []).length
+        ? html`<p>${this._t('goal_conditions_shared',
+        {names: this._draft.guardUsers.map(id => this._objectName('reaction',
+          (this._items.reaction || []).find(item => item.object_id === id)?.definition, id))
+          .join(', ')})}</p>` : ''}
+      ${this._errors.filter(error => error.object_kind === 'guard_profile' &&
+        !error.field_path?.startsWith('/bindings/')).map(error =>
+        html`<p role="alert">${this._errorText(error)} ${error.field_path || ''}</p>`)}
+      <ha-button class="primary" ?disabled=${!this._goalConditionsDone()}
+        @click=${() => this._stageGoalConditions()}
         >${this._t('goal_step_next')}</ha-button>
       <ha-button @click=${() => { this._goalStep -= 1; }}>${this._t('goal_back')}</ha-button>
     </section>`;

@@ -71,6 +71,30 @@ function goalDraftPanel() {
   return instance;
 }
 
+const home = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+const occupancy = {capability: {capability_id: 'occupancy', version: '1'},
+  canonical_binding: {fact_type: 'occupancy', where: home}};
+const dark = {capability: {capability_id: 'ambient_dark', version: '1'},
+  canonical_binding: {fact_type: null, where: {scope: 'room', room_id: 'kitchen'}}};
+
+function conditionPanel() {
+  const instance = goalDraftPanel();
+  instance._goalStep = 0;
+  instance._draft.id = 'new_reaction';
+  instance._draft.stagedEditKeys = [];
+  instance._draft.payload.canonical_descriptor_configuration.guard_profile_id = null;
+  instance._formSchemas.guard_profile = {fields: [{field_path: '/bindings', item_fields: [
+    {variants: [{variant: 'occupancy', default: occupancy, item_fields: []},
+      {variant: 'ambient_dark', default: dark, item_fields: [{field_path: '/canonical_binding',
+        widget: 'object', item_fields: [{field_path: '/fact_type', widget: 'choice',
+          choices: ['room_signal.dark_kitchen'], choice_values: [{'/fact_type':
+            'room_signal.dark_kitchen', '/where': {scope: 'room', room_id: 'kitchen'}}],
+          requirement: {fusion: {strategy_id: 'numeric.hysteresis_condition.v1'},
+            fact_type: 'room_signal.dark_kitchen'}}]}]}]}]}]};
+  instance._draft.goalLabel = 'Light goal';
+  return instance;
+}
+
 test('CA4-245/S1/S17: New goal opens the full page with one Reaction entry', () => {
   const instance = panel();
   instance._descriptors = [{reaction_descriptor_id: 'light', version: '1',
@@ -292,7 +316,7 @@ test('CA4-245/S16: an other automation has Settings and shows subject validator 
     object_id: 'weather_goal', field_path: '/subject', code: 'invalid_value', params: {}}]});
   instance._selectGoalChoice({descriptor, place: instance._goalPlace});
   instance._startSelectedGoal();
-  assert.deepEqual(instance._goalStepTokens(), ['goal', 'settings', 'review']);
+  assert.deepEqual(instance._goalStepTokens(), ['goal', 'settings', 'conditions', 'review']);
   instance._draft.payload.reaction_id = 'weather_goal';
   await instance._validateDraft();
   assert.match(markup(instance._renderReactionFields()), /Subject.*This value is invalid/s);
@@ -364,14 +388,165 @@ test('CA4-245/S10: Review has Change rows, visible names and a closed Advanced s
 
 test('CA4-245 Conditions: required bindings are locked and done only when present', () => {
   const instance = goalDraftPanel();
-  const binding = {capability: {capability_id: 'occupancy', version: '1'}};
-  instance._draft.goal = {required_guard_bindings: [binding]};
+  const binding = {capability: {capability_id: 'occupancy', version: '1'},
+    canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa'}}};
+  instance._formSchemas.guard_profile = {fields: [{field_path: '/bindings', item_fields: [
+    {variants: [{variant: 'occupancy', item_fields: [], default: binding}]}]}]};
+  instance._draft.guardCapabilities = {required: [{capability: binding.capability,
+    default_binding: binding}], permitted: [binding.capability]};
   instance._draft.payload.canonical_descriptor_configuration.guard_profile_id = 'kitchen_guards';
-  instance._items.guard_profile = [{object_id: 'kitchen_guards', definition: {bindings: []}}];
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: []};
   assert.equal(instance._goalConditionsDone(), false);
   assert.match(markup(instance._renderGoalConditions()), /Someone is home.*Required by the goal/s);
-  instance._items.guard_profile[0].definition.bindings = [binding];
+  instance._draft.conditionsProfile.bindings = [binding];
   assert.equal(instance._goalConditionsDone(), true);
+});
+
+test('CA4-245/S5/S6/S39: validation locks required bindings and leaves invalid members undone', () => {
+  const instance = conditionPanel();
+  instance._receiveGoalGuardCapabilities({errors: [],
+    required_guard_capabilities: [{capability: occupancy.capability, default_binding: occupancy}],
+    permitted_guard_capabilities: [occupancy.capability, dark.capability]});
+  assert.equal(instance._draft.conditionsProfile.bindings[0].capability.capability_id, 'occupancy');
+  assert.equal(instance._goalConditionsDone(), true);
+  const view = markup(instance._renderGoalConditions());
+  assert.match(view, /Someone is home.*Required by the goal/s);
+  assert.match(view, /It is dark enough/);
+  instance._toggleGoalCondition('ambient_dark', true);
+  assert.equal(instance._goalConditionsDone(), false);
+  assert.match(markup(instance._renderGoalConditions()), /room_signal.dark_kitchen/);
+  instance._receiveGoalGuardCapabilities({errors: [{field_path: '/bundle/0'}]});
+  assert.equal(instance._goalConditionsDone(), false);
+  assert.doesNotMatch(markup(instance._renderGoalConditions()), /Required by the goal/);
+});
+
+test('CA4-245/S34/S35/S38: other automations get place profiles only after compatible validation', () => {
+  const instance = conditionPanel();
+  instance._draft.otherAutomation = true;
+  instance._draft.payload.subject = home;
+  instance._items.guard_profile = [{object_id: 'casa_guards', definition: {subject: home,
+    bindings: [{capability: {capability_id: 'thermal_bounds', version: '1'}}]}}];
+  assert.deepEqual(instance._goalStepTokens(), ['goal', 'settings', 'conditions', 'review']);
+  assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id, null);
+  instance._receiveGoalGuardCapabilities({errors: [], required_guard_capabilities: [],
+    permitted_guard_capabilities: []});
+  assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id,
+    'casa_guards_2');
+  assert.deepEqual(instance._draft.conditionsProfile.bindings, []);
+  assert.equal(instance._goalConditionsDone(), true);
+  const zone = conditionPanel();
+  zone._draft.otherAutomation = true;
+  zone._draft.payload.subject = {scope: 'zone', zone_id: 'piano_terra'};
+  zone._receiveGoalGuardCapabilities({errors: [], required_guard_capabilities: [],
+    permitted_guard_capabilities: []});
+  assert.equal(zone._draft.conditionsProfile.guard_profile_id, 'piano_terra_guards');
+});
+
+test('CA4-245/S38: incompatible goal prefill is replaced and its unused add is discarded', () => {
+  const instance = conditionPanel();
+  instance._draft.payload.canonical_descriptor_configuration.guard_profile_id = 'kitchen_guards';
+  instance._draft.stagedEditKeys = ['guard_profile\0kitchen_guards'];
+  instance._edits = [{object_kind: 'guard_profile', object_id: 'kitchen_guards',
+    operation: 'add', payload: {guard_profile_id: 'kitchen_guards',
+      subject: {scope: 'room', room_id: 'kitchen'}, bindings: [{capability:
+        {capability_id: 'thermal_bounds', version: '1'}}]}}];
+  instance._receiveGoalGuardCapabilities({errors: [],
+    required_guard_capabilities: [{capability: occupancy.capability, default_binding: occupancy}],
+    permitted_guard_capabilities: [occupancy.capability]});
+  assert.equal(instance._draft.conditionsProfile.guard_profile_id, 'kitchen_guards_2');
+  assert.equal(instance._edits.some(edit => edit.object_id === 'kitchen_guards'), false);
+  assert.equal(instance._edits.some(edit => edit.object_id === 'kitchen_guards_2'), true);
+});
+
+test('CA4-245/S36/S37: changing members retains old required bindings as optional', () => {
+  const instance = conditionPanel();
+  const thermal = {capability: {capability_id: 'thermal_bounds', version: '1'},
+    default_binding: null};
+  instance._formSchemas.guard_profile.fields[0].item_fields[0].variants.push({
+    variant: 'thermal_bounds', default: {capability: thermal.capability,
+      canonical_binding: {fact_type: null, where: home}}, item_fields: []});
+  instance._receiveGoalGuardCapabilities({errors: [],
+    required_guard_capabilities: [thermal], permitted_guard_capabilities: [thermal.capability]});
+  assert.equal(instance._goalConditionsDone(), false);
+  assert.match(markup(instance._renderGoalConditions()), /thermal_bounds.*Required by the goal/s);
+  instance._receiveGoalGuardCapabilities({errors: [], required_guard_capabilities: [],
+    permitted_guard_capabilities: [thermal.capability]});
+  assert.equal(instance._draft.conditionsProfile.bindings.length, 1);
+  assert.doesNotMatch(markup(instance._renderGoalConditions()), /Required by the goal/);
+});
+
+test('CA4-245/S6: choosing a Sensor opens Fusion with empty threshold decisions', async () => {
+  const instance = conditionPanel();
+  instance._goalStep = 2;
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: [dark]};
+  instance._formSchemas.fusion_rule = {fields: []};
+  instance.hass.callWS = async () => [];
+  instance._startProducerFlow('/bindings/0/canonical_binding/fact_type',
+    {fact_type: 'room_signal.dark_kitchen', location_kinds: ['room'],
+      fusion: {strategy_id: 'numeric.hysteresis_condition.v1', parameters: {direction: 'below'}}});
+  instance._startFusionProducer({fact_type: 'illuminance', where: {scope: 'room', room_id: 'kitchen'},
+    unit: 'lx'});
+  assert.equal(instance._draft.payload.strategy.configuration.entry_threshold, null);
+  assert.equal(instance._draft.payload.strategy.configuration.exit_threshold, null);
+  assert.ok(instance._draft.requiredDecisions.includes('/strategy/configuration/entry_threshold'));
+  instance._finishProducerFlow({produces: 'room_signal.dark_kitchen',
+    where: {scope: 'room', room_id: 'kitchen'}});
+  assert.equal(instance._draft.conditionsProfile.bindings[0].canonical_binding.fact_type,
+    'room_signal.dark_kitchen');
+  assert.equal(instance._goalStep, 2);
+});
+
+test('CA4-245/S7: chosen Fusion threshold is read only and links to its page', () => {
+  const instance = conditionPanel();
+  instance._draft.guardCapabilities = {required: [], permitted: [dark.capability]};
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: [{...dark,
+    canonical_binding: {fact_type: 'room_signal.dark_kitchen',
+      where: {scope: 'room', room_id: 'kitchen'}}}]};
+  instance._items.fusion_rule = [{object_id: 'kitchen_dark', definition: {
+    produces: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'},
+    strategy: {configuration: {entry_threshold: 20, exit_threshold: 30}}}}];
+  const view = markup(instance._renderGoalConditions());
+  assert.match(view, /Threshold: 20 \/ 30.*Open/s);
+});
+
+test('CA4-245/S8/S28: shared profile change stages one replace and linked revalidations', async () => {
+  const instance = conditionPanel();
+  instance._items.guard_profile = [{object_kind: 'guard_profile', object_id: 'kitchen_guards',
+    owner_layer: 'layer5', fingerprint: 'profile-fp', definition: {guard_profile_id: 'kitchen_guards',
+      subject: {scope: 'room', room_id: 'kitchen'}, bindings: [occupancy]}}];
+  instance._draft.payload.canonical_descriptor_configuration.guard_profile_id = 'kitchen_guards';
+  instance._draft.guardCapabilities = {required: [{capability: occupancy.capability,
+    default_binding: occupancy}], permitted: [occupancy.capability, dark.capability]};
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards',
+    subject: {scope: 'room', room_id: 'kitchen'}, bindings: [occupancy, {...dark,
+      canonical_binding: {fact_type: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'}}}]};
+  instance._items.fusion_rule = [{object_id: 'kitchen_dark', definition: {
+    produces: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'}}}];
+  instance._draft.guardUsers = ['r1', 'r2'];
+  instance.hass.callWS = async request => request.type === 'heima/v3/objects/get'
+    ? {composed_generation_id: 'g1', object: {object_kind: 'reaction', object_id: request.object_id,
+      owner_layer: 'layer5', fingerprint: `${request.object_id}-fp`,
+      definition: {reaction_id: request.object_id}}} : {errors: []};
+  await instance._stageGoalConditions();
+  assert.equal(instance._edits.filter(edit => edit.object_kind === 'guard_profile').length, 1);
+  assert.equal(instance._edits.filter(edit => edit.object_kind === 'reaction').length, 2);
+  assert.equal(instance._edits.every(edit => edit.operation === 'replace'), true);
+  assert.deepEqual(new Set(instance._draft.stagedEditKeys), new Set([
+    'guard_profile\0kitchen_guards', 'reaction\0r1', 'reaction\0r2']));
+  assert.equal(instance._goalStep, 1);
+});
+
+test('CA4-245/S9: unchanged active profile adds no edit', async () => {
+  const instance = conditionPanel();
+  const profile = {guard_profile_id: 'kitchen_guards',
+    subject: {scope: 'room', room_id: 'kitchen'}, bindings: [occupancy]};
+  instance._items.guard_profile = [{object_id: 'kitchen_guards', definition: profile}];
+  instance._draft.guardCapabilities = {required: [{capability: occupancy.capability,
+    default_binding: occupancy}], permitted: [occupancy.capability]};
+  instance._draft.conditionsProfile = structuredClone(profile);
+  await instance._stageGoalConditions();
+  assert.deepEqual(instance._edits, []);
+  assert.equal(instance._goalStep, 1);
 });
 
 test('CA4-245 popstate: back to Automations and forward to goal keep the draft', () => {

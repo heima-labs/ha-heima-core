@@ -53,6 +53,12 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                 "Committed configuration has not been restaged",
             )
             return
+        capability_results: dict[str, dict[str, object]] = {}
+        target = message["edit"]
+        target_reaction_id = None
+        if isinstance(target, dict):
+            if target.get("object_kind") == "reaction":
+                target_reaction_id = target.get("object_id")
         try:
             active = runtime.active_composition
             decoded = (
@@ -91,6 +97,7 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                         else frozenset()
                     ),
                     labels=reaction_descriptor_labels(),
+                    capability_results=capability_results,
                 )
             else:
                 stage_change_set_preview(
@@ -107,6 +114,7 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     retained_roots=await runtime.retained_reaction_roots(),
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                     labels=reaction_descriptor_labels(),
+                    capability_results=capability_results,
                 )
         except StaleChangeSetBase as stale:
             connection.send_error(message["id"], "conflict", str(stale))
@@ -117,9 +125,21 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     message["id"], "invalid_format", "Edit has no object reference"
                 )
                 return
-            connection.send_result(message["id"], {"errors": [failure.as_error().as_dict()]})
+            connection.send_result(
+                message["id"],
+                {
+                    "errors": [failure.as_error().as_dict()],
+                    **capability_results.get(cast(str, target_reaction_id), {}),
+                },
+            )
             return
-        connection.send_result(message["id"], {"errors": []})
+        connection.send_result(
+            message["id"],
+            {
+                "errors": [],
+                **capability_results.get(cast(str, target_reaction_id), {}),
+            },
+        )
 
     websocket_api.async_register_command(
         hass,
