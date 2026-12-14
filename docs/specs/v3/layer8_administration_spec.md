@@ -309,7 +309,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     `reactions/descriptors` for that place (§6.5 "Other automations").
   - **Needs.** One step per channel need intent and one per generated-producer need, as below; for an
     other automation, one `settings` step with the Reaction form's fields.
-  - **Conditions.** The guard profile step (§6.5 "Goal guard profile").
+  - **Conditions.** The guard profile step (§6.5 "Goal guard profile"), after the need steps or the
+    `settings` step (amended 2026-12-14).
   - **Review.** One row per step in house words, each with "Change", which opens that step; the
     names; the closed Advanced section; the notice that the automations start in trial
     (`notification_only`, Layer 5 §4.2) and that nothing changes before Apply. Its primary action is
@@ -574,6 +575,16 @@ leaving the page warns before losing it. Each edit is validated immediately by t
 staging validator and its errors are shown next to the field: a `StagingError` (Layer 0 §4.7, CA4-180) with a `field_path` beside that field, one with `field_path=None` at the top of the object's form. Editing the same object again
 replaces its edit.
 
+**Guard capabilities of a Reaction edit (CA4-245 amendment 11).** For a Reaction edit, the
+validation result also carries, from the same Layer 5 staging validator,
+`required_guard_capabilities`: the capabilities its current configuration requires (Layer 5 §3.2,
+the union of its member variants' sets), each `{capability: {capability_id, version},
+default_binding}`, where `default_binding` is the complete binding when the capability fixes one
+(§6.6 "Producer fields", `occupancy`) and `null` otherwise; and `permitted_guard_capabilities`: the
+capability refs its guard contract permits. Both are returned whenever the descriptor and the
+members validate, also when the edit has other errors, and are absent otherwise. The panel holds
+no copy of the guard contracts.
+
 **Active or pending `add` (CA4-230).** Where this specification offers, counts or finds objects
 that are "active or pending `add`", it means the objects of the candidate composition (§6.3): the
 active generation with the change set's edits applied. A pending `add` counts; a pending `replace`
@@ -777,7 +788,9 @@ class SuggestionKey:
 - **Other automations (CA4-245).** In the Goal step, "Other automations" lists, for the chosen place,
   every `reactions/descriptors` entry that `goals/list` does not offer there (for "Whole house" and
   a Zone, every entry). Choosing one opens the same goal flow with that place as subject and one
-  `settings` step holding the Reaction form's fields, each with its §6.6 "Create from an HA entity";
+  `settings` step holding the Reaction form's fields, each with its §6.6 "Create from an HA entity",
+  then the Conditions step (amended 2026-12-14); `guard_profile_id` is prefilled as for a goal
+  (§6.5 "Goal guard profile"), so it sits in the closed Advanced section (§6.6 "Advanced fields").
   `subject_validator` stays the authority and rejects a place it does not admit, next to the
   subject. There is no other entry point that creates a Reaction.
 - **Goal guard profile (CA4-239).** Choosing a goal prefills the Reaction's `guard_profile_id`. If
@@ -789,9 +802,29 @@ class SuggestionKey:
   (`required_guard_bindings`), so the panel holds no copy of the rule. A Room's existing profile is
   reused; if it lacks a required binding, the preview shows that error.
 
+  Amended 2026-12-14 (CA4-245 amendment 11). The rule applies to every place of the goal flow and to
+  an other automation: the place is the Room, the Zone or `casa`, and the added profile is
+  `<room_id>_guards`, `<zone_id>_guards` or `casa_guards` (same suffix rule) with that place as
+  subject, also when it has no binding. A profile is reused only when it is compatible with the
+  draft Reaction: every capability it binds is in the draft's `permitted_guard_capabilities`
+  (§6.2), as for a learned Reaction (§6.1, CA4-201); "exactly one" counts only compatible profiles.
+  The panel applies the rule to the draft's first validation result and again whenever that result
+  changes the compatibility; it then replaces the draft's `guard_profile_id` and, when it adds a
+  profile, discards the profile `add` it staged before, if no other edit references it. A
+  capability without a default binding gets no binding in the added profile: the Conditions step
+  shows its binding field.
+
   The goal flow's Conditions step (CA4-245) edits that profile, "Heima acts only when all these
   conditions are true":
-  - the required bindings are listed as locked ("required by the goal");
+  - the required bindings are listed as locked ("required by the goal"); they are the draft
+    Reaction's `required_guard_capabilities` (§6.2) for its current configuration (amended
+    2026-12-14). One with a default binding is bound to it; one without shows its binding field with
+    its producer choices and "Create from an HA entity", as a checked condition does. When a later
+    change of the draft (its members or settings) changes the set, the step follows it: a newly
+    required capability is listed locked, and one that is no longer required stays bound as a
+    checked optional condition, which the contract permits (Layer 5 §3.2). While the draft's
+    validation result carries no `required_guard_capabilities` (its members do not validate yet),
+    the step lists no required condition and is not done;
   - every other capability of the guard binding field's variants (§6.6 "Producer fields") is an
     optional condition with a checkbox; checking one shows its binding field in the step, with its
     producer choices and "Create from an HA entity" as a nested level; a Fusion rule the step
@@ -1792,7 +1825,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203); `used_by` reaction ids for a guard profile (CA4-207) and for an Actuator, the Reactions whose current configuration generation names it in a member (CA4-245) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
-| `change_set/validate_edit` | query | admin | owning layer's staging validator |
+| `change_set/validate_edit` | query | admin | owning layer's staging validator; for a Reaction, `required_guard_capabilities` and `permitted_guard_capabilities` (§6.2, CA4-245) |
 | `change_set/preview` | query | admin | Layer 0 §4.7 staging |
 | `change_set/apply` | command | admin | Layer 0 §4.7 commit |
 | `history/list`, `history/diff` | query | admin | Layer 0 manifests and generations, Layer 5 transitions, Layer 3 signal-artifact adoption and learning lifecycle transitions |
@@ -2051,6 +2084,15 @@ the target of the `system.health` notification (CA4-109).
   `device_sibling` is not selectable with them.
   "Dismiss all" on the group dismisses each key, and a light added to the area later appears in
   the group's count. `goals/list` for a Room id that does not exist returns "not found".
+- Conditions for other automations (CA4-245 amendment 11): with `casa_guards` active and binding one
+  capability, choosing `safety.weather_protection` for "Whole house" in "Other
+  automations" opens Goal, `settings`, Conditions and Review; its contract permits no capability,
+  so `casa_guards` is not reused and the change set gets `casa_guards_2` with no binding; the
+  Conditions step lists no required condition and the preview has no `guard_profile_incompatible`.
+  An `environment.external_exchange` draft with an `open_for_exchange` member and purpose
+  `thermal` lists `opening_security`, `precipitation`, `wind` and `thermal_bounds` as required, each
+  with its binding field (Layer 5 §3.2); the step is not done until each has a producer. Changing the
+  member to `close_to_retain` requires none: the bound ones stay as checked optional conditions.
 - Goals over pending edits (CA4-230): with a pending routine Reaction `add` whose `trigger` is
   `null` and whose bundle has one `light_state` member, `goals/list` returns its channel need and
   no generated-producer need, with no error; with an empty bundle it returns no channel need. With
