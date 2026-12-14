@@ -930,6 +930,19 @@ reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mu
 passes alone and in its file, but fails in the mutmut baseline (`(5,)` != `(1,)`), so no mutant
 ran on `stage_without_failing_edits` or the decoder. Find the test-isolation cause, fix it, then
 run `v3-mutmut` on `adapters/ha/failing_edit_recovery.py` and the NAV-3-FIX decoder change.
+Cause (Claude diagnosis 2026-12-14): not isolation. The module-wide `fast_room_exit` fixture sets the
+generated Room vacancy dwell to `Window(0.04)`; when a test runs slower than 40 ms (always under
+mutmut trampolines), the dwell matures between cycles. The full V3 suite under mutmut has three
+failures: the test above (Fusion commits and seeds Room/casa occupancy: 5 seeds),
+`test_failed_active_batch_retries_all_cycles_in_one_write` and
+`test_next_cycle_runs_while_failed_global_closure_is_pending` (the dwell deadline job requests an
+extra cycle). Fix (developer decision 2026-12-14, option 1): a `generated_room_exit` marker makes
+`fast_room_exit` keep the generated dwell; the three tests use it.
+FIX-AMBIENT-MONOTONIC (tracked 2026-12-14, developer decision; decide at the next V3 drift
+review): Fusion reads ambient `time.monotonic()` at `runtime/active_cycle_execution.py:1003`
+(`fusion.run`) and `adapters/ha/active_cycle.py:510` (cutover), against `CODE_RULES.md` §11
+("make clock visible"). Other monotonic readers use injected sources (`ClockSource`,
+`resource_probe`). Behavior is correct (L0 §3.5: dwell runs on monotonic time); no defect.
 
 Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
 from the suggestions following the guide, sees health notifications on the phone, and downloads
