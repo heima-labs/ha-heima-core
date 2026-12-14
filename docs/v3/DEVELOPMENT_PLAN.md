@@ -924,6 +924,12 @@ GC-1 (developer decision 2026-12-14, after NAV-3): the remaining capabilities th
 `routine.actuation_bundle.guards.v1` permits (`privacy`, `quiet_hours.v1`, `opening_security`,
 `precipitation`, `wind`; Layer 5 §3.2): binding validators, evaluators, guard binding variants;
 spec check per capability first. Amends D-AD-1.
+FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
+reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
+`tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
+passes alone and in its file, but fails in the mutmut baseline (`(5,)` != `(1,)`), so no mutant
+ran on `stage_without_failing_edits` or the decoder. Find the test-isolation cause, fix it, then
+run `v3-mutmut` on `adapters/ha/failing_edit_recovery.py` and the NAV-3-FIX decoder change.
 
 Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
 from the suggestions following the guide, sees health notifications on the phone, and downloads
