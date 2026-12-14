@@ -396,7 +396,50 @@ A `wind` or `precipitation` binding is either a typed numeric reading with a bou
 exact Layer-2 boolean hazard state, where `True` vetoes. When a channel is covered by a
 `safety.weather_protection` Reaction for that hazard, every staged opposing action variant on the
 channel must bind the capability to exactly that Reaction's hazard state (§7.4), so the hazard has
-one threshold owner and the opposing action is vetoed for exactly as long as the hazard lasts.
+one threshold owner and the opposing action is vetoed for exactly as long as the hazard lasts
+(CA4-246). The `canonical_binding` is one of two shapes, distinguished by `kind`:
+
+- `{"kind": "reading", "fact_type", "where", "unit", "limit"}`: the current `FactRef` of a
+  quantitative casa `Sensor` produced by a Layer 2 §3.4 requirement source of the capability's
+  candidate slot (`wind` or `precipitation`): a numeric state whose source-shape expectation
+  matches that slot with `expected_state_class="measurement"`, or, for `wind`, the `weather`
+  `wind_speed` attribute row. An accumulated reading (`total`, `total_increasing`) is rejected:
+  a daily rain total stays above any limit until it resets. `unit` equals the Sensor's canonical
+  unit, and a canonical-unit change is breaking for the binding (Layer 2 §3). `limit` is a finite
+  number greater than 0 in that unit, chosen by the administrator, with no default (Layer 3
+  §4.8.4). The evaluator vetoes when the value is at or above `limit`, as the §7.4 entry threshold
+  does; an unavailable, stale or non-numeric value also vetoes. The reading has no hysteresis: a
+  value oscillating around `limit` changes the veto at each reading, which the hazard shape avoids.
+- `{"kind": "hazard_state", "fact_type", "where"}`: exactly
+  `FactRef(fact_type="environment.wind_hazard", where=Location(scope="casa"))` for `wind` or
+  `FactRef(fact_type="environment.precipitation_hazard", where=Location(scope="casa"))` for
+  `precipitation`, with `previous_cycle=False`. Its producer is a boolean `Sensor` or a
+  `FusionRule` of strategy `numeric.hysteresis_condition.v1` (Layer 2 §5.3) with
+  `direction="above"` whose input qualifies as a `reading` input above (Layer 2 §3.4
+  "Hazard states"). `True` vetoes; an unavailable, stale or non-boolean value also vetoes; `False`
+  passes. Staging rejects an arbitrary boolean fact, another producer kind or an unbound reference.
+
+Both shapes are `casa`-located and legal for every subject scope. Each evaluator reads the frozen
+current `DecisionSnapshot` at admission and records a veto as `action_guard_active`.
+
+The core `ReactionGuardCapabilityRef(capability_id="opening_security", version="1")` (CA4-246)
+answers whether Heima may open an opening now: it passes only while someone is inside the house
+and, where an alarm is installed, the alarm is disarmed, because an opening that Heima opens in an
+empty or armed house is an intrusion path. Its `canonical_binding` is fixed by the composed
+generation and has no administrator choice: `{"occupancy": <casa occupancy FactRef>,
+"alarm_mode": <casa security.alarm_mode FactRef> | null}`. `occupancy` is the casa `occupancy`
+claim (Layer 4 §9.2). `alarm_mode` is the `FactRef` of the one `security.alarm_mode` Sensor
+(Layer 2 §2.10) when it exists and `null` otherwise; staging rejects a binding that differs from
+this, so adding or removing the alarm Sensor is breaking for every guard-profile generation that
+binds the capability (Layer 0 §4.7). The evaluator passes only when `occupancy` is available and
+`present` and `alarm_mode` is `null` or available and `disarmed`; every other value, including
+`armed_home`, `arming`, `pending` and `triggered`, and every unavailable or stale input, vetoes as
+`action_guard_active`. It is legal for every subject scope. Shading contracts do not permit it: a
+cover or awning may move in an empty house (`wind`, `precipitation` and `thermal_bounds` guard it).
+
+`privacy` is a registered capability id without a binding validator or evaluator: its semantics
+are deferred to CA4-247 (scenario variants of an automation). Until then no contract requires it
+and staging rejects every guard-profile generation that binds it.
 
 `environment.external_exchange` likewise uses one contract for its direct path and its three
 learned profiles: `ReactionGuardContractRef(guard_contract_id="environment.external_exchange.guards.v1",
@@ -4654,10 +4697,12 @@ profile or learner, and declares `requires_household_consent=True`,
 `safe_direction_intents={"secure_for_weather"}`, `normal_exit_contract` below,
 `managed_episode_resumption=False` and `hold_release_mode="fixed_duration"`.
 
-- **Hazard and trigger.** One Reaction per hazard. Its start criterion is the `True` state of an
-  administrator-declared Layer-2 boolean produced by `numeric.hysteresis_condition.v1` over a
-  wind-speed or precipitation fact (for example wind at or above 40 km/h to enter, at or below
-  25 km/h to exit). The exit threshold also defines the end of the hazard.
+- **Hazard and trigger.** One Reaction per hazard. Its start criterion is the `True` state of the
+  casa hazard state of §3.2 (CA4-246): `environment.wind_hazard` or
+  `environment.precipitation_hazard`, produced by `numeric.hysteresis_condition.v1` over a
+  wind-speed or precipitation reading (for example wind at or above 40 km/h to enter, at or below
+  25 km/h to exit) or by a boolean Sensor such as a rain sensor. With a hysteresis, the exit
+  threshold also defines the end of the hazard.
 - **Opposing actions are vetoed, not outranked.** Each Reaction declares its hazard
   (`wind` or `precipitation`). Staging, in the same composed generation, requires every other
   staged action variant that moves a protected channel away from its safe target (for example
@@ -5144,6 +5189,20 @@ class PostureCheckConfiguration:
   `direction="above"`, a non-`lx` numeric input other than solar elevation, and a binding on a
   non-room subject. The lights switched on by an admitted bundle cannot revoke
   it (§3.2, §7.0.4).
+- `wind` and `precipitation` readings (CA4-246): a guard profile binding `wind` as
+  `{kind: "reading"}` on the casa wind Sensor in `km/h` with `limit` 40 vetoes at 40 and 41 km/h
+  and passes at 39 km/h; an unavailable reading vetoes. A precipitation Sensor with state class
+  `total_increasing`, a `limit` of 0 or none, a `unit` other than the Sensor's canonical unit, or
+  a room-located Sensor rejects staging. The `hazard_state` shape stages only against casa
+  `environment.wind_hazard` / `environment.precipitation_hazard` from a boolean Sensor or an
+  `above` hysteresis over a qualifying reading; `True` and unavailable veto, `False` passes; a
+  `below` hysteresis or another boolean fact rejects staging (§3.2).
+- `opening_security` (CA4-246): with no alarm Sensor the binding has `alarm_mode` `null` and
+  passes only on casa `occupancy=present`; once a `security.alarm_mode` Sensor is staged, the same
+  generation is breaking and restages with its `FactRef`; it then passes only on `present` with
+  `disarmed`, and vetoes on `armed_home`, `armed_away` or an unavailable alarm (§3.2).
+- `privacy` (CA4-246): a guard-profile generation binding it rejects staging until CA4-247
+  defines it (§3.2).
 - Self-lit latch (CA4-222): with a hysteresis entry 180 lx / exit 300 lx over the kitchen's
   compensated fact and an adopted 562 lx contribution for both lights, the lit reading 738 lx gives
   176 lx and the output stays `True`; after the vacancy power-off, daylight at 284 lx keeps `True`,

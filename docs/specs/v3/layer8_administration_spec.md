@@ -1128,11 +1128,16 @@ class FormSchema:
   `ProducerRequirement` that its owning layer derives from the consumer's own binding contract (the
   guard capability's binding validator, the descriptor input, the slot); it never widens that
   contract. A binding with alternative shapes (a `wind` reading with a limit or a hazard state,
-  Layer 5 §3.2) is a `variant` field with one requirement per variant. A guard binding
+  Layer 5 §3.2) is a `variant` field with one requirement per variant, matched by
+  `/canonical_binding/kind` (CA4-246): the `reading` requirement is numeric with the capability's
+  candidate slot, the `hazard_state` requirement is boolean with its fixed casa `fact_type`, and
+  `limit` is an empty required decision, never prefilled. A guard binding
   `{capability, canonical_binding}` is a `variant` per capability that the guard contract permits,
   matched by `/capability/capability_id`; its `canonical_binding/fact_type` field carries that
-  capability's requirement, and a capability whose binding the contract fixes (`occupancy`,
-  Layer 5 §3.2) has that complete binding as its variant `default` and no producer field. Staging remains the
+  capability's requirement, and a capability whose binding the contract fixes (`occupancy`, and
+  `opening_security` from the active or pending alarm Sensor, Layer 5 §3.2, CA4-246) has that
+  complete binding as its variant `default` and no producer field. `privacy` has no variant until
+  CA4-247 defines it. Staging remains the
   authority: a rule that narrows the choice further (the hazard state of a covering
   `safety.weather_protection` Reaction, Layer 5 §7.4) is reported by validation, not by the filter.
   - The choices are the producers, active or pending `add`, whose claim satisfies the requirement:
@@ -2360,6 +2365,12 @@ the target of the `system.health` notification (CA4-109).
   sensors and `climate.termostato`'s `current_temperature`. No helper and no weather attribute
   appears among the Devices suggestions; a `producer_requirement` suggestion appears only for a
   consumer of the open change set whose input has no producer.
+- Weather and opening guards (CA4-246): an `environment.external_exchange` draft with an
+  `open_for_exchange` member lists `opening_security` as a fixed condition with no field; its
+  `wind` field offers "Reading" (casa wind Sensors and `weather.home` `wind_speed`, with an empty
+  `limit`) and "Hazard state" (an existing `environment.wind_hazard` producer, or creation of an
+  `above` hysteresis or of a boolean Sensor); its `precipitation` reading lists no
+  `total_increasing` Sensor. A routine Conditions step does not offer `privacy`.
 - Reaction groups (CA4-219): a group of two kitchen vacancy power-off Reactions (one light each,
   delay 120 s) is created from one form as two `add` edits with one `group_label`; setting the delay
   to 180 s in the group form applies as two `replace` edits in one commit and returns both to

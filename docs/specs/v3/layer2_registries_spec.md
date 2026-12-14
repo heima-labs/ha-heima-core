@@ -1231,6 +1231,14 @@ entities that can produce it, and prefills the `Sensor` created from one:
   the core onto the requirement's vocabulary: `alarm_control_panel` for `security.alarm_mode`,
   `lock` for `security.lock` (§2.10), and the HVAC mode of a `climate` entity for
   `observed_hvac_mode`. The prefill is the complete mapping (§2.10).
+- **Hazard states (CA4-246).** The casa `environment.wind_hazard` and
+  `environment.precipitation_hazard` facts (Layer 5 §3.2) are produced by a boolean `Sensor` (the
+  boolean state rule above, for example a rain `binary_sensor`) or by a
+  `numeric.hysteresis_condition.v1` FusionRule with `direction="above"` whose input is a casa
+  quantitative Sensor of the matching candidate slot with `expected_state_class="measurement"`
+  or, for wind, the `weather` `wind_speed` attribute row. Registration rejects a non-boolean
+  output contract, a non-casa Location, another producer kind or strategy, and a competing
+  producer for that `(fact_type, Location)`; the Fusion thresholds own the hysteresis.
 - **Attribute rows.** A closed core table, versioned like the channel catalog (§6.1), names each HA
   state attribute that can produce a requirement, after HA's entity contracts: the attribute, the
   slot (a candidate-slot token above, or a Layer 3 slot where no token exists), and where the unit
@@ -3073,6 +3081,11 @@ this layer.
   `available=False`. Registration rejects a non-boolean output contract or a
   competing producer for that same `(fact_type, Location)`; no Layer-2 guard
   evaluator or recurrence is created (Layer 5 §3.2).
+- Hazard states (CA4-246): a rain `binary_sensor` mapped `on`→`True` stages as casa
+  `environment.precipitation_hazard`; an `above` hysteresis over the casa wind Sensor (state class
+  `measurement`) stages as `environment.wind_hazard`. A `below` hysteresis, a `total_increasing`
+  precipitation input, a room Location or a numeric Sensor at either fact type rejects
+  registration (§3.4).
 - An extension producer passes ordinary producer-claim/fact-contract staging as a Layer-2 producer
   kind (Layer 7 §4), but an attempt to register an `Interpretation`, `FusionStrategy`, or `RegisteredFormula` outside
   the core-owned frozen registries is rejected before an active generation exists. No dynamic import,
