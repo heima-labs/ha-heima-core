@@ -6335,6 +6335,8 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Amendment 12 (2026-12-14, NAV-3 e2e).** §6.5 "Goal Reaction id": choosing a goal or an other automation prefills `reaction_id` as `<place>_<descriptor id with "_">`, suffixed when taken, in the closed Advanced section, so the draft is validated from its first step. Scenario S40. No V3 runtime test ran.
 
+**Amendment 13 (2026-12-14, NAV-3-FIX review).** §6.2: a failing edit other than the validated Reaction does not suppress `required_guard_capabilities` and `permitted_guard_capabilities`; they are computed after removing every other failing edit and staging again, as the preview does (CA4-239); `errors` unchanged. Scenario S41. No V3 runtime test ran.
+
 #### CA4-244 — Goal flow: channel need steps and group choice
 
 **Status:** DONE (2026-12-11; specification readiness). **Severity:** P2 (a met need read "Done" while the Reaction member stayed empty; the step was named by an engine intent; the group checkbox read as a confirmation). **Origin:** developer, 2026-12-11, home panel check (prod `4bcabe41`). **References:** [Layer 8 §5.6, §6.1, §13](specs/v3/layer8_administration_spec.md). **Review:** [CA4-244](specs/v3/reviews/CA4-244.md).

@@ -583,7 +583,11 @@ default_binding}`, where `default_binding` is the complete binding when the capa
 (§6.6 "Producer fields", `occupancy`) and `null` otherwise; and `permitted_guard_capabilities`: the
 capability refs its guard contract permits. Both are returned whenever the descriptor and the
 members validate, also when the edit has other errors, and are absent otherwise. The panel holds
-no copy of the guard contracts.
+no copy of the guard contracts. A failing edit other than the validated one does not suppress them:
+they are computed as the preview computes its errors, after removing every other failing edit and
+staging again (§6.3 "All failing edits", CA4-239); a member that needs a removed edit does not
+validate, so the fields are then absent. The result's `errors` are unchanged by this rule
+(amended 2026-12-14, CA4-245 amendment 13).
 
 **Active or pending `add` (CA4-230).** Where this specification offers, counts or finds objects
 that are "active or pending `add`", it means the objects of the candidate composition (§6.3): the
