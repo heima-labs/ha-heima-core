@@ -15,6 +15,7 @@ from .change_set_snapshot import (
     snapshot_registry_ha,
     snapshot_registry_ha_with_persons,
 )
+from .failing_edit_recovery import stage_without_failing_edits
 from .reaction_resources import reaction_descriptor_labels
 from .startup import HAStartupRuntime
 
@@ -59,13 +60,14 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
         if isinstance(target, dict):
             if target.get("object_kind") == "reaction":
                 target_reaction_id = target.get("object_id")
-        try:
+
+        async def stage(change_set: dict[str, object]) -> None:
             active = runtime.active_composition
             decoded = (
-                decode_change_set(message["change_set"], target_edit=message["edit"])
+                decode_change_set(change_set, target_edit=message["edit"])
                 if active is None
                 else decode_successor_change_set(
-                    message["change_set"],
+                    change_set,
                     active,
                     target_edit=message["edit"],
                     consent_authority_person_ids=await runtime.consent_authority_person_ids(),
@@ -116,6 +118,9 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     labels=reaction_descriptor_labels(),
                     capability_results=capability_results,
                 )
+
+        try:
+            await stage(cast(dict[str, object], message["change_set"]))
         except StaleChangeSetBase as stale:
             connection.send_error(message["id"], "conflict", str(stale))
             return
@@ -125,6 +130,23 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     message["id"], "invalid_format", "Edit has no object reference"
                 )
                 return
+            if target_reaction_id is not None:
+                if not capability_results.get(cast(str, target_reaction_id)):
+                    target_edit = cast(dict[str, object], target)
+                    target_identity = (
+                        target_edit.get("owner_layer"),
+                        target_edit.get("object_kind"),
+                        target_edit.get("object_id"),
+                    )
+                    try:
+                        await stage_without_failing_edits(
+                            cast(dict[str, object], message["change_set"]),
+                            stage,
+                            first_failure=failure,
+                            protected_edit=cast(tuple[str, str, str], target_identity),
+                        )
+                    except StagingFailure, ValueError:
+                        pass
             connection.send_result(
                 message["id"],
                 {

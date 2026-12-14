@@ -17,6 +17,7 @@ from .change_set_snapshot import (
     snapshot_registry_ha,
     snapshot_registry_ha_with_persons,
 )
+from .failing_edit_recovery import stage_without_failing_edits
 from .reaction_resources import reaction_descriptor_labels
 from .startup import HAStartupRuntime
 
@@ -35,27 +36,6 @@ class _Message(TypedDict):
     change_set: dict[str, object]
 
 
-# A failed edit can remove a staged object, channel, or derived fact needed by another edit.
-_REFERENCE_EDIT_KINDS: dict[str, frozenset[str]] = {
-    "room": frozenset({"room"}),
-    "zone": frozenset({"zone"}),
-    "person": frozenset({"person"}),
-    "actuator": frozenset({"actuator"}),
-    "fusion_rule": frozenset({"fusion_rule"}),
-    "guard_profile": frozenset({"guard_profile"}),
-    "formula": frozenset(),
-    "channel": frozenset({"actuator"}),
-    "value_contract": frozenset({"sensor", "fusion_rule"}),
-    "state_producer": frozenset({"sensor", "fusion_rule"}),
-    "occupancy_claim": frozenset({"sensor", "fusion_rule"}),
-    "notify_service": frozenset(),
-    "household_consent_authority": frozenset(),
-    "ha_user": frozenset(),
-    "ha_person": frozenset(),
-    "ha_area": frozenset(),
-}
-
-
 def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     """Register admin preview; candidate staging makes no durable write."""
     websocket_api = import_module("homeassistant.components.websocket_api")
@@ -70,51 +50,15 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
             )
             return
         change_set = message["change_set"]
-        remaining: dict[str, object] = change_set
-        failures: list[StagingFailure] = []
-        removed: set[tuple[str, str, str]] = set()
         try:
             active = runtime.active_composition
-            while True:
-                try:
-                    decoded, candidate = await stage_preview(remaining, active)
-                    break
-                except StagingFailure as failure:
-                    if failure.owner_layer is None:
-                        raise
-                    if failure.object_kind is None:
-                        raise
-                    if failure.object_id is None:
-                        raise
-                    edits = remaining.get("edits")
-                    if not isinstance(edits, list):
-                        raise
-                    identity = (failure.owner_layer, failure.object_kind, failure.object_id)
-                    matched = None
-                    for edit in edits:
-                        if not isinstance(edit, dict):
-                            continue
-                        if (
-                            edit.get("owner_layer"),
-                            edit.get("object_kind"),
-                            edit.get("object_id"),
-                        ) == identity:
-                            matched = edit
-                            break
-                    if matched is None:
-                        raise
-                    reference = cast(str, failure.params.get("reference_kind"))
-                    dependent = failure.code == "unknown_reference" and any(
-                        kind in _REFERENCE_EDIT_KINDS.get(reference, frozenset())
-                        for _, kind, _ in removed
-                    )
-                    if not dependent:
-                        failures.append(failure)
-                    removed.add(identity)
-                    next_edits = [edit for edit in edits if edit is not matched]
-                    if not next_edits:
-                        break
-                    remaining = {**remaining, "edits": next_edits}
+
+            async def stage(
+                remaining: dict[str, object],
+            ) -> tuple[DecodedChangeSet, ChangeSetPreview]:
+                return await stage_preview(remaining, active)
+
+            staged, failures = await stage_without_failing_edits(change_set, stage)
             if failures:
                 order = {
                     (edit.get("owner_layer"), edit.get("object_kind"), edit.get("object_id")): i
@@ -131,6 +75,7 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     {"errors": [failure.as_error().as_dict() for failure in failures]},
                 )
                 return
+            decoded, candidate = cast(tuple[DecodedChangeSet, ChangeSetPreview], staged)
         except StaleChangeSetBase as stale:
             connection.send_error(message["id"], "conflict", str(stale))
             return

@@ -209,6 +209,56 @@ async def test_reaction_guard_capabilities_survive_id_error(monkeypatch):
     assert len(result["permitted_guard_capabilities"]) == 2
 
 
+@pytest.mark.spec("CA4-245/S41")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("needed", [None, "actuator", "room"])
+async def test_reaction_guard_capabilities_after_earlier_failing_edit(monkeypatch, needed):
+    from copy import deepcopy
+
+    from tests.v3.support.first_start_builders import routine_change_set, sample_states
+
+    handler, hass = _registered(monkeypatch)
+    hass.states = sample_states()
+    edits = routine_change_set(power=True)["edits"]
+    reaction = next(edit for edit in edits if edit["object_kind"] == "reaction")
+    room = next(edit for edit in edits if edit["object_kind"] == "room")
+    if needed == "actuator":
+        failing = next(edit for edit in edits if edit["object_kind"] == "actuator")
+        failing["payload"]["hold_duration"] = True
+    elif needed == "room":
+        failing = room
+        failing["payload"]["floor"] = True
+    else:
+        failing = deepcopy(room)
+        failing["object_id"] = "spare"
+        failing["payload"]["room_id"] = "spare"
+        edits.insert(edits.index(room) + 1, failing)
+        failing["payload"]["floor"] = True
+
+    connection = _Connection()
+    await handler(hass, connection, _request(25, reaction, edits=edits))
+    result = connection.results[-1][1]
+    assert result["errors"] == [
+        {
+            "owner_layer": failing["owner_layer"],
+            "object_kind": failing["object_kind"],
+            "object_id": failing["object_id"],
+            "field_path": "/hold_duration" if needed == "actuator" else "/floor",
+            "code": "invalid_type",
+            "params": {},
+        }
+    ]
+    if needed:
+        assert "required_guard_capabilities" not in result
+        assert "permitted_guard_capabilities" not in result
+    else:
+        assert result["required_guard_capabilities"][0]["capability"] == {
+            "capability_id": "occupancy",
+            "version": "1",
+        }
+        assert len(result["permitted_guard_capabilities"]) == 2
+
+
 @pytest.mark.asyncio
 async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
     handler, hass = _registered(monkeypatch, areas={"area-living": SimpleNamespace(name="Living")})
