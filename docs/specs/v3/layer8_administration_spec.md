@@ -808,8 +808,9 @@ class SuggestionKey:
   subject, also when it has no binding. A profile is reused only when it is compatible with the
   draft Reaction: every capability it binds is in the draft's `permitted_guard_capabilities`
   (§6.2), as for a learned Reaction (§6.1, CA4-201); "exactly one" counts only compatible profiles.
-  The panel applies the rule to the draft's first validation result and again whenever that result
-  changes the compatibility; it then replaces the draft's `guard_profile_id` and, when it adds a
+  The panel applies the rule to the draft's first validation result that carries
+  `permitted_guard_capabilities`, and again whenever a later result changes the compatibility;
+  until then a goal keeps the prefill above and an other automation has no `guard_profile_id`; it then replaces the draft's `guard_profile_id` and, when it adds a
   profile, discards the profile `add` it staged before, if no other edit references it. A
   capability without a default binding gets no binding in the added profile: the Conditions step
   shows its binding field.
