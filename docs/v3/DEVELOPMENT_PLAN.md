@@ -981,6 +981,16 @@ per-group validation, unreachable `_reopenChangeGroup` branches, `_stageReaction
 (7) e2e E2/E3: `_goalSelection`, `_goalPrompt`, `_goalPlace` are not reactive, so the goal click does
 not re-render; (8) e2e E1: after Apply the panel returns to the opening address or the Overview
 (CA4-245 amendment 15, planning `2916b3bb`, S48).
+NAV-4-FIX done 2026-12-15 (`c0fece1c`); e2e 4/6 (E1 passes). NAV-4-FIX2 (developer decision
+2026-12-15, review and e2e findings, before NAV-5): (1) a preview that resolves after the edits changed
+is kept and Apply sends its stale fingerprint (e2e E2 trace: preview of 4 edits, apply of 5, backend
+`conflict`); (2) a suggestion accepted as a nested level of a goal or form opens its own group
+(`_startSuggestion`) instead of the consumer's (§6.6 "Nested creation"); (3) the open-draft apply
+warning shows after "Add to changes"; (4) Person rows use the HA person's name (Layer 2 §2.8), Reaction
+rows the composed name (Layer 2 §2.7), and no row repeats the kind label as a name; (5) NAV-4-FIX removed
+the "returns to trial" statement and inverted the CA4-219/S2 test; §6.3 CA4-207 puts it in the effects
+block; (6) after goal Review, Apply returns to `/heima/automations` (CA4-245 amendment 16, planning
+`08232be4`, S49); (7) e2e E2 clicks a stale "Review changes (4)" line after Review.
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
