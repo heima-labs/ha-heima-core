@@ -1000,6 +1000,9 @@ NAV-5 scope (developer decision 2026-12-15, spec check at `5ae9ebf1`): first sta
 goals → other devices ("Continue" for the visit) → people and notifications (recipient optional); the
 map check stays out of B0. Plus the four NAV-4-FIX2 nits. The proposals part (CA4-245 S25, Overview
 items to do) moves to I9: no Layer 5 proposal producer or `proposals/review` exists before I9 (P-13).
+NAV-5 done 2026-12-15 (`ae5f10a5`, e2e 6/6). NAV-5-FIX (review findings): Recipient entry only in the
+active first-start people step; a Python test keeps the panel Opening labels equal to the staging
+tables. Done `a0b67c20`, e2e 6/6. Next: CA4-247 (dedicated spec session).
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
