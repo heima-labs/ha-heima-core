@@ -230,6 +230,13 @@ class ActionGuard:
 
 
 @dataclass(frozen=True, slots=True)
+class OptionalDirectAxis:
+    slot_id: str
+    key: FactIdentityKey
+    selected_bucket: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RoutinePlan:
     reaction_id: str
     descriptor_id: str
@@ -243,6 +250,7 @@ class RoutinePlan:
     delay_window: LearnedWindow | None = None
     delay_permission_id: str | None = None
     action_guards: tuple[ActionGuard, ...] = ()
+    optional_direct_axes: tuple[OptionalDirectAxis, ...] = ()
 
     @property
     def trigger_key(self) -> FactIdentityKey:
@@ -311,6 +319,23 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 if delay_window is not None
                 else None,
                 _build_action_guards(bindings),
+                tuple(
+                    OptionalDirectAxis(
+                        axis["slot_id"],
+                        state_identity_key(
+                            "quiet_hours.active"
+                            if axis["slot_id"] == "quiet_hours"
+                            else "privacy.active",
+                            Location("casa")
+                            if axis["slot_id"] == "quiet_hours"
+                            else Location(subject["scope"], room_id=subject["room_id"]),
+                        ),
+                        config["canonical_envelope"]["supported_cells"][0]["axis_values"][index][
+                            "value"
+                        ],
+                    )
+                    for index, axis in enumerate(config["canonical_envelope"]["axes"])
+                ),
             )
         )
     return tuple(sorted(plans, key=lambda plan: plan.reaction_id))
@@ -401,25 +426,29 @@ def evaluate_routine(
             (),
         )
     else:
-        guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
-        if plan.guard_key is None:
-            outcome, reasons, suppressions, failed = "eligible", (), (), ()
-        elif guard is None or not guard.how.available:
+        axis_facts = tuple(
+            snapshot.current_layer2_facts.get(axis.key) for axis in plan.optional_direct_axes
+        )
+        if any(fact is None or not fact.how.available for fact in axis_facts):
             outcome, reasons, suppressions, failed = (
                 "abstained",
                 (),
                 ("missing_required_input",),
                 (),
             )
-        elif guard.value != OCCUPANCY_PASS_VALUE:
+        elif any(
+            fact.value is not axis.selected_bucket
+            for axis, fact in zip(plan.optional_direct_axes, axis_facts)
+            if fact is not None
+        ):
             outcome, reasons, suppressions, failed = (
                 "guards_unsatisfied",
-                ("semantic_guard_unsatisfied",),
+                ("scenario_not_selected",),
                 (),
-                ("occupancy",),
+                (),
             )
         else:
-            outcome, reasons, suppressions, failed = "eligible", (), (), ()
+            outcome, reasons, suppressions, failed = _semantic_guard_result(plan, snapshot)
     return RoutineEvaluation(
         plan,
         generation_id,
@@ -431,6 +460,35 @@ def evaluate_routine(
         failed,
         trigger == "matched",
     )
+
+
+def _semantic_guard_result(
+    plan: RoutinePlan, snapshot: DecisionSnapshot
+) -> tuple[RoutineOutcome, tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    outcome: RoutineOutcome
+    reasons: tuple[str, ...]
+    suppressions: tuple[str, ...]
+    failed: tuple[str, ...]
+    guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
+    if plan.guard_key is None:
+        outcome, reasons, suppressions, failed = "eligible", (), (), ()
+    elif guard is None or not guard.how.available:
+        outcome, reasons, suppressions, failed = (
+            "abstained",
+            (),
+            ("missing_required_input",),
+            (),
+        )
+    elif guard.value != OCCUPANCY_PASS_VALUE:
+        outcome, reasons, suppressions, failed = (
+            "guards_unsatisfied",
+            ("semantic_guard_unsatisfied",),
+            (),
+            ("occupancy",),
+        )
+    else:
+        outcome, reasons, suppressions, failed = "eligible", (), (), ()
+    return outcome, reasons, suppressions, failed
 
 
 def action_guard_facts(

@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.generations import LayerGenerationRef
 from ..contracts.location import Location
 from ..contracts.timing import LearnedWindow, Window
@@ -117,6 +118,71 @@ def _window(value: object, path: str) -> Window:
         ) from error
 
 
+def _validate_direct_envelope(
+    value: object, subject: Location, registry: RegistryCandidate
+) -> None:
+    path = "/canonical_envelope"
+    if type(value) is dict:
+        if value.keys() != {"axes", "supported_cells"}:
+            raise StagingFailure("invalid_value", path, "Envelope needs axes and cells")
+    row = _record(value, frozenset({"axes", "supported_cells"}), "Envelope", path)
+    axes = row["axes"]
+    cells = row["supported_cells"]
+    if type(axes) is not list or type(cells) is not list:
+        raise StagingFailure("invalid_type", path, "Envelope axes and cells need arrays")
+    if not axes:
+        if row != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
+            raise StagingFailure("invalid_value", path, "Routine needs the direct envelope")
+        return
+    permitted = ROUTINE_ACTUATION_BUNDLE.optional_direct_axes
+    if axes != [axis for axis in permitted if axis in axes]:
+        raise StagingFailure("invalid_value", f"{path}/axes", "Optional axes need canonical order")
+    if len(cells) != 1:
+        raise StagingFailure(
+            "invalid_value", f"{path}/supported_cells", "Select one bucket per axis"
+        )
+    item = _record(
+        cells[0],
+        frozenset({"axis_values", "support", "calibrated"}),
+        "Envelope cell",
+        f"{path}/supported_cells/0",
+    )
+    values = item["axis_values"]
+    if (
+        type(values) is not list
+        or len(values) != len(axes)
+        or item["support"] is not None
+        or item["calibrated"] is not None
+    ):
+        raise StagingFailure("invalid_value", f"{path}/supported_cells/0", "Invalid direct cell")
+    for bucket in values:
+        if (
+            type(bucket) is not dict
+            or bucket.keys() != {"kind", "value"}
+            or bucket["kind"] != "boolean"
+            or type(bucket["value"]) is not bool
+        ):
+            raise StagingFailure(
+                "invalid_value", f"{path}/supported_cells/0/axis_values", "Boolean bucket required"
+            )
+    for axis in axes:
+        fact_type = "quiet_hours.active" if axis["slot_id"] == "quiet_hours" else "privacy.active"
+        where = Location("casa") if axis["slot_id"] == "quiet_hours" else subject
+        contract = registry.sensors.value_contracts.get((fact_type, where))
+        if contract is None:
+            if axis["slot_id"] == "quiet_hours":
+                contract = registry.fusions.value_contracts.get((fact_type, where))
+        if contract is None:
+            raise StagingFailure(
+                "unknown_reference",
+                path,
+                "Optional axis needs a staged Layer-2 producer",
+                {"reference_kind": "state_producer"},
+            )
+        if contract != FactValueContract("boolean"):
+            raise StagingFailure("invalid_value", path, "Optional axis needs a boolean producer")
+
+
 def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandidate) -> None:
     """Validate one canonical binding per permitted capability."""
     if type(bindings) is not list:
@@ -127,9 +193,7 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         raise StagingFailure(
             "invalid_value",
             f"/bindings/{index}/capability_id",
-            "CA4-247 privacy semantics are not yet bindable"
-            if ids[index] == "privacy"
-            else "Routine guard contract does not permit this capability",
+            "Routine guard contract does not permit this capability",
         )
     if ids != sorted(set(cast(list[str], ids))):
         raise StagingFailure(
@@ -650,12 +714,7 @@ def stage_routine_reactions(
                     "/guard_profile_id",
                     "Guard profile id needs a string",
                 )
-            if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
-                raise StagingFailure(
-                    "invalid_value",
-                    "/canonical_envelope",
-                    "Routine needs the zero-axis empty-key envelope",
-                )
+            _validate_direct_envelope(row["canonical_envelope"], subject, registry)
             if trigger_failure is not None:
                 raise trigger_failure
             if profile_id not in profiles:

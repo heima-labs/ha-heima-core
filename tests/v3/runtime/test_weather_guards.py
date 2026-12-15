@@ -831,8 +831,8 @@ async def test_weather_input_change_releases_open_guard_veto_once(tmp_path):
         await runtime.aclose()
 
 
-@pytest.mark.spec("CA4-246/S15")
-def test_privacy_binding_rejected_until_ca4_247():
+@pytest.mark.spec("CA4-247/S18")
+def test_privacy_binding_is_not_a_guard_capability():
     change_set = _change_set()
     profile = next(edit for edit in change_set["edits"] if edit["object_kind"] == "guard_profile")
     profile["payload"]["bindings"] = [

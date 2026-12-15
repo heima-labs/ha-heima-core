@@ -4,11 +4,15 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
+from custom_components.heima.v3.runtime.active_cycle_execution import ActiveCycleExecutionOwner
 from custom_components.heima.v3.runtime.routine_decision import (
+    OptionalDirectAxis,
     RoutineMember,
     RoutinePlan,
     StateTransitionInput,
@@ -256,3 +260,94 @@ def test_missing_declared_transition_abstains():
     result = evaluate_routine(PLAN, frozen)
     assert result.outcome == "abstained"
     assert result.suppression_reason_codes == ("missing_required_input",)
+
+
+@pytest.mark.spec("CA4-247/S1")
+@pytest.mark.spec("CA4-247/S2")
+@pytest.mark.spec("CA4-247/S3")
+@pytest.mark.spec("CA4-247/S5")
+@pytest.mark.spec("CA4-247/S29")
+@pytest.mark.spec("CA4-247/S30")
+@pytest.mark.spec("CA4-247/S31")
+@pytest.mark.spec("CA4-247/S23")
+@pytest.mark.parametrize(
+    ("selected", "actual", "available", "guard", "expected"),
+    [
+        (False, False, True, "present", ("eligible", (), ())),
+        (True, True, True, "present", ("eligible", (), ())),
+        (False, True, True, "present", ("guards_unsatisfied", ("scenario_not_selected",), ())),
+        (False, None, False, "present", ("abstained", (), ("missing_required_input",))),
+        (False, False, False, "present", ("abstained", (), ("missing_required_input",))),
+        (False, True, True, None, ("guards_unsatisfied", ("scenario_not_selected",), ())),
+        (False, False, True, "absent", ("guards_unsatisfied", ("semantic_guard_unsatisfied",), ())),
+        (False, None, False, "absent", ("abstained", (), ("missing_required_input",))),
+    ],
+)
+def test_optional_direct_axis_precedes_semantic_guard(selected, actual, available, guard, expected):
+    key = state_identity_key("quiet_hours.active", CASA)
+    plan = replace(PLAN, optional_direct_axes=(OptionalDirectAxis("quiet_hours", key, selected),))
+    frozen = snapshot(fact("absent"), fact("present"), fact(guard) if guard else None)
+    frozen.current_layer2_facts = {} if actual is None else {key: fact(actual, available=available)}
+    result = evaluate_routine(plan, frozen)
+    assert (
+        result.outcome,
+        result.evaluation_reason_codes,
+        result.suppression_reason_codes,
+    ) == expected
+
+
+@pytest.mark.spec("CA4-247/S1")
+@pytest.mark.spec("CA4-247/S2")
+@pytest.mark.parametrize("current", [False, True])
+def test_sibling_scenarios_select_disjoint_routines(current):
+    key = state_identity_key("quiet_hours.active", CASA)
+    frozen = snapshot(fact("absent"), fact("present"), fact("present"))
+    frozen.current_layer2_facts = {key: fact(current)}
+    outcomes = []
+    for selected in (False, True):
+        plan = replace(
+            PLAN, optional_direct_axes=(OptionalDirectAxis("quiet_hours", key, selected),)
+        )
+        outcomes.append(evaluate_routine(plan, frozen).outcome)
+    assert outcomes == (
+        ["eligible", "guards_unsatisfied"]
+        if current is False
+        else ["guards_unsatisfied", "eligible"]
+    )
+
+
+@pytest.mark.spec("CA4-247/S4")
+def test_scenario_change_without_a_new_trigger_does_not_start_a_reaction():
+    key = state_identity_key("quiet_hours.active", CASA)
+    plan = replace(PLAN, optional_direct_axes=(OptionalDirectAxis("quiet_hours", key, True),))
+    frozen = snapshot(fact("present"), fact("present"), fact("present"))
+    frozen.current_layer2_facts = {key: fact(True)}
+    assert evaluate_routine(plan, frozen).outcome == "not_triggered"
+
+
+@pytest.mark.spec("CA4-247/S24")
+def test_open_activation_signature_changes_with_optional_axis_input():
+    key = state_identity_key("quiet_hours.active", CASA)
+    plan = replace(PLAN, optional_direct_axes=(OptionalDirectAxis("quiet_hours", key, True),))
+    frozen = snapshot(fact("absent"), fact("present"), fact("present"))
+    frozen.current_layer2_facts = {key: fact(False)}
+    before = ActiveCycleExecutionOwner._continuation_signature(None, plan, frozen)
+    frozen.current_layer2_facts = {key: fact(True)}
+    after = ActiveCycleExecutionOwner._continuation_signature(None, plan, frozen)
+    assert before != after
+    frozen.semantic_claims[plan.trigger_key] = fact("present")
+    assert evaluate_routine(plan, frozen, continuation=True).outcome == "eligible"
+
+
+@pytest.mark.spec("CA4-247/S29")
+@settings(derandomize=True, max_examples=24)
+@given(selected=st.booleans(), guard=st.sampled_from([None, "absent", "present"]))
+def test_unselected_scenario_never_reads_the_semantic_guard(selected, guard):
+    key = state_identity_key("quiet_hours.active", CASA)
+    plan = replace(PLAN, optional_direct_axes=(OptionalDirectAxis("quiet_hours", key, selected),))
+    frozen = snapshot(fact("absent"), fact("present"), fact(guard) if guard else None)
+    frozen.current_layer2_facts = {key: fact(not selected)}
+    result = evaluate_routine(plan, frozen)
+    assert result.outcome == "guards_unsatisfied"
+    assert result.evaluation_reason_codes == ("scenario_not_selected",)
+    assert result.suppression_reason_codes == ()

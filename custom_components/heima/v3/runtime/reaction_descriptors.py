@@ -23,6 +23,7 @@ class RegisteredReactionDescriptor:
     delay_timer_paths: dict[str, tuple[str, ...]]
     single_member_timing_paths: tuple[str, ...]
     max_actuation_members: int
+    optional_direct_axes: tuple[dict[str, str], ...] = ()
 
     def admin_projection(self) -> dict[str, object]:
         return {
@@ -63,6 +64,10 @@ ROUTINE_ACTUATION_BUNDLE = RegisteredReactionDescriptor(
     {ROOM_VACANCY_RETURN_DELAY: ("elapsed_if_requalified",)},
     (ROOM_VACANCY_RETURN_DELAY,),
     8,
+    (
+        {"slot_id": "quiet_hours", "partition_id": "boolean.v1", "value_kind": "categorical"},
+        {"slot_id": "privacy", "partition_id": "boolean.v1", "value_kind": "categorical"},
+    ),
 )
 
 REGISTERED_REACTION_DESCRIPTORS = (ROUTINE_ACTUATION_BUNDLE,)

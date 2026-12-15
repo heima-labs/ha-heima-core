@@ -1,6 +1,7 @@
 """Classify active direct Reaction bindings against a staged composition."""
 
 import json
+from collections.abc import Mapping, Set
 from hashlib import sha256
 from typing import cast
 
@@ -84,6 +85,25 @@ def _quiet_hours_impact(
     if new.execution_fingerprint != old.execution_fingerprint:
         return "semantic_only"
     if claim in impacted_layer2_fact_sources(active, candidate):
+        return "semantic_only"
+    return None
+
+
+def _optional_axis_impact(
+    key: tuple[str, Location],
+    old_producers: Mapping[tuple[str, Location], ProducerValueSignature],
+    new_producers: Mapping[tuple[str, Location], ProducerValueSignature],
+    impacted_sources: Set[tuple[str, Location]],
+) -> ImpactClassification | None:
+    old = old_producers[key]
+    new = new_producers.get(key)
+    if new is None:
+        return "breaking"
+    if new.value_contract != old.value_contract:
+        return "breaking"
+    if new.execution_fingerprint != old.execution_fingerprint:
+        return "semantic_only"
+    if key in impacted_sources:
         return "semantic_only"
     return None
 
@@ -282,6 +302,9 @@ def compare_reaction_consumer_impacts(
             else None
         )
     plans = load_routine_plans(stage_layer_record(active_layer5.ref, archive))
+    old_producers = registry_producer_signatures(active_registry)
+    new_producers = registry_producer_signatures(candidate_registry)
+    impacted_sources = impacted_layer2_fact_sources(active_registry, candidate_registry)
     for plan, item in zip(plans, sorted(definitions, key=lambda row: row["reaction_id"])):
         reaction_id = plan.reaction_id
         if reaction_id in directly_edited_ids or reaction_id in invalidated.reactions:
@@ -300,6 +323,13 @@ def compare_reaction_consumer_impacts(
             keys.append((plan.guard_key.fact_type, plan.guard_key.where))
         breaking: set[str] = set()
         semantic: set[str] = set()
+        for axis in plan.optional_direct_axes:
+            key = (axis.key.fact_type, axis.key.where)
+            axis_impact = _optional_axis_impact(key, old_producers, new_producers, impacted_sources)
+            if axis_impact == "breaking":
+                breaking.add(axis.slot_id)
+            elif axis_impact == "semantic_only":
+                semantic.add(axis.slot_id)
         for index, key in enumerate(keys):
             cause = "trigger" if index == 0 else "guard"
             old = old_claims.get(key)

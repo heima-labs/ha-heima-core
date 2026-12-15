@@ -17,6 +17,14 @@ def validate_fixed_casa_boolean_claim_contract(
     path: str,
     where: Location,
 ) -> None:
+    if fact_type == "privacy.active":
+        if contract != FactValueContract("boolean"):
+            raise StagingFailure(
+                "invalid_value", path, "privacy.active needs a boolean output contract"
+            )
+        if where.scope != "room":
+            raise StagingFailure("invalid_value", "/where", "privacy.active needs a Room")
+        return
     capability = FIXED_CASA_BOOLEAN_FACT_TYPES.get(fact_type)
     if capability is None:
         return

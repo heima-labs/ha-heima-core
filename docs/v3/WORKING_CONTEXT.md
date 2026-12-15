@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `be90e467`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `7d5d3d18`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -150,31 +150,38 @@ HEAD changes.
   alarm changes re-evaluate an open veto. Full gate: 6,582 passed, two skipped.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
+- AV-1: the house avatar no longer selects casa activity states; CA4-249
+  S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — AV-1 (CA4-249), complete (2026-12-15)
+## Current slice — VAR-1 (CA4-247), complete (2026-12-15)
 
-Developer-approved slice; base `8a686166`, planning `4f134c64`. Model: GPT-6 Luna High
-(explicit developer choice). Remove nonexistent casa activity states from house avatar
-selection, subscriptions, assets and translations. Preserve presence/absence/guest
-precedence and resident-only projection. Preserve untracked `audit.json`,
-`audit_home.json` and `docs/assets/heima-avatar-kit/`.
+Developer-approved backend split of CA4-247; base `d20d090a`, planning
+`7d5d3d18`. Model: GPT-6 Sol Medium (explicit developer choice). Descriptor,
+staging/restaging, Room privacy Sensor, routine evaluation, continuation and
+producer impacts implemented. Changed runtime files at those six points,
+`test_optional_direct_axes.py`, routine decision tests, privacy guard test,
+CA4 reconciliation and this handoff. Preserve unrelated untracked
+`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
 
-Spec digest: planning `4f134c64`, Layer 8 §5.5 and §16, CA4-249 S1–S5;
-`L8-HOUSE-AVATAR`, `L4-CASA-CLAIMS`. Precedence `vacation` > `away` > `guest` >
-`home`; no room or quiet-hours activity selects a casa avatar state. 16 stills and
-four animations; no `away_alarm`. CA4-189 S2 amended: casa `activity.working` true
-selects `home`. Mutmut exempt under C-08 amended 2026-12-10: presentation logic.
+`bash scripts/v3_gates.sh CA4-247 CA4-202`: pass; 6,642 passed, two skipped;
+Ruff format/check, mypy (350 files), economy and diff passed. C-09 has five
+listed compound decisions with parametrized condition rows. Mutmut generated
+432 selected mutants, above C-08's approximate 300 limit, and its baseline
+failed inside `mutants/` on stale avatar assets before any mutant ran;
+see `testing/VAR1_MUTATION_LIMITS.md`. No mutation result claimed. No spec gap.
+Next: VAR-2 (CA4-247 overlap preview warning) in a new chat.
 
-Changed: avatar selector, 15 activity assets removed (16 stills and four animations
-remain), locales, generated bundle, feed/runtime/panel tests, governance projection
-test, CA4 reconciliation and this handoff. Codex could not run `git rm` in its sandbox;
-Claude removed the assets and ran the gates. `npm run build` passed. `bash
-scripts/v3_gates.sh --coverage-gate CA4-249 CA4-189`: passed; 6,601 passed, two skipped;
-Ruff format/check, mypy (350 files), economy, diff, compound-decisions and spec coverage
-passed. `npm test`: 326 passed, three failed (lab kinds form starters, empty replace
-review row, Notifications section); the same three fail on base `8a686166`, so they are
-pre-existing and outside this slice. C-08 mutmut exempt: presentation logic. No spec
-gap. Next: CA4-247 implementation prompt (optional direct axes, "When", "Add variant").
+Spec digest: Layer 5 §3 Optional direct axes, §4.0, §4.2, §5.1–5.2;
+Layer 2 §3.4 Privacy state; Layer 3 §6.5 CanonicalEnvelope; CA4-247 S1–S31.
+`routine.actuation_bundle` declares optional `quiet_hours` (casa
+`quiet_hours.active`) and `privacy` (subject Room `privacy.active`) over
+`boolean.v1`. An included axis chooses a nonempty proper bucket subset;
+axes and cells use canonical order. Trigger then axes then semantic guards;
+missing axis input abstains, unselected bucket gives `guards_unsatisfied` /
+`scenario_not_selected` without availability notice. Included axis changes
+re-evaluate an open activation. Producer removal/contract change is breaking.
+Privacy comes only from a Room boolean Sensor; it is no guard capability.
+VAR-2 owns overlap warnings; VAR-3 owns panel and descriptor projection.
 
 ## Relevant decisions and limits
 

@@ -1340,10 +1340,20 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self, plan: RoutinePlan, snapshot: DecisionSnapshot
     ) -> tuple[object, ...]:
         guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
+        axis_facts = tuple(
+            snapshot.current_layer2_facts.get(axis.key) for axis in plan.optional_direct_axes
+        )
         action_facts = tuple(
             fact for item in plan.action_guards for fact in action_guard_facts(item, snapshot)
         )
         return (
+            *(
+                (
+                    fact.value if fact is not None else None,
+                    fact.how.available if fact is not None else False,
+                )
+                for fact in axis_facts
+            ),
             guard.value if guard is not None else None,
             guard.how.available if guard is not None else False,
             *(
