@@ -399,9 +399,19 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     no validation and no preview. Each group has "Reopen" (the goal draft, V3, or the object's form)
     and "Discard"; discarding a group removes its edits except those another group still needs (a
     shared guard profile, a Sensor another draft binds), which the page names.
+  - **Groups without one form (CA4-245 amendment 14).** "Reopen" of a goal group that was added to
+    changes while another goal draft is open asks first, as "New goal" does (V3 "Exit and reopen"):
+    reopen the open draft, or discard it and reopen the chosen group. The revalidation `replace`s
+    added by "Adopt this change" or "Adopt in all" (§6.3) form one "Adoptions" group; its "Reopen"
+    opens the Reaction's page and its "Discard" removes the revalidations, which restores their
+    `breaking` entries (§6.3). A suggestion acceptance that staged several objects (§6.5 multiple
+    selection) has "Reopen" on each row, which opens that object's form; a Reaction group form
+    (§6.1) reopens its group page; a group whose edit is a `remove` reopens the object's page.
   - **Words of the house.** Each edit reads "New", "Change" or "Remove" with the object's kind label
     and effective name; a `replace` lists its changed fields as field label, old value, new value
-    (§6.6 "Labels", §6.3 `ObjectDiff`). No JSON and no id is shown, also in a §6.4 rebase conflict.
+    (§6.6 "Labels", §6.3 `ObjectDiff`). No JSON and no id is shown, also in a §6.4 rebase conflict:
+    a conflicting edit lists each leaf field whose value differs between the current definition and
+    the edit's payload, as field label, current value, edit value (CA4-245 amendment 14).
   - **Effects** and **Blocking errors** are the §6.3 blocks; "Apply changes" is the primary action
     and "Discard all" an outlined one.
 
@@ -611,7 +621,9 @@ class ChangePreview:
 **All failing edits (CA4-239).** Staging validates each edit of the change set and `errors` holds the
 first error of every failing edit, in canonical edit order, in one preview. An error that only
 exists because another edit failed (for example a reference to an object whose own edit failed) is
-not reported.
+not reported. A preview with errors still carries `changes`: the `ObjectDiff` of every edit that does
+not fail, from the same staging that removes the failing edits, so the change set page lists their
+fields (§5.6 V5; CA4-245 amendment 14). A failing edit shows its error and no field list.
 
 The page shows three blocks: what changes, effects on the rest of the house (breaking and
 semantic-only entries in plain language, each linked; for example "this automation returns to

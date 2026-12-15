@@ -6359,6 +6359,8 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Amendment 13 (2026-12-14, NAV-3-FIX review).** §6.2: a failing edit other than the validated Reaction does not suppress `required_guard_capabilities` and `permitted_guard_capabilities`; they are computed after removing every other failing edit and staging again, as the preview does (CA4-239); `errors` unchanged. Scenario S41. No V3 runtime test ran.
 
+**Amendment 14 (2026-12-15, NAV-4 spec check).** §5.6 V5: "Reopen" of an added goal group while another goal draft is open asks as "New goal" does; "Adopt this change"/"Adopt in all" revalidations form one "Adoptions" group (Reopen opens the Reaction's page, Discard restores the `breaking` entries); a multi-object suggestion acceptance has Reopen per row, a Reaction group form reopens its group page, a `remove` reopens the object's page; a rebase conflict lists the leaf fields that differ between the current definition and the edit's payload, by field label and values. §6.3: a preview with errors still carries `changes` for every edit that does not fail. Scenarios S42–S47. No V3 runtime test ran.
+
 #### CA4-244 — Goal flow: channel need steps and group choice
 
 **Status:** DONE (2026-12-11; specification readiness). **Severity:** P2 (a met need read "Done" while the Reaction member stayed empty; the step was named by an engine intent; the group checkbox read as a confirmation). **Origin:** developer, 2026-12-11, home panel check (prod `4bcabe41`). **References:** [Layer 8 §5.6, §6.1, §13](specs/v3/layer8_administration_spec.md). **Review:** [CA4-244](specs/v3/reviews/CA4-244.md).
