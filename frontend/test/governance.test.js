@@ -52,14 +52,18 @@ test('buttons depend on current mode and exact preconditions', () => {
   assert.equal(canRevoke({mode: 'automatic', configuration_generation_id: 'g', authority_transition_id: null}), false);
 });
 
-test('first-start progress follows applied objects in approved section order', () => {
-  assert.equal(setupStep({}), 'house');
-  assert.equal(setupStep({room: [{}]}), 'automations');
-  assert.equal(setupStep({room: [{}], sensor: [{}]}), 'automations');
-  assert.equal(setupStep({room: [{}], actuator: [{}], person: [{}]}), 'automations');
-  assert.equal(setupStep({room: [{}], reaction: [{}]}), 'devices');
-  assert.equal(setupStep({room: [{}]}, true), 'devices');
-  assert.equal(setupStep({room: [{}], fusion_rule: [{}], person: [{}], reaction: [{}]}), null);
+test('CA4-245/S50-S53 setup progress follows applied objects and visit choices', () => {
+  assert.equal(setupStep({}), 'rooms');
+  assert.equal(setupStep({room: [{}]}), 'topology');
+  assert.equal(setupStep({room: [{}], opening: [{}]}), 'goals');
+  assert.equal(setupStep({room: [{}], opening: [{}], sensor: [{}]}), 'goals');
+  assert.equal(setupStep({room: [{}], opening: [{}], reaction: [{}]}), 'devices');
+  assert.equal(setupStep({room: [{}], opening: [{}]}, true), 'devices');
+  assert.equal(setupStep({room: [{}], opening: [{}]}, true, true), 'people');
+  assert.equal(setupStep({room: [{}], opening: [{}], actuator: [{}]}, true), 'people');
+  assert.equal(setupStep({room: [{}], opening: [{}], fusion_rule: [{}], person: [{}],
+    reaction: [{}]}), null);
+  assert.equal(setupStep({room: [{}], opening: [{}], person: [{}]}, true, true), null);
 });
 
 test('resident todo has a stable address', () => {

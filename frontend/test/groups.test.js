@@ -487,10 +487,12 @@ test('CA4-219/S2 group form field input routes to group staging', async () => {
     [180, 180]);
 });
 
-test('CA4-219/S2 change set states trial once for each replaced Reaction', () => {
+test('CA4-219/S2 change set names each replaced Reaction and shows per-row no-field status', () => {
   const panel = groupPanel([savedGroupMember('a'), savedGroupMember('b')]);
-  panel._edits = ['a', 'b'].map(object_id => ({object_kind: 'reaction', object_id,
-    operation: 'replace'}));
+  panel._edits = ['a', 'b'].map((object_id, index) => ({object_kind: 'reaction', object_id,
+    operation: 'replace', payload: {display_name: `Reaction ${index + 1}`}}));
+  panel._edits.push({object_kind: 'reaction', object_id: 'c', operation: 'adopt',
+    payload: {display_name: 'Adopted reaction'}});
   panel._conflicts = [];
   panel._preview = {errors: [], impact: {entries: []}, changes: ['a', 'b'].map(object_id =>
     ({object_kind: 'reaction', object_id, operation: 'replace', fields: []}))};
@@ -501,8 +503,24 @@ test('CA4-219/S2 change set states trial once for each replaced Reaction', () =>
   assert.match(rendered, /Effects on the house/);
   assert.match(rendered, /Blocking errors/);
   assert.doesNotMatch(rendered, /What changes/);
-  assert.equal((rendered.match(/The Reaction returns to trial/g) || []).length, 2);
+  assert.equal((rendered.match(/Reaction [12] returns to trial/g) || []).length, 2);
+  assert.doesNotMatch(rendered, /Adopted reaction returns to trial/);
   assert.equal((rendered.match(/No field changes/g) || []).length, 2);
+});
+
+test('NAV-4-FIX2: no-field status waits for a matching preview row and covers one edit', () => {
+  const panel = groupPanel([savedGroupMember('a')]);
+  panel._edits = [{owner_layer: 'layer5', object_kind: 'reaction', object_id: 'a', operation: 'replace',
+    payload: {display_name: 'Kitchen light'}}];
+  panel._conflicts = [];
+  panel._showChanges = true;
+  panel._changeGroups = [{id: 'one', type: 'object', editKeys: [
+    'layer5\0reaction\0a'], rowEdits: []}];
+  assert.doesNotMatch(textOf(panel._renderChangeSetPage()), /No field changes/);
+  panel._preview = {errors: [], impact: {entries: []}, changes: []};
+  assert.doesNotMatch(textOf(panel._renderChangeSetPage()), /No field changes/);
+  panel._preview.changes = [{object_kind: 'reaction', object_id: 'a', fields: []}];
+  assert.match(textOf(panel._renderChangeSetPage()), /No field changes/);
 });
 
 test('CA4-219/S5 different delay values show a blank common input', () => {

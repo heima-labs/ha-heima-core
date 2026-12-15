@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `08232be4`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `be90e467`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -151,36 +151,35 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — NAV-4-FIX2, complete (2026-12-15)
+## Current slice — NAV-5, complete (2026-12-15)
 
-Base `c0fece1c`, planning `08232be4`. Model: GPT-6 Luna High (developer choice).
-Fixed stale previews by restaging when edits change in flight; nested suggestions
-inherit their consumer group; successfully staged goals clear the nested consumer
-before navigation; Person and unnamed Reaction rows use effective names without
-duplicate kind labels or ids; grouped unchanged replacements state no field
-changes; each replaced Reaction states its return to trial in Effects; goal Review
-Apply returns to Automations. E2 waits for the page already opened by S31.
-Files: panel source, generated frontend and build record, e2e wait, CA4-245 and
-group Node tests, CA4 reconciliation and this handoff. `npm test`: 323 passed;
-`npm run build`: passed. V3 gate: 6,600 passed, 2 skipped; Ruff, mypy, economy,
-diff and compound-decision checks passed. Coverage INFO: the Python collector does
-not count panel scenarios for CA4-245/CA4-219; Node covers the changed behaviors.
-C-09 lists zero compound decisions. C-08 mutmut exempt: panel presentation only.
-E2E not run per prompt. No open spec question. Next: start NAV-5 in a new session.
-Unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/` remain untouched.
+Base `64300883`, planning `be90e467`. Model: GPT-6 Luna High (developer choice).
+Layer 8 §11 first start uses rooms → topology → goals → other devices → people and
+notifications. Progress follows applied Room, Opening, Reaction, Sensor/Actuator/
+Fusion rule and Person objects; goal Skip and device Continue are current-visit
+flags. Map stays out; proposal S25 moves to I9. House lists room-grouped Openings
+with names matching staging in en/it; People offers Recipient without requiring it.
+NAV-4-FIX2 nits: only replacements state trial return and name the Reaction;
+no-field status requires a matching preview row and applies to single edits; tests
+cite S49 and S26.
+Files: setup/panel/forms, en/it locales, Node tests (`onb3`, `governance`,
+`ca4-245`, `groups`, `change-set`), generated frontend/build record, CA4
+reconciliation and this handoff. Focused Node tests: 129 passed. `npm run build`:
+passed. `bash scripts/v3_gates.sh CA4-245`: passed; 6,600 passed, two skipped;
+Ruff format/check, mypy (350 files), economy, diff and compound-decisions passed.
+Coverage INFO: the Python collector does not count frontend scenarios; Node covers
+panel scenarios S26, S49–S54 and prior CA4-245 panel cases. S25 is deferred to I9
+because the Layer 5 proposal producer does not exist. C-08 mutmut exempt: panel
+presentation only. E2E not run per prompt. No open spec question. Next: start the next approved slice in a new session
+using `v3-slice-start`.
 
-Spec digest: planning `08232be4`, Layer 8 §5.1 admin `/heima/changes`; §5.3
-fixed mobile Review bar; §5.6 V5 flow groups, shared edit discard, Reopen,
-Effects/Blocking errors, Apply and Discard all. Amendment 14 §5.6 V5: S42 goal
-switch prompt, S43 Adoptions, S44 multi-row reopen, S45 Reaction group/remove.
-Amendments 15–16 §5.6 V5: S48 returns to opening address or Overview; S49 goal
-Review returns to `/heima/automations`. §5.6 V3: add-to-changes route, first start
-returns to goals, goal Reopen at first incomplete step or Review. §5.6 V5 house
-words and §6.6 Labels: no ids or JSON; changed leaf fields; conflicts show current
-and edit leaf values. §6.3 all failing edits return successful candidate `changes`;
-failed edits have errors without field diffs. CA4-207 effects state per Reaction
-that adoption returns it to trial. No websocket message or persisted state changed.
+Spec digest: planning `be90e467`, Layer 8 §11, CA4-245 amendment 17 S50–S54:
+steps pass from applied objects (Room, Opening, Reaction, Sensor/Actuator/Fusion,
+Person); goals Skip and devices Continue apply for current visit; recipient optional.
+Layer 8 §5.6 S26 returns goal Review to goals; amendment 16 S49 returns goal Review
+Apply to Automations. Layer 2 §2.7 Opening effective name: display name or localized
+type/orientation plus owning Room effective name. Layer 8 §6.3/CA4-207 and
+CA4-219/S2: each replaced Reaction states trial return by effective name.
 
 ## Relevant decisions and limits
 

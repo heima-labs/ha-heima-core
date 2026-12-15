@@ -130,23 +130,62 @@ test('CA4-229/S15: no-room sensor has no batch checkbox or open card', () => {
   assert.equal((view.match(/aria-label=Select suggestion/g) || []).length, 1);
 });
 
-test('CA4-229/S17: Skip derives next step from configured objects for this visit', async () => {
+test('CA4-245/S50: topology is next and offers its primary Opening form', async () => {
+  const instance = panel('house');
+  const objects = {room: [{object_id: 'cucina'}], opening: [], sensor: [], actuator: [],
+    fusion_rule: [], person: [], reaction: []};
+  instance.hass.callWS = async request => ({objects: objects[request.object_kind]});
+  instance._setupActive = true;
+  instance._navigate = section => { instance._address.section = section; };
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'topology');
+  assert.equal(instance._address.section, 'house');
+  instance._items.opening = [];
+  instance._dataError = false;
+  instance._setupActive = true;
+  const view = markup(instance._renderAdmin('house'));
+  const openingIndex = view.indexOf('Add Opening');
+  const openingButton = view.slice(view.lastIndexOf('<ha-button', openingIndex),
+    view.indexOf('</ha-button>', openingIndex));
+  assert.match(openingButton, /class=primary/);
+});
+
+test('CA4-245/S51: Skip and Continue advance only for this visit', async () => {
   const instance = panel('automations');
-  const objects = {room: [{object_id: 'cucina'}], sensor: [], actuator: [],
+  const objects = {room: [{object_id: 'cucina'}], opening: [{object_id: 'porta'}],
+    sensor: [], actuator: [],
     fusion_rule: [], person: [], reaction: []};
   instance.hass.callWS = async request => ({objects: objects[request.object_kind]});
   instance._setupActive = true;
   instance._goalsSkipped = false;
   instance._navigate = section => { instance._address.section = section; };
   await instance._loadSetupProgress();
-  assert.equal(instance._setupStep, 'automations');
+  assert.equal(instance._setupStep, 'goals');
   await instance._skipGoals();
   assert.equal(instance._setupStep, 'devices');
   assert.equal(instance._goalsSkipped, true);
   assert.equal(instance._address.section, 'devices');
   instance._goalsSkipped = false;
   await instance._loadSetupProgress();
-  assert.equal(instance._setupStep, 'automations');
+  assert.equal(instance._setupStep, 'goals');
+  instance._goalsSkipped = true;
+  instance._setupActive = true;
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'devices');
+  instance._address.section = 'devices';
+  instance._items.sensor = [];
+  instance._items.actuator = [];
+  instance._items.fusion_rule = [];
+  instance._loadingData = false;
+  instance._dataError = false;
+  const devicesView = markup(instance._renderAdmin('devices'));
+  assert.match(devicesView, />Continue</);
+  await instance._continueDevices();
+  assert.equal(instance._setupStep, 'people');
+  assert.equal(instance._devicesContinued, true);
+  instance._devicesContinued = false;
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'devices');
   const withSensor = panel('automations');
   objects.sensor = [{object_id: 'temperature'}];
   withSensor.hass.callWS = async request => ({objects: objects[request.object_kind]});
@@ -154,10 +193,61 @@ test('CA4-229/S17: Skip derives next step from configured objects for this visit
   withSensor._setupActive = true;
   withSensor._navigate = section => { withSensor._address.section = section; };
   await withSensor._loadSetupProgress();
-  assert.equal(withSensor._setupStep, 'automations');
+  assert.equal(withSensor._setupStep, 'goals');
   await withSensor._skipGoals();
   assert.equal(withSensor._setupStep, 'people');
   assert.equal(withSensor._address.section, 'people');
+});
+
+test('CA4-245/S52-S53: applied devices advance to People and a Recipient is optional', async () => {
+  const instance = panel('people');
+  const objects = {room: [{object_id: 'cucina'}], opening: [{object_id: 'porta'}],
+    reaction: [{object_id: 'reaction'}], sensor: [{object_id: 'temperature'}],
+    actuator: [{object_id: 'light'}], fusion_rule: [], person: [], recipient: []};
+  instance.hass.callWS = async request => ({objects: objects[request.object_kind]});
+  instance._setupActive = true;
+  instance._navigate = section => { instance._address.section = section; };
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'people');
+  objects.person = [{object_id: 'person'}];
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, null);
+  instance._items.person = [{object_id: 'person', definition: {}}];
+  instance._items.recipient = [];
+  instance._baseGeneration = 'g';
+  instance._dataError = false;
+  assert.match(markup(instance._renderAdmin('people')), /Add Recipient/);
+});
+
+test('CA4-245/S54: recreated panel derives topology from applied objects', async () => {
+  const instance = panel('house');
+  instance._edits = [{object_kind: 'opening', object_id: 'pending', operation: 'add', payload: {}}];
+  instance.hass.callWS = async request => ({objects: request.object_kind === 'room'
+    ? [{object_id: 'cucina'}] : []});
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'topology');
+});
+
+test('Opening effective names match en and it staging labels', () => {
+  const instance = panel('house');
+  instance._haAreas = [{area_id: 'kitchen', name: 'Kitchen'}, {area_id: 'cucina', name: 'Cucina'}];
+  instance._items.room = [{object_id: 'room-en', definition: {display_name: 'The Kitchen'}},
+    {object_id: 'room-it', definition: {ha_area_id: 'cucina'}}];
+  const opening = (type, orientation, room_id, display_name) => ({type, orientation, room_id,
+    display_name});
+  assert.equal(instance._objectName('opening', opening('door', null, 'room-en'), 'id'),
+    'Door · The Kitchen');
+  assert.equal(instance._objectName('opening', opening('door', 'north', 'room-en'), 'id'),
+    'North door · The Kitchen');
+  instance.hass.locale.language = 'it';
+  assert.equal(instance._objectName('opening', opening('door', null, 'room-it'), 'id'),
+    'Porta · Cucina');
+  assert.equal(instance._objectName('opening', opening('door_window', 'west', 'room-it'), 'id'),
+    'Portafinestra ovest · Cucina');
+  instance.hass.locale.language = 'en';
+  instance._items.room = [{object_id: 'room-live', definition: {ha_area_id: 'kitchen'}}];
+  assert.equal(instance._objectName('opening', opening('passage', 'east', 'room-live'), 'id'),
+    'East passage · Kitchen');
 });
 
 test('CA4-229/S1: staged goal need shows disabled staged button', () => {

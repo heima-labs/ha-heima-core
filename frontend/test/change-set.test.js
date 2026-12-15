@@ -53,6 +53,7 @@ test('CA4-207/S7 adopts only listed Reaction consumers with breaking Layer-5 imp
   assert.deepEqual(adoptableReactionIds(entries, [{object_id: 'alpha'}, {object_id: 'beta'}]), ['alpha']);
   assert.deepEqual(adoptableReactionIds(entries, []), []);
   for (const locale of [en, it]) {
+    assert.match(locale.reaction_adopted_trial, /\{name\}/);
     assert.doesNotMatch(locale.reaction_adopted_trial, /\{id\}/);
     assert.match(locale.reaction_adopted_trial, /consent|consenso/i);
   }

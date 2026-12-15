@@ -684,7 +684,7 @@ test('CA4-245/S31: goal Review add to changes opens the change set page', async 
   assert.equal(instance._address.type, undefined);
 });
 
-test('NAV-4-FIX2: goal Review returns to Automations after Apply', async () => {
+test('NAV-4-FIX2: goal Review returns to Automations after Apply (CA4-245/S49)', async () => {
   const instance = goalDraftPanel();
   instance._previewChanges = () => {};
   instance._loadSession = async () => {};
@@ -798,10 +798,10 @@ test('NAV-4-FIX2: Person and unnamed Reaction rows use effective names only', ()
   assert.doesNotMatch(view, /New Person Person|New Conditions Conditions|opaque-id/);
 });
 
-test('CA4-245/S31 first start: goal Review returns to the goals step', async () => {
+test('CA4-245/S26 first start: goal Review returns to the goals step', async () => {
   const instance = goalDraftPanel();
   instance._setupActive = true;
-  instance._setupStep = 'automations';
+  instance._setupStep = 'goals';
   let navigated = false;
   window.history.pushState = () => { navigated = true; };
   await instance._stageDraft();
