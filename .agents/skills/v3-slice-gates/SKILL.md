@@ -22,7 +22,9 @@ bash scripts/v3_gates.sh CA4-<n> [CA4-<m> ...]
   committed work.
 
 Output: one `PASS`/`FAIL`/`INFO` line per gate, plus the last 40 lines of each gate that did not
-pass. Exit status is non-zero if a blocking gate fails. A full run takes about 70 seconds.
+pass. Exit status is non-zero if a blocking gate fails. The fast gates (Ruff, mypy, economy, diff
+check) run first; while one fails, pytest prints `SKIP` and does not run, so fix them and rerun.
+A full run takes about 90 seconds, almost all of it pytest.
 
 ## Panel flows (developer decision 2026-12-10)
 
