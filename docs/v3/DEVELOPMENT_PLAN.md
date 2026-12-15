@@ -945,6 +945,13 @@ boolean requirement, also `ambient_dark`, whose binding accepts only a hysteresi
 fixed `fact_type`. Also: a restart test for the `wind`/`precipitation` branch of
 `bootstrap_composed_impact.py`, and drop the dead `where is None` branch and rename
 `validate_quiet_hours_contract` for fixed casa boolean claims.
+GC-1b2 done 2026-12-15 (`1f260df0`, e2e 6/6). GC-1b2-FIX (developer decision 2026-12-15,
+review finding, before GC-1c): `ActionGuard` carries `opening_security`-only fields (`alarm_key`,
+`semantic_first`) and a nullable `passes`, and `failed_action_guards` calls
+`opening_security_passes` behind a flag (V3-GENERIC-MECHANISMS; AGENTS.md principle 6). Make
+`ActionGuard` one `capability_id` plus one snapshot evaluator for every guard. Also move the
+identical successor-preview and staging-failure-tuple test helpers of the weather and
+opening-security guard tests to `tests/v3/support/` (C-04).
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
