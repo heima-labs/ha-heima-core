@@ -958,6 +958,7 @@ change never re-evaluated a guard-vetoed `opening_security` activation (Layer 5 
 continuation", CA4-202). GC-1b2-FIX done 2026-12-15 (`23e10a41`, e2e 6/6): `ActionGuard` inputs
 (`layer2`/`semantic`) feed admission and both signatures; CA4-202/S14 regression fails on
 `4cbe214b` (0 admissions) and passes.
+Order (developer decision 2026-12-15): GC-1c before NAV-4.
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
