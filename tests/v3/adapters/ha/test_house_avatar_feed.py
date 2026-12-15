@@ -12,7 +12,7 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.committed_state_observers import (
     CommittedStateObservers,
 )
-from custom_components.heima.v3.runtime.house_avatar import select_avatar_state
+from custom_components.heima.v3.runtime.house_avatar import AVATAR_FACT_TYPES, select_avatar_state
 from tests.v3.adapters.ha.test_occupancy_entities import WHEN, _preview
 from tests.v3.runtime.test_house_avatar import ABSENCE, _fact
 
@@ -23,8 +23,13 @@ async def test_avatar_keys_join_the_occupancy_redeclaration_and_track_commits():
     occupancy = OccupancyEntityFeed()
     avatar = HouseAvatarFeed()
     hub = CommittedStateObservers()
-    occupancy.activate(_preview(room=False), hub, avatar.declarations())
     casa = Location("casa")
+    declarations = avatar.declarations()
+    assert tuple(subscription.fact_key.fact_type for subscription, _ in declarations) == (
+        *AVATAR_FACT_TYPES,
+    )
+    assert all(subscription.fact_key.where == casa for subscription, _ in declarations)
+    occupancy.activate(_preview(room=False), hub, declarations)
     absence = SimpleNamespace(fact=_fact("household.planned_absence", ABSENCE))
     current = {
         state_identity_key("occupancy", casa): SimpleNamespace(fact=_fact("occupancy", "present")),
@@ -36,7 +41,6 @@ async def test_avatar_keys_join_the_occupancy_redeclaration_and_track_commits():
     await asyncio.sleep(0)
     assert occupancy.facts["heima_v3_occupancy_casa"].value == "present"
     assert select_avatar_state(avatar.facts) == "vacation"
-    assert avatar.facts["activity.relax"] is None
     del current[state_identity_key("household.planned_absence", casa)]
     occupancy.activate(_preview(room=False), hub, avatar.declarations())
     hub.publish(WHEN, current.get)

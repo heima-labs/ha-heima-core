@@ -52,11 +52,11 @@ async def test_panel_registers_public_static_bundle(monkeypatch):
 
 
 FRONTEND = Path(panel.__file__).resolve().parents[3] / "frontend"
-STATES = ("vacation", "away", "guest", "sleeping", "working", "relax", "home")
+STATES = ("vacation", "away", "guest", "home")
 
 
 @pytest.mark.spec("CA4-189/S8")
-def test_avatar_assets_are_28_stills_and_7_animations_without_away_alarm():
+def test_avatar_assets_are_16_stills_and_4_animations_without_away_alarm():
     shipped = sorted(path.name for path in (FRONTEND / "avatar").iterdir())
     stills = [
         f"{season}_{state}.webp"

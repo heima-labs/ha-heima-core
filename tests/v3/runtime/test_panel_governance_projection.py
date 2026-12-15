@@ -267,6 +267,7 @@ def test_composed_name_uses_locale_and_room_name_with_fallback():
 
 @pytest.mark.spec("CA4-189/S1")
 @pytest.mark.spec("CA4-189/S3")
+@pytest.mark.spec("CA4-249/S5")
 def test_only_a_resident_sees_the_selected_avatar_state():
     snapshot = _snapshot(mode="automatic", consent=True)
     unconfigured = PanelGovernanceSnapshot(None, (), None, None, ())

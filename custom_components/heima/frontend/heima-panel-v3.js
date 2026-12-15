@@ -570,9 +570,6 @@ var pe = {
   "avatar_state.vacation": "on vacation",
   "avatar_state.away": "away",
   "avatar_state.guest": "guests",
-  "avatar_state.sleeping": "sleeping",
-  "avatar_state.working": "working",
-  "avatar_state.relax": "relaxing",
   "avatar_state.home": "home",
   "avatar_season.spring": "spring",
   "avatar_season.summer": "summer",
@@ -1242,9 +1239,6 @@ var Et = {
   "avatar_state.vacation": "in vacanza",
   "avatar_state.away": "fuori casa",
   "avatar_state.guest": "ospiti",
-  "avatar_state.sleeping": "riposo notturno",
-  "avatar_state.working": "lavoro",
-  "avatar_state.relax": "relax",
   "avatar_state.home": "a casa",
   "avatar_season.spring": "primavera",
   "avatar_season.summer": "estate",
@@ -2786,7 +2780,7 @@ function ri(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ni = { en: pe, it: Et }, ct = "HEIMA_BUNDLE_ID:ae393d1c772270f5".slice(16), li = {
+var Ni = { en: pe, it: Et }, ct = "HEIMA_BUNDLE_ID:ce2bc1846fcb4f1a".slice(16), li = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",

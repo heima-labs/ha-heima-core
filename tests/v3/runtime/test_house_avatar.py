@@ -21,11 +21,11 @@ ABSENCE = PlannedAbsenceValue(True, WHEN, "2026-11-20T08:00:00.000000+00:00", Fa
 GUESTS = GuestStayValue(True, ())
 
 
-def _fact(fact_type, value, *, available=True):
+def _fact(fact_type, value, *, available=True, where=Location("casa")):
     return build_house_fact(
         fact_type=fact_type,
         value=value,
-        where=Location("casa"),
+        where=where,
         when=WHEN,
         source=FactSource("semantic_resolver", "lab", correlation_id="cycle"),
         confidence=1 if available else None,
@@ -34,6 +34,7 @@ def _fact(fact_type, value, *, available=True):
 
 
 @pytest.mark.spec("CA4-189/S1")
+@pytest.mark.spec("CA4-249/S3")
 def test_planned_absence_takes_precedence_over_away():
     facts = {
         "household.planned_absence": _fact("household.planned_absence", ABSENCE),
@@ -43,52 +44,55 @@ def test_planned_absence_takes_precedence_over_away():
 
 
 @pytest.mark.spec("CA4-189/S2")
-def test_casa_activity_selects_after_absence_ends_and_residents_return():
+def test_casa_activity_does_not_change_home_avatar_after_absence_ends():
     ended = PlannedAbsenceValue(False, None, None, False)
     facts = {
         "household.planned_absence": _fact("household.planned_absence", ended),
         "presence": _fact("presence", "home"),
         "activity.working": _fact("activity.working", True),
     }
-    assert select_avatar_state(facts) == "working"
+    assert select_avatar_state(facts) == "home"
 
 
-@pytest.mark.parametrize(
-    ("true_activities", "expected"),
-    [
-        (("sleeping", "working", "relax"), "sleeping"),
-        (("working", "relax"), "working"),
-        (("relax",), "relax"),
-    ],
-)
-def test_casa_activities_follow_the_fixed_order(true_activities, expected):
+@pytest.mark.spec("CA4-249/S1")
+def test_study_activity_does_not_change_home_avatar():
     facts = {
-        "activity." + name: _fact("activity." + name, name in true_activities)
-        for name in ("sleeping", "working", "relax")
+        "presence": _fact("presence", "home"),
+        "activity.working": _fact(
+            "activity.working", True, where=Location("room", room_id="study")
+        ),
     }
-    assert select_avatar_state(facts) == expected
+    assert select_avatar_state(facts) == "home"
 
 
-def test_away_takes_precedence_over_guest_and_guest_over_activity():
+@pytest.mark.spec("CA4-249/S2")
+def test_bedroom_sleeping_activity_and_quiet_hours_do_not_change_home_avatar():
+    facts = {
+        "activity.sleeping": _fact(
+            "activity.sleeping", True, where=Location("room", room_id="bedroom")
+        ),
+        "quiet_hours.active": _fact("quiet_hours.active", True),
+    }
+    assert select_avatar_state(facts) == "home"
+
+
+def test_away_takes_precedence_over_guest():
     guest = _fact("household.guest_stay", GUESTS)
-    sleeping = _fact("activity.sleeping", True)
     away = _fact("presence", "away")
-    assert (
-        select_avatar_state(
-            {"presence": away, "household.guest_stay": guest, "activity.sleeping": sleeping}
-        )
-        == "away"
-    )
-    assert (
-        select_avatar_state({"household.guest_stay": guest, "activity.sleeping": sleeping})
-        == "guest"
+    assert select_avatar_state({"presence": away, "household.guest_stay": guest}) == "away"
+
+
+@pytest.mark.spec("CA4-249/S4")
+def test_guest_stay_selects_guest():
+    assert select_avatar_state({"household.guest_stay": _fact("household.guest_stay", GUESTS)}) == (
+        "guest"
     )
 
 
 @pytest.mark.spec("CA4-189/S4")
 def test_no_fact_selects_home():
     assert select_avatar_state({}) == "home"
-    assert select_avatar_state({"presence": None, "activity.relax": None}) == "home"
+    assert select_avatar_state({"presence": None}) == "home"
 
 
 @pytest.mark.spec("CA4-189/S5")
@@ -139,7 +143,6 @@ def test_negative_latitude_in_july_selects_winter():
     [
         ("household.planned_absence", ABSENCE),
         ("household.guest_stay", GUESTS),
-        ("activity.sleeping", True),
     ],
 )
 def test_unavailable_declaration_or_activity_passes_even_with_a_true_value(fact_type, value):
@@ -156,7 +159,6 @@ def test_inactive_declarations_and_false_activity_pass():
         ),
         "presence": _fact("presence", "home"),
         "household.guest_stay": _fact("household.guest_stay", GuestStayValue(False, ())),
-        "activity.sleeping": _fact("activity.sleeping", False),
     }
     assert select_avatar_state(facts) == "home"
 
@@ -165,9 +167,6 @@ _ENTRIES = (
     ("vacation", "household.planned_absence", ABSENCE),
     ("away", "presence", "away"),
     ("guest", "household.guest_stay", GUESTS),
-    ("sleeping", "activity.sleeping", True),
-    ("working", "activity.working", True),
-    ("relax", "activity.relax", True),
 )
 
 

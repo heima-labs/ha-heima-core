@@ -5,7 +5,7 @@ import {avatarImages, avatarAlt} from '../src/avatar.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
-const states = ['vacation', 'away', 'guest', 'sleeping', 'working', 'relax', 'home'];
+const states = ['vacation', 'away', 'guest', 'home'];
 const seasons = ['spring', 'summer', 'autumn', 'winter'];
 const panel = readFileSync(new URL('../src/panel.js', import.meta.url), 'utf8');
 const translate = table => (key, params = {}) =>

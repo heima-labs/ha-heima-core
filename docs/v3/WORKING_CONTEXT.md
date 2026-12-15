@@ -151,30 +151,30 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — NAV-5-FIX, complete (2026-12-15)
+## Current slice — AV-1 (CA4-249), complete (2026-12-15)
 
-Base `ae5f10a5`, planning `be90e467`. Model: GPT-6 Luna High (developer choice).
-People includes Recipient only while first-start setup is active at step `people`;
-its schema and rows load for that step, and Recipient stays optional. Python checks
-all shipped en/it Opening type and orientation labels against staging tables.
-Files: `frontend/src/forms.js`, `frontend/src/panel.js`, `frontend/test/onb3.test.js`,
-`tests/v3/runtime/test_opening_presentation.py`, generated frontend/build record,
-CA4 reconciliation and this handoff. Focused tests: Node `onb3.test.js`, 25 passed;
-Python Opening test, 15 passed. `npm run build`: passed. `bash scripts/v3_gates.sh
-CA4-245`: passed; 6,602 passed, two skipped; Ruff format/check, mypy (350 files),
-economy, diff and compound-decisions passed. Coverage INFO: 54 scenarios; the Python
-collector does not count frontend cases, and Node covers S53. C-08 mutmut exempt:
-panel presentation and test-only change. E2E not run per prompt. No open spec
-question. Next: commit this slice with DCO, then start the next approved slice in a
-new session using `v3-slice-start`.
+Developer-approved slice; base `8a686166`, planning `4f134c64`. Model: GPT-6 Luna High
+(explicit developer choice). Remove nonexistent casa activity states from house avatar
+selection, subscriptions, assets and translations. Preserve presence/absence/guest
+precedence and resident-only projection. Preserve untracked `audit.json`,
+`audit_home.json` and `docs/assets/heima-avatar-kit/`.
 
-Spec digest: planning `be90e467`, Layer 8 §11, CA4-245 amendment 17 S50–S54:
-steps pass from applied objects (Room, Opening, Reaction, Sensor/Actuator/Fusion,
-Person); goals Skip and devices Continue apply for current visit; recipient optional.
-Layer 8 §5.6 S26 returns goal Review to goals; amendment 16 S49 returns goal Review
-Apply to Automations. Layer 2 §2.7 Opening effective name: display name or localized
-type/orientation plus owning Room effective name. Layer 8 §6.3/CA4-207 and
-CA4-219/S2: each replaced Reaction states trial return by effective name.
+Spec digest: planning `4f134c64`, Layer 8 §5.5 and §16, CA4-249 S1–S5;
+`L8-HOUSE-AVATAR`, `L4-CASA-CLAIMS`. Precedence `vacation` > `away` > `guest` >
+`home`; no room or quiet-hours activity selects a casa avatar state. 16 stills and
+four animations; no `away_alarm`. CA4-189 S2 amended: casa `activity.working` true
+selects `home`. Mutmut exempt under C-08 amended 2026-12-10: presentation logic.
+
+Changed: avatar selector, 15 activity assets removed (16 stills and four animations
+remain), locales, generated bundle, feed/runtime/panel tests, governance projection
+test, CA4 reconciliation and this handoff. Codex could not run `git rm` in its sandbox;
+Claude removed the assets and ran the gates. `npm run build` passed. `bash
+scripts/v3_gates.sh --coverage-gate CA4-249 CA4-189`: passed; 6,601 passed, two skipped;
+Ruff format/check, mypy (350 files), economy, diff, compound-decisions and spec coverage
+passed. `npm test`: 326 passed, three failed (lab kinds form starters, empty replace
+review row, Notifications section); the same three fail on base `8a686166`, so they are
+pre-existing and outside this slice. C-08 mutmut exempt: presentation logic. No spec
+gap. Next: CA4-247 implementation prompt (optional direct axes, "When", "Add variant").
 
 ## Relevant decisions and limits
 

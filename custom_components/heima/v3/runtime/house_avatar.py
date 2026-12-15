@@ -8,19 +8,15 @@ from ..contracts.house_facts import HouseFact
 from .guest_stay import GuestStayValue
 from .planned_absence import PlannedAbsenceValue
 
-type AvatarState = Literal["vacation", "away", "guest", "sleeping", "working", "relax", "home"]
+type AvatarState = Literal["vacation", "away", "guest", "home"]
 type Season = Literal["spring", "summer", "autumn", "winter"]
 
 AVATAR_FACT_TYPES = (
     "household.planned_absence",
     "presence",
     "household.guest_stay",
-    "activity.sleeping",
-    "activity.working",
-    "activity.relax",
 )
 _SEASONS: tuple[Season, ...] = ("winter", "spring", "summer", "autumn")
-_ACTIVITIES: tuple[AvatarState, ...] = ("sleeping", "working", "relax")
 
 
 def select_avatar_state(facts: Mapping[str, HouseFact | None]) -> AvatarState:
@@ -38,9 +34,6 @@ def select_avatar_state(facts: Mapping[str, HouseFact | None]) -> AvatarState:
     guest = value("household.guest_stay")
     if isinstance(guest, GuestStayValue) and guest.active:
         return "guest"
-    for state in _ACTIVITIES:
-        if value("activity." + state) is True:
-            return state
     return "home"
 
 
