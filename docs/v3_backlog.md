@@ -6331,9 +6331,11 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 #### CA4-249 — House avatar reads casa activity claims that do not exist
 
-**Status:** TODO. **Severity:** P3. **Origin:** CA4-247 spec check, 2026-12-15. **References:** [Layer 8 §5.5](specs/v3/layer8_administration_spec.md), [Layer 4 §9, §9.5–§9.7](specs/v3/layer4_domain_spec.md), [CA4-189 review](specs/v3/reviews/CA4-189.md).
+**Status:** DONE (2026-12-15; specification readiness). **Severity:** P3. **Origin:** CA4-247 spec check, 2026-12-15. **References:** [Layer 8 §5.5](specs/v3/layer8_administration_spec.md), [Layer 4 §9, §9.5–§9.7](specs/v3/layer4_domain_spec.md), [CA4-189 review](specs/v3/reviews/CA4-189.md).
 
 **Problem.** Layer 8 §5.5 selects `sleeping`, `working` and `relax` from casa-scoped `activity.*` claims, but Layer 4 §9.5–§9.7 define all three room-scoped only and defer a casa quiet/sleep context to a separately reviewed claim; the CA4-189 review assumed they existed (overlap check, S2). The entries can never be selected. Developer-approved direction (2026-12-15, option A2): remove the three activity entries from the precedence until Layer 4 defines casa claims; `quiet_hours.active` is not sleep (Layer 5 §3.2) and must not select `sleeping`.
+
+**Approved resolution (2026-12-15).** Layer 8 §5.5 precedence is `vacation` > `away` > `guest` > `home`; no activity selects a state until a reviewed casa claim exists; 16 images instead of 28; the §16 scenario with `working` now yields `home`. Rejected: `sleeping` from `quiet_hours.active` (a schedule, not sleep); "any room active" (one room's activity is not the house's, Layer 4 §9.5). See the [CA4-249 review](specs/v3/reviews/CA4-249.md); no V3 runtime test ran.
 
 #### CA4-248 — Attribute-row purpose templates had no id and no slot the panel could read
 

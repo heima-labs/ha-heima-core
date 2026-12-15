@@ -267,23 +267,26 @@ precedence; an unavailable or absent fact passes to the next entry:
 1. `vacation` — an active `household.planned_absence` (Layer 2 §2.9);
 2. `away` — casa `presence` is `absent` (Layer 4);
 3. `guest` — an active `household.guest_stay` (Layer 2 §2.9);
-4. `sleeping`, `working`, `relax` — the casa-scoped `activity.sleeping`, `activity.working`,
-   `activity.relax` claim is `True`, in this order (Layer 4); room-scoped activities do not select it;
-5. `home` — otherwise, including when no fact above is available.
+4. `home` — otherwise, including when no fact above is available.
+
+No activity selects a state (CA4-249): `activity.sleeping`, `activity.working` and
+`activity.relax` are room-scoped (Layer 4 §9.5–§9.7) and no casa activity or quiet/sleep claim
+exists (Layer 4 §9). One room's activity is not the house's, and `quiet_hours.active` is a schedule,
+not sleep (Layer 5 §3.2). An activity state returns only with a reviewed casa claim.
 
 The season is the meteorological season of the local date in the HA time zone: March–May spring,
 June–August summer, September–November autumn, December–February winter, shifted by six months when
 the HA latitude is negative. No weather input and no other time window applies.
 
-The avatar reveals household presence, planned absence, guest stay and activity, so it follows the
+The avatar reveals household presence, planned absence and guest stay, so it follows the
 resident-data rule of §4.1: a resident (or an administrator who is also a resident) sees the
 selected state; a public viewer and a non-resident administrator always see the season's `home`
 image. The backend `overview` result carries the selected `{state, season}` already filtered for the
 viewer (§13); the panel never derives it from raw facts. It is recomputed from Layer 0 committed
 state (§10.3), never polled.
 
-Images are core assets of the panel bundle: one 256×256 WebP per season and state (28 images, no
-`away_alarm`); an animated variant plays only when `prefers-reduced-motion` is not set. Alt text is
+Images are core assets of the panel bundle: one 256×256 WebP per season and state (16 images, no
+`away_alarm` and no activity state); an animated variant plays only when `prefers-reduced-motion` is not set. Alt text is
 the translated state and season in the core resources (§12), e.g. "Heima: away (winter)".
 `away_alarm` is not an Initial-V3 state: `security.alarm_mode` is read only by Layer-5 policies
 (Layer 2 §2.10); a later issue may revisit it (CA4-189 review, deferred topic).
@@ -2394,8 +2397,8 @@ the target of the `system.health` notification (CA4-109).
   dispositions from `current_grants`; submitting one is rejected. A resident without the
   administrator role sees no `consent_authority` part.
 - House avatar (CA4-189): with a planned absence active and residents absent, a resident sees
-  `vacation`; when the absence ends with residents home and casa `activity.working` true, `working`;
-  a non-resident administrator and a guest tablet see the season's `home` image in both cases. With
+  `vacation`; when the absence ends with residents home and the study's `activity.working` active,
+  `home` (CA4-249); a non-resident administrator and a guest tablet see the season's `home` image in both cases. With
   no tracked resident and no declaration, every viewer sees `home`. A Southern-Hemisphere latitude in
   July selects winter. No `away_alarm` image is shipped or selected.
 - Reaction rename (CA4-188): renaming an automatic Reaction applies as one `rename` edit; it keeps
