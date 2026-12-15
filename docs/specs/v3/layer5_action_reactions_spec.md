@@ -704,7 +704,11 @@ amended 2026-12-15): it is a chosen scenario, not an unavailable automation, so 
 `AvailabilitySuppressionOccurrence` (Layer 3 §6.3.1), unlike `outside_operating_envelope` of the
 direct or learned envelope. A missing or stale input abstains as `missing_required_input` or
 `stale_required_input` (Layer 3 §6.5), because a broken source is an availability problem; no
-guard and no default applies. Guard-vetoed continuation (§5.1, CA4-202) applies: a
+guard and no default applies. Included axes are evaluated after the trigger and before every
+semantic guard (amended 2026-12-15, P1): a missing or stale axis input abstains, then an
+unselected bucket is `scenario_not_selected`, and only a selected scenario reads the semantic
+guards. A variant that is not for the current scenario therefore never reports a guard input as
+unavailable. Guard-vetoed continuation (§5.1, CA4-202) applies: a
 `state_transition` activation vetoed by `scenario_not_selected` stays open while its trigger value
 continues, and a change of an included axis input requests its fresh evaluation, so a kitchen
 entered at 21:50 gets the night variant when quiet hours start at 22:00, and a bathroom window
