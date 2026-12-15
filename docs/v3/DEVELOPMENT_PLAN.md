@@ -991,6 +991,10 @@ rows the composed name (Layer 2 §2.7), and no row repeats the kind label as a n
 the "returns to trial" statement and inverted the CA4-219/S2 test; §6.3 CA4-207 puts it in the effects
 block; (6) after goal Review, Apply returns to `/heima/automations` (CA4-245 amendment 16, planning
 `08232be4`, S49); (7) e2e E2 clicks a stale "Review changes (4)" line after Review.
+NAV-4-FIX2 done 2026-12-15 (`64300883`, e2e 6/6). Review nits, to fix at the start of NAV-5 (developer
+decision pending; tracked here): the trial-statement filter names a non-existent `'adopt'` operation; the
+"returns to trial" statement does not name its Reaction; "No field changes" shows only in groups with
+more than one edit and also before the preview arrives; the NAV-4-FIX2 tests do not cite `CA4-245/S49`.
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
