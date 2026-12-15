@@ -4091,7 +4091,9 @@ descriptor-permitted direct cells when that version explicitly allows it.
 The direct registration's axes are fixed by the descriptor version; an
 administrator cannot remove a required direct axis. A descriptor version may also declare
 optional direct axes (Layer 5 §3 "Optional direct axes", CA4-247): a direct generation includes
-or omits each one, and omitting them all leaves the required direct envelope unchanged. A direct zero-axis
+or omits each one, and omitting them all leaves the required direct envelope unchanged. A current
+input outside an included optional axis's selected buckets is not an abstention: Layer 5 records it
+as `guards_unsatisfied` `scenario_not_selected` (Layer 5 §5.2). A direct zero-axis
 entry has only the empty-key cell and is legal only when the descriptor's
 typed trigger, conditions and guard contract already constrain the action.
 The learned path retains its exact supported cells and evidence metadata.

@@ -699,9 +699,16 @@ condition. The generation's axes are the direct envelope's axes followed by the 
 axes in canonical order, and its cells are the product of the direct envelope's cells and the
 selected buckets. Omitting every optional axis is the direct envelope unchanged, so declaring an
 optional axis changes no existing generation. At evaluation a current input outside the selected
-buckets is `outside_operating_envelope`, and a missing or stale input abstains as
-`missing_required_input` or `stale_required_input` (Layer 3 §6.5); no guard and no default
-applies. An included axis is part of the configuration: a change to its staged producer is breaking
+buckets is `guards_unsatisfied` with the evaluation reason `("scenario_not_selected",)` (§5.2,
+amended 2026-12-15): it is a chosen scenario, not an unavailable automation, so it creates no
+`AvailabilitySuppressionOccurrence` (Layer 3 §6.3.1), unlike `outside_operating_envelope` of the
+direct or learned envelope. A missing or stale input abstains as `missing_required_input` or
+`stale_required_input` (Layer 3 §6.5), because a broken source is an availability problem; no
+guard and no default applies. Guard-vetoed continuation (§5.1, CA4-202) applies: a
+`state_transition` activation vetoed by `scenario_not_selected` stays open while its trigger value
+continues, and a change of an included axis input requests its fresh evaluation, so a kitchen
+entered at 21:50 gets the night variant when quiet hours start at 22:00, and a bathroom window
+vetoed during privacy opens when privacy ends if its trigger value still holds. An included axis is part of the configuration: a change to its staged producer is breaking
 (§4.2). A `learner_proposal` generation never carries an optional direct axis.
 
 The Initial-V3 core partition `boolean.v1` maps an exact boolean `FactRef` to the buckets `true`
@@ -1132,6 +1139,7 @@ ProposalReadinessReasonCode = Literal[
 ReactionEvaluationReasonCode = Literal[
     "trigger_not_matched",
     "semantic_guard_unsatisfied",
+    "scenario_not_selected",       # CA4-247: an included optional direct axis outside its buckets
     "occupied_without_residents_pause",
     "absence_below_minimum",
     "recovery_beyond_horizon",
@@ -2168,7 +2176,8 @@ each occurrence must bind a declared event/episode through `occurrence`.
 `to_value`, as long as each of its evaluations ends only in a guard veto (a
 `guards_unsatisfied` outcome or an `action_guard_active` admission block) or in `abstained` for an
 unavailable required input. While it is open, a
-change of the current value of any guard input bound by its guard-profile generation, or the
+change of the current value of any guard input bound by its guard-profile generation or of an
+included optional direct axis input (§3, CA4-247), or the
 recovery of an unavailable required input, requests one fresh evaluation of the same activation:
 the open activation satisfies the trigger, every guard is read from the new `DecisionSnapshot`,
 and every ordinary admission gate of §6.0 applies. No other cycle makes an admission attempt for
@@ -2278,11 +2287,13 @@ cannot compile an automatic bundle. A non-eligible result retains the id of
 an already active sequence, if one exists, without minting a replacement on
 abstention or guard failure. Outcome validation is closed: `not_triggered` has exactly `("trigger_not_matched",)` as its evaluation
 reasons; `guards_unsatisfied` has exactly one of `("semantic_guard_unsatisfied",)`,
-`("occupied_without_residents_pause",)` or `("absence_below_minimum",)`; `abstained` has a non-empty
+`("scenario_not_selected",)`, `("occupied_without_residents_pause",)` or
+`("absence_below_minimum",)`; `abstained` has a non-empty
 canonical Layer-3 `AutomationSuppressionReason` tuple and no evaluation reason, except that
 `("recovery_beyond_horizon",)` accompanies exactly the suppression tuple
 `("outside_operating_envelope",)`; `eligible` and `normal_exit` have both tuples empty. Each of the
-three descriptor-fixed codes is legal only for a descriptor version that declares it (§3.2, §7.1). No `ReactionEvaluationResult` may carry an arbitrary string.
+three descriptor-fixed codes is legal only for a descriptor version that declares it (§3.2, §7.1),
+and `scenario_not_selected` only for a generation that includes an optional direct axis (§3). No `ReactionEvaluationResult` may carry an arbitrary string.
 
 #### Decision record
 
@@ -3922,8 +3933,9 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   Its direct path declares the optional axes `quiet_hours` and `privacy` (§3 "Optional direct
   axes", CA4-247). Scenario variants: a kitchen entry bundle setting the light to 100 % with
   `quiet_hours` `false` and a sibling Reaction with the same trigger setting it to 20 % with
-  `quiet_hours` `true`; on each entry exactly one is in its envelope, both use the kitchen's shared
-  guard profile, and while `quiet_hours.active` is unavailable neither acts. Leaving the night
+  `quiet_hours` `true`; on each entry exactly one is in its envelope and the other records
+  `scenario_not_selected` with no availability notice, both use the kitchen's shared guard profile,
+  and while `quiet_hours.active` is unavailable neither acts. Leaving the night
   variant out keeps the day one silent during quiet hours. A third sibling on that light without
   the axis gets the staging warning of §3.
 
@@ -5251,9 +5263,12 @@ class PostureCheckConfiguration:
 - `privacy` (CA4-247): no guard capability has this id, so a guard-profile binding naming it
   rejects staging as an unknown capability (§3.2).
 - Optional direct axes (CA4-247): kitchen entry siblings at 100 % (`quiet_hours` `false`) and 20 %
-  (`quiet_hours` `true`): at an entry with `quiet_hours.active` `False` only the first is admitted,
-  with `True` only the second, and with it unavailable both abstain as `missing_required_input`;
-  neither records a §6.0 ownership block. An axis selecting both buckets, a `privacy` axis on a
+  (`quiet_hours` `true`): at an entry with `quiet_hours.active` `False` only the first is admitted
+  and the second is `guards_unsatisfied` `("scenario_not_selected",)` with no
+  `AvailabilitySuppressionOccurrence`; with `True` only the second; with it unavailable both abstain
+  as `missing_required_input`; neither records a §6.0 ownership block. Entering at 21:50 and staying
+  while `quiet_hours.active` turns `True` at 22:00 admits the second through its open activation;
+  leaving before 22:00 retires it. An axis selecting both buckets, a `privacy` axis on a
   casa or Zone subject, or an optional axis on a `learner_proposal` generation rejects staging. A
   sibling with the same trigger and light but no `quiet_hours` axis stages with a non-blocking
   warning on both Reactions; a sibling with a different trigger gets none. Removing the
