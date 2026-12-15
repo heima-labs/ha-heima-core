@@ -1763,6 +1763,13 @@ Each step is an ordinary change set with its preview. Applied steps stay applied
 procedure derives its progress from what is configured, so only the unapplied edits of the current step can be lost.
 The goals step is passed once a Reaction is configured; before that, "Skip" moves to the next step
 for the current visit only.
+Progress per step (CA4-245 amendment 17): the rooms step is passed once a Room is configured; the
+topology step once an Opening is configured; the map check as stated below. The other devices step
+is passed once a Sensor, an Actuator or a Fusion rule is configured; before that, "Continue" moves
+to the next step for the current visit only. The people and notifications step is passed once a
+Person is configured; it also offers the notification recipient form, which is not required
+(Layer 6 fallback delivery reaches administrators without a recipient). The procedure ends when
+every step is passed.
 No step asks for an occupancy rule or an occupancy resolver: the core generates each Room's rule
 from its evidence Sensors (Layer 2 §2.6.1, CA4-196), the casa rule from Rooms, casa Sensors and People
 (Layer 2 §2.8.2, CA4-194), and their `room_occupancy`/`casa_occupancy` resolvers (Layer 4 §9.1).
