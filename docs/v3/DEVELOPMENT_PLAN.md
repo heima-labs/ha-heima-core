@@ -991,10 +991,15 @@ rows the composed name (Layer 2 §2.7), and no row repeats the kind label as a n
 the "returns to trial" statement and inverted the CA4-219/S2 test; §6.3 CA4-207 puts it in the effects
 block; (6) after goal Review, Apply returns to `/heima/automations` (CA4-245 amendment 16, planning
 `08232be4`, S49); (7) e2e E2 clicks a stale "Review changes (4)" line after Review.
-NAV-4-FIX2 done 2026-12-15 (`64300883`, e2e 6/6). Review nits, to fix at the start of NAV-5 (developer
-decision pending; tracked here): the trial-statement filter names a non-existent `'adopt'` operation; the
+NAV-4-FIX2 done 2026-12-15 (`64300883`, e2e 6/6). Review nits, fixed in NAV-5 (developer
+decision 2026-12-15): the trial-statement filter names a non-existent `'adopt'` operation; the
 "returns to trial" statement does not name its Reaction; "No field changes" shows only in groups with
 more than one edit and also before the preview arrives; the NAV-4-FIX2 tests do not cite `CA4-245/S49`.
+NAV-5 scope (developer decision 2026-12-15, spec check at `5ae9ebf1`): first start only, per Layer 8
+§11 and CA4-245 amendment 17 (planning `be90e467`, S26, S50–S54): steps rooms → topology (Opening) →
+goals → other devices ("Continue" for the visit) → people and notifications (recipient optional); the
+map check stays out of B0. Plus the four NAV-4-FIX2 nits. The proposals part (CA4-245 S25, Overview
+items to do) moves to I9: no Layer 5 proposal producer or `proposals/review` exists before I9 (P-13).
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
@@ -1077,6 +1082,8 @@ follow-up.
 
 `ActuationRoutinePatternModel-v1` on the data collected since I7 → proposal → review in the
 panel → consent → active Reaction. Spec and acceptance to be broken down at the start of the step.
+Includes the panel proposal review moved from NAV-5 (decision 2026-12-15): proposals only in the
+Overview's items to do, Automations shows one count line linking there (Layer 8 §5, CA4-245 S25).
 
 ### I9b. Light compensation for the room's lamps (CA4-222, decision 2026-12-01)
 
