@@ -3659,7 +3659,7 @@ guard result. The first five codes describe unavailable learning evidence or uns
 remaining codes describe Layer-5 action admission: an active resident hold, absent command ownership,
 missing capability, unconfirmed physical state, an active channel without verified
 post-restart management authority, dwell/cooldown, or one or more required
-safety/security/weather/privacy/quiet-hours guards. Administrative disablement,
+safety/security/weather/quiet-hours guards. Administrative disablement,
 missing or revoked descriptor-required household consent, and invalid authorization
 do not create an occurrence: the first two are visible Layer-5 authority states,
 while invalid authorization rejects staging rather than becoming a runtime
@@ -4089,7 +4089,9 @@ type/unit, partition version, canonical axis order, cell keys and finite
 axis/cell limits; an administrator may select only a subset of
 descriptor-permitted direct cells when that version explicitly allows it.
 The direct registration's axes are fixed by the descriptor version; an
-administrator cannot remove a required direct axis. A direct zero-axis
+administrator cannot remove a required direct axis. A descriptor version may also declare
+optional direct axes (Layer 5 §3 "Optional direct axes", CA4-247): a direct generation includes
+or omits each one, and omitting them all leaves the required direct envelope unchanged. A direct zero-axis
 entry has only the empty-key cell and is legal only when the descriptor's
 typed trigger, conditions and guard contract already constrain the action.
 The learned path retains its exact supported cells and evidence metadata.

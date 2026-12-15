@@ -58,7 +58,9 @@ set to the Health bullet; CA4-237 fixes the Layer 0 §9 probe refresh trigger an
 Layer 8 goal-flow channel steps and the group split and needs no map change; CA4-245 adds the
 full-page goal flow, object pages and the change set page to the Layer 8 entry; CA4-246 defines
 field-level guard-capability bindings (`opening_security`, `wind`, `precipitation`) and needs no map
-change; CA4-248 is a field-level Layer 8 §6.6 purpose-template field and needs no map change).
+change; CA4-248 is a field-level Layer 8 §6.6 purpose-template field and needs no map change;
+CA4-247 adds optional direct envelope axes and scenario variants to the Layer 5 entry and removes
+the `privacy` guard capability).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -543,7 +545,10 @@ Layer-2 facts, not claims.
   L5-EFFECT-BUNDLE]. `ProposalCandidateKindRegistry` holds `reaction.descriptor` v1 and
   `reaction.artifact_adoption` v1 [L5-PROPOSAL-CANDIDATE-KINDS].
 - Relation profiles narrow a descriptor for learned use [L5-RELATION-PROFILES]; guards use one
-  frozen capability registry and household guard-profile generations [L5-REACTION-GUARDS]; program
+  frozen capability registry and household guard-profile generations [L5-REACTION-GUARDS]; a direct
+  Reaction may add the descriptor's optional context axes (quiet hours, Room privacy) to its
+  envelope, so scenario variants are sibling Reactions with disjoint cells
+  [L5-OPTIONAL-DIRECT-AXES]; program
   families (`planned_absence_program`) and managed resumption are written once
   [L5-PROGRAM-FAMILY, L5-MANAGED-RESUMPTION] (L5 §3.1–§3.2).
 - `ReactionProposal`: persisted review record with evidence snapshot [L5-PROPOSAL-SUPPORTING-EVIDENCE,

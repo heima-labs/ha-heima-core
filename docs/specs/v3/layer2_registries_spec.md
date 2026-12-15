@@ -1239,6 +1239,12 @@ entities that can produce it, and prefills the `Sensor` created from one:
   or, for wind, the `weather` `wind_speed` attribute row. Registration rejects a non-boolean
   output contract, a non-casa Location, another producer kind or strategy, and a competing
   producer for that `(fact_type, Location)`; the Fusion thresholds own the hysteresis.
+- **Privacy state (CA4-247).** The `privacy.active` fact of a Room (the input of the Layer 5 §3
+  `privacy` optional direct axis) is declared, never inferred: it is produced only by a boolean
+  `Sensor` (the boolean state rule above, for example an `input_boolean` or a `schedule`) located
+  at that Room. Room occupancy is not privacy, so no occupancy claim or Fusion produces it.
+  Registration rejects a non-boolean output contract, a casa or Zone Location, another producer
+  kind, and a competing producer for that `(fact_type, Location)`.
 - **Attribute rows.** A closed core table, versioned like the channel catalog (§6.1), names each HA
   state attribute that can produce a requirement, after HA's entity contracts: the attribute, the
   slot (a candidate-slot token above, or a Layer 3 slot where no token exists), and where the unit
@@ -3088,6 +3094,9 @@ this layer.
   `measurement`) stages as `environment.wind_hazard`. A `below` hysteresis, a `total_increasing`
   precipitation input, a room Location or a numeric Sensor at either fact type rejects
   registration (§3.4).
+- Privacy state (CA4-247): an `input_boolean` mapped `on`→`True` stages as `privacy.active` at the
+  bathroom; the same fact at casa, a FusionRule producing it, or a second producer at the bathroom
+  rejects registration (§3.4).
 - Attribute rows (CA4-248): `weather.home` chosen for the `layer2.attribute.weather.wind_speed`
   template prefills an `AttributeReadBinding` of `wind_speed` with the declared source unit read
   from `wind_speed_unit`; at `casa` the ids are `outdoor_wind` / `external.wind.outdoor_wind`. An

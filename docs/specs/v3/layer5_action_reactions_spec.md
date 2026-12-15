@@ -308,7 +308,7 @@ only the capability's typed fields (for `occupancy` and `ambient_dark`, the curr
 
 The initial core registry assembles the following capability ids, each at version `1`:
 `opening_security`, `precipitation`, `wind`, `thermal_bounds`, `co2_bounds`, `humidity_bounds`,
-`outdoor_air_quality`, `occupancy`, `privacy`, `quiet_hours.v1` and `ambient_dark` (CA4-192). The list is a bootstrap registry inventory,
+`outdoor_air_quality`, `occupancy`, `quiet_hours.v1` and `ambient_dark` (CA4-192). The list is a bootstrap registry inventory,
 not a `Literal`: a future core entry is added in one reviewed registry registration with a new
 contract/version, while existing configurations retain their exact references. The `occupancy`
 capability (CA4-120, formerly `presence`) binds exactly the casa `occupancy` claim (Layer 4 §9.2):
@@ -378,7 +378,7 @@ evaluator.
 
 `environment.solar_shading` uses one guard contract for its direct path and for both of its learned
 relation profiles: `ReactionGuardContractRef(guard_contract_id="environment.solar_shading.guards.v1",
-version="1")`. It permits `wind`, `precipitation`, `thermal_bounds`, `privacy` and
+version="1")`. It permits `wind`, `precipitation`, `thermal_bounds` and
 `quiet_hours.v1`, each at version `1`. Its action variants and required sets are:
 
 | Variant `(action_intent, semantic_variant_id)` | Required capabilities |
@@ -389,8 +389,8 @@ version="1")`. It permits `wind`, `precipitation`, `thermal_bounds`, `privacy` a
 
 The descriptor derives `exterior_deployable` exactly for `increase_shading` on a cover whose staged
 Actuator is `weather_exposed` (Layer 2 §6); every other member is `default`. Retracting an exterior
-cover is never blocked by wind or rain. `privacy` and `quiet_hours.v1` are optional bindings an
-administrator may add; they introduce no new capability or evaluator.
+cover is never blocked by wind or rain. `quiet_hours.v1` is an optional binding an
+administrator may add; it introduces no new capability or evaluator.
 
 A `wind` or `precipitation` binding is either a typed numeric reading with a bounded limit or an
 exact Layer-2 boolean hazard state, where `True` vetoes. When a channel is covered by a
@@ -437,14 +437,15 @@ binds the capability (Layer 0 §4.7). The evaluator passes only when `occupancy`
 `action_guard_active`. It is legal for every subject scope. Shading contracts do not permit it: a
 cover or awning may move in an empty house (`wind`, `precipitation` and `thermal_bounds` guard it).
 
-`privacy` is a registered capability id without a binding validator or evaluator: its semantics
-are deferred to CA4-247 (scenario variants of an automation). Until then no contract requires it
-and staging rejects every guard-profile generation that binds it.
+`privacy` is not a guard capability (CA4-247): a binding in a Room's shared guard profile would
+veto every Reaction of that Room, including the extraction fan and the closing of a blind or
+window while the Room is private. A Reaction that must not act while its Room is private includes
+the optional `privacy` direct axis instead (§3 "Optional direct axes").
 
 `environment.external_exchange` likewise uses one contract for its direct path and its three
 learned profiles: `ReactionGuardContractRef(guard_contract_id="environment.external_exchange.guards.v1",
 version="1")`. It permits `opening_security`, `precipitation`, `wind`, `thermal_bounds`,
-`outdoor_air_quality`, `co2_bounds`, `humidity_bounds`, `privacy` and `quiet_hours.v1`. The
+`outdoor_air_quality`, `co2_bounds`, `humidity_bounds` and `quiet_hours.v1`. The
 `semantic_variant_id` is the staged purpose:
 
 | Variant | Required capabilities |
@@ -456,7 +457,7 @@ version="1")`. It permits `opening_security`, `precipitation`, `wind`, `thermal_
 
 `environment.air_extraction` uses `ReactionGuardContractRef(guard_contract_id=
 "environment.air_extraction.guards.v1", version="1")` for its direct path and its learned profile.
-It permits `quiet_hours.v1`, `occupancy` and `privacy`, each optional. Its variants
+It permits `quiet_hours.v1` and `occupancy`, each optional. Its variants
 `(activate_extraction, default)`, `(adjust_extraction, default)` and `(stop_extraction, default)`
 require none: `activate_extraction` and `adjust_extraction` are `low_risk_intents` (rationale: a room
 extraction fan moves air out of the room it serves and creates no exterior, security or thermal
@@ -476,15 +477,15 @@ command and moves nothing; its own checks already decide when it applies, §7.5)
 
 `environment.planned_comfort_trajectory` uses `ReactionGuardContractRef(guard_contract_id=
 "environment.planned_comfort_trajectory.guards.v1", version="1")` for its `hvac_thermal_response`
-relation profile. It permits `thermal_bounds`, `opening_security`, `privacy` and `quiet_hours.v1`;
+relation profile. It permits `thermal_bounds`, `opening_security` and `quiet_hours.v1`;
 its sole variant `(follow_comfort_trajectory, default)` requires `thermal_bounds`, a veto on the
-measured indoor temperature like the shading and exchange contracts. The other three are optional
+measured indoor temperature like the shading and exchange contracts. The other two are optional
 site-specific bindings. The prerequisite's `ThermalBoundRule` hard bounds clamp the commanded
 setpoint and are not a guard (§7.1).
 
 `routine.actuation_bundle` uses `ReactionGuardContractRef(guard_contract_id=
 "routine.actuation_bundle.guards.v1", version="1")` for its direct path and its learned profile. It
-permits `occupancy`, `privacy`, `quiet_hours.v1`, `opening_security`, `precipitation`, `wind` and
+permits `occupancy`, `quiet_hours.v1`, `opening_security`, `precipitation`, `wind` and
 `ambient_dark` (CA4-192, optional; no variant requires it). The descriptor derives each member's
 `semantic_variant_id`: `safe_direction` when the member's translation entry declares a
 `TranslationSafeDirection` whose validator accepts the member's complete target (§6, CA4-195), and
@@ -571,6 +572,7 @@ class RegisteredReactionDescriptor:
     permitted_envelope_axes: tuple[EnvelopeAxis, ...]  # bounded, ordered, versioned slot/partition refs
     permitted_direct_envelope: CanonicalEnvelope | None
     # None iff no profile-free admin-direct path; otherwise exact bounded direct axes/cells
+    optional_direct_axes: tuple[EnvelopeAxis, ...]  # CA4-247; direct axes an admin may add, canonical order
     legal_action_intents: frozenset[str]
     delay_timer_paths: Mapping[str, frozenset[DelayGapSemantics]]
     max_actuation_members: int
@@ -687,6 +689,38 @@ and envelope axes; neither source may widen the other. For an `admin_direct`
 generation with no relation profile, the descriptor supplies the whole
 non-guard plan grammar and its exact `direct_guard_contract` supplies guard
 capabilities. The same compiler and evaluator validate both origins.
+
+**Optional direct axes (CA4-247).** `optional_direct_axes` lists, in canonical order, the axes that
+an `admin_direct` generation may add to `permitted_direct_envelope`; each is disjoint from the
+direct envelope's axes and from the others, and it is empty for a descriptor without a direct path.
+A generation includes or omits each one. An included axis selects a nonempty proper subset of its
+partition's buckets; selecting every bucket is rejected, because it would add only an availability
+condition. The generation's axes are the direct envelope's axes followed by the included optional
+axes in canonical order, and its cells are the product of the direct envelope's cells and the
+selected buckets. Omitting every optional axis is the direct envelope unchanged, so declaring an
+optional axis changes no existing generation. At evaluation a current input outside the selected
+buckets is `outside_operating_envelope`, and a missing or stale input abstains as
+`missing_required_input` or `stale_required_input` (Layer 3 §6.5); no guard and no default
+applies. An included axis is part of the configuration: a change to its staged producer is breaking
+(§4.2). A `learner_proposal` generation never carries an optional direct axis.
+
+The Initial-V3 core partition `boolean.v1` maps an exact boolean `FactRef` to the buckets `true`
+and `false`. The Initial-V3 optional direct axes are:
+
+| Axis `slot_id` | Input | Partition | Descriptors |
+|---|---|---|---|
+| `quiet_hours` | casa `quiet_hours.active` (Layer 2 §3.4), the input of `quiet_hours.v1` | `boolean.v1` | `routine.actuation_bundle` |
+| `privacy` | `privacy.active` at the subject Room (Layer 2 §3.4 "Privacy state"); legal only for a Room subject | `boolean.v1` | `routine.actuation_bundle`, `environment.external_exchange`, `environment.solar_shading` |
+
+An axis applies to one Reaction, not to every Reaction of a shared Room guard profile (Layer 8
+§6.5): a bathroom window Reaction that opens for exchange only with `privacy` `false` stays shut
+while the Room is private, and the bathroom's extraction Reaction and its `close_to_retain` Reaction,
+which omit the axis, still act. Scenario variants of one automation are sibling Reactions with the
+same trigger whose included axis selects disjoint buckets: exactly one is in its envelope in any
+snapshot, so §6.0 never sees both claim a channel key. Staging reports a non-blocking warning on two
+`admin_direct` Reactions with the same trigger and a common channel key whose envelopes are not
+disjoint (no included axis common to both with disjoint selected buckets), because §6.0 would block
+both whenever both are eligible.
 
 #### Step-programmed evaluation
 
@@ -941,7 +975,7 @@ than an extension point for Layer-5 reason strings. Its complete core mapping is
 | unavailable or unverifiable endpoint/channel state | `actuator_state_unconfirmed` |
 | active channel lacking managed-episode proof after restart, for a descriptor that declares resumption | `active_channel_unmanaged_after_restart` |
 | active dwell or cooldown | `cooldown_active` |
-| any required safety, security, weather, privacy, quiet-hours or descriptor guard | `action_guard_active` |
+| any required safety, security, weather, quiet-hours or descriptor guard | `action_guard_active` |
 
 The descriptor declares only the conditional gates its contract can require; each declared gate
 must map to exactly the corresponding row above. The common hold and physical-state gates are
@@ -3112,7 +3146,7 @@ For an eligible policy, Layer 5 checks against the same policy/snapshot identity
 - a registered logical Actuator channel whose `channel_kind` and adapter binding are permitted by the
   selected semantic intent, plus confirmed physical state;
 - dwell/cooldown and one-bundle-per-policy/snapshot idempotency;
-- required safety, security, weather, privacy and quiet-hours guards.
+- required safety, security, weather and quiet-hours guards.
 
 An admissibility failure for any required member means the semantic policy applied but its bundle cannot
 currently act. Layer 5 emits the transient `AvailabilitySuppressionOccurrence` defined by Layer 3
@@ -3662,7 +3696,10 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `CanonicalEnvelope` only with this descriptor's complete typed trigger,
   staged guards and target bounds; it carries no environmental-response
   support or calibration. A learned proposal still needs an eligible exact
-  relation profile and its own supported context cells.
+  relation profile and its own supported context cells. The direct path declares the optional
+  axis `privacy` (§3 "Optional direct axes", CA4-247): a bathroom `decrease_shading` Reaction with
+  `privacy` `false` keeps the blind down while the Room is private; its `increase_shading` Reaction
+  omits the axis.
 
   Its `supported_profile_refs` are exactly `thermal_shading` and `solar_shading`, version `"1"`
   (Layer 3 §4.8). Both profiles and the direct path name
@@ -3708,7 +3745,9 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   selected purpose. A direct zero-axis empty-key envelope is permitted only
   when its typed trigger, conditions and purpose-specific guards completely
   delimit action. Learned paths retain exact profile and supported context
-  cells.
+  cells. The direct path declares the optional axis `privacy` (§3 "Optional direct axes",
+  CA4-247): an `open_for_exchange` Reaction with `privacy` `false` does not open while the Room
+  is private; its `close_to_retain` companion omits the axis.
 
   The endpoint's opening must satisfy `opening_faces_exterior` (Layer 1 §7); a window toward an
   interior garage is rejected. Each purpose uses exactly one profile at version `"1"`:
@@ -3847,7 +3886,7 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `ActuationRoutinePatternModel-v1` or an equivalently shaped deterministic configuration; it never
   accepts a raw HA event, entity, service, script, scene payload or arbitrary condition graph. Every
   member remains subject to its own current hold, capability, physical-state, dwell and applicable
-  safety/privacy/security guard before the complete bundle is admitted. This descriptor is generic:
+  safety/security guard before the complete bundle is admitted. This descriptor is generic:
   lighting is an expected first use, not a namespace-specific execution mechanism.
 
   Its Initial-V3 version `"1"` fixes `max_actuation_members=8` (CA4-170); staging rejects a larger
@@ -3879,6 +3918,14 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   become empty or its casa occupancy is unavailable. Its guard-profile generation should not bind
   `occupancy`, because a permitted extra binding vetoes like a required one (§3.2, CA4-192). A
   bundle mixing an on and an off member keeps the union, so it still requires `occupancy`.
+
+  Its direct path declares the optional axes `quiet_hours` and `privacy` (§3 "Optional direct
+  axes", CA4-247). Scenario variants: a kitchen entry bundle setting the light to 100 % with
+  `quiet_hours` `false` and a sibling Reaction with the same trigger setting it to 20 % with
+  `quiet_hours` `true`; on each entry exactly one is in its envelope, both use the kitchen's shared
+  guard profile, and while `quiet_hours.active` is unavailable neither acts. Leaving the night
+  variant out keeps the day one silent during quiet hours. A third sibling on that light without
+  the axis gets the staging warning of §3.
 
   For historical routine discovery, the descriptor version registers a
   bounded, pure `ObservedMemberProjection` for each permitted
@@ -4532,7 +4579,7 @@ or completion.
 
 The descriptor uses ordinary enablement, resident consent, manual-hold, command-ownership,
 confirmed-state, cooldown and idempotency checks, plus its exact stabilized-occupancy guard. Weather,
-opening, thermal and unspecified privacy guards are not required merely because the common registry
+opening and thermal guards are not required merely because the common registry
 contains them. A held or resident-controlled endpoint may be excluded only before admission: Layer 5
 may freshly derive a complete plausible alternate bundle whose every member passes ordinary admission,
 or else skips the episode. It never partially applies a known-invalid original bundle. A later failed
@@ -5201,8 +5248,18 @@ class PostureCheckConfiguration:
   passes only on casa `occupancy=present`; once a `security.alarm_mode` Sensor is staged, the same
   generation is breaking and restages with its `FactRef`; it then passes only on `present` with
   `disarmed`, and vetoes on `armed_home`, `armed_away` or an unavailable alarm (§3.2).
-- `privacy` (CA4-246): a guard-profile generation binding it rejects staging until CA4-247
-  defines it (§3.2).
+- `privacy` (CA4-247): no guard capability has this id, so a guard-profile binding naming it
+  rejects staging as an unknown capability (§3.2).
+- Optional direct axes (CA4-247): kitchen entry siblings at 100 % (`quiet_hours` `false`) and 20 %
+  (`quiet_hours` `true`): at an entry with `quiet_hours.active` `False` only the first is admitted,
+  with `True` only the second, and with it unavailable both abstain as `missing_required_input`;
+  neither records a §6.0 ownership block. An axis selecting both buckets, a `privacy` axis on a
+  casa or Zone subject, or an optional axis on a `learner_proposal` generation rejects staging. A
+  sibling with the same trigger and light but no `quiet_hours` axis stages with a non-blocking
+  warning on both Reactions; a sibling with a different trigger gets none. Removing the
+  `quiet_hours.active` Sensor is breaking for each Reaction that includes the axis and for none
+  that omits it. A bathroom window with `privacy` `false` stays shut while `privacy.active` is
+  `True` and the bathroom extraction fan, without the axis, still starts (§3).
 - Self-lit latch (CA4-222): with a hysteresis entry 180 lx / exit 300 lx over the kitchen's
   compensated fact and an adopted 562 lx contribution for both lights, the lit reading 738 lx gives
   176 lx and the output stays `True`; after the vacancy power-off, daylight at 284 lx keeps `True`,

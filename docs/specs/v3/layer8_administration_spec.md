@@ -465,6 +465,14 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     `group_label`; renaming the group is one `rename` per member;
   - a learner-origin member can join or leave a group (metadata only) and its configuration fields
     stay read-only;
+  - "Add variant" (CA4-247), on an admin-direct Reaction or group whose descriptor declares
+    optional direct axes, adds a member as above, prefilled from the source (trigger, members,
+    settings, guard profile), and opens its form at "When". When the source includes an axis, the
+    new member's choice on it is preset to the other bucket; when it includes none, the
+    administrator picks the axis and bucket, and the form also offers the source's `replace` with
+    the complementary bucket (checked by default; it returns the source to trial, Layer 5 §4.2).
+    When the source has no `group_label`, its `rename` sets one, prefilled with its `display_name`.
+    The member targets stay editable: the variant differs in what it does, not only in when;
   - a group immediate action (promotion, disablement or household consent revocation, Layer 5
     §4.2 commands 4, 6 and 5) is one confirmation dialog that
     lists every member and its consequence, then one immediate command per member for which the
@@ -861,6 +869,13 @@ class SuggestionKey:
   - the step's primary action stages the profile's `add`, or a `replace` when its bindings changed,
     and nothing when they did not; the step is done when every required binding is present and every
     checked condition has a producer;
+  - below the conditions, "When" (CA4-247) shows one choice per optional direct axis of the draft's
+    descriptor (`optional_direct_axes`, §13) that is legal for the place: "Always" (the axis
+    omitted; the default) or one bucket, in house words ("Only during quiet hours", "Only outside
+    quiet hours"; "Only while the room is private", "Only while the room is not private"). A choice
+    sets the draft Reaction's `canonical_envelope` (Layer 5 §3 "Optional direct axes"), never the
+    shared profile, so it changes no other Reaction. A chosen axis whose input has no producer shows
+    its producer field (§6.6 "Producer fields"), and the step is done only when it has one;
   - the profile stays shared per Room. When `used_by` (§13) names Reactions other than the draft's,
     the step names them and states that changing the conditions returns them to trial until they
     are promoted again. Confirming a changed profile then adds each such Reaction's revalidation
@@ -1157,8 +1172,10 @@ class FormSchema:
   matched by `/capability/capability_id`; its `canonical_binding/fact_type` field carries that
   capability's requirement, and a capability whose binding the contract fixes (`occupancy`, and
   `opening_security` from the active or pending alarm Sensor, Layer 5 §3.2, CA4-246) has that
-  complete binding as its variant `default` and no producer field. `privacy` has no variant until
-  CA4-247 defines it. Staging remains the
+  complete binding as its variant `default` and no producer field. An optional direct axis chosen
+  in "When" (§6.5, CA4-247) is a producer field with the boolean requirement of its fixed input:
+  casa `quiet_hours.active`, or `privacy.active` at the draft's Room (Layer 2 §3.4 "Privacy
+  state"). Staging remains the
   authority: a rule that narrows the choice further (the hazard state of a covering
   `safety.weather_protection` Reaction, Layer 5 §7.4) is reported by validation, not by the filter.
   - The choices are the producers, active or pending `add`, whose claim satisfies the requirement:
@@ -1903,7 +1920,9 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 - **Reaction descriptors (CA4-182).** `reactions/descriptors` returns, for each registered
   descriptor whose `authoring_modes` contain `admin_direct`, its `reaction_descriptor_id`,
   `version`, label key (§12), `requires_household_consent`, `direct_guard_contract`,
-  `permitted_direct_envelope`, `legal_action_intents`, `delay_timer_paths` and
+  `permitted_direct_envelope`, `optional_direct_axes` (CA4-247: each with its `slot_id`, its
+  partition's buckets, their label keys, the legal subject scopes and its producer requirement),
+  `legal_action_intents`, `delay_timer_paths` and
   `max_actuation_members` (Layer 5 §3 `RegisteredReactionDescriptor`). Admin-direct forms are built from it; the panel holds no
   copy of a descriptor. It also returns `single_member_timing_paths` (CA4-244): the
   `delay_timer_paths` keys whose path accepts one Actuator-channel member only (Initial V3:
@@ -2400,7 +2419,16 @@ the target of the `system.health` notification (CA4-109).
   `above` hysteresis or of a boolean Sensor); choosing `weather.home` opens the Sensor form from
   the `layer2.attribute.weather.wind_speed` template (`slot` `wind`), and choosing `casa` derives
   `outdoor_wind` / `external.wind.outdoor_wind` (CA4-248); its `precipitation` reading lists no
-  `total_increasing` Sensor. A routine Conditions step does not offer `privacy`.
+  `total_increasing` Sensor. No Conditions step offers `privacy` as a condition; it is a "When"
+  choice (CA4-247).
+- Scenario variants (CA4-247): "Add variant" on a kitchen entry routine (light 100 %, no axis)
+  with "Only during quiet hours" and the light at 20 % adds one `add` (the variant, `quiet_hours`
+  `true`), the source's `replace` (`quiet_hours` `false`) and, the source having no group, its
+  `rename` with the group label; both use the kitchen guard profile, unchanged. Unchecking the
+  source's `replace` stages both with the non-blocking overlap warning. With no casa
+  `quiet_hours.active` producer, "When" shows the producer field and offers `schedule.casa`. A
+  bathroom window `open_for_exchange` draft offers "Only while the room is not private"; a
+  `casa_guards` automation offers no privacy choice.
 - Reaction groups (CA4-219): a group of two kitchen vacancy power-off Reactions (one light each,
   delay 120 s) is created from one form as two `add` edits with one `group_label`; setting the delay
   to 180 s in the group form applies as two `replace` edits in one commit and returns both to
