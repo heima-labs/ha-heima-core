@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-248 — Attribute-row purpose templates had no id and no slot the panel could read
+
+**Status:** DONE (2026-12-15; specification readiness). **Severity:** P2 (GC-1c cannot offer the `weather` `wind_speed` row as a `wind` source). **Origin:** GC-1c preflight, 2026-12-15. **References:** [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [Layer 8 §6.6, §16](specs/v3/layer8_administration_spec.md). **Review:** [CA4-248](specs/v3/reviews/CA4-248.md).
+
+**Problem.** A Layer 2 §3.4 attribute row is a prefill rule, hence a purpose template (Layer 8 §6.6: "A new prefill rule in Layer 2 is a new template"), but no rule named its `template_id`, and `PurposeTemplate` carried no slot. The slot-prefill ids after the location decision and the templates and inputs of a requirement's slot need the slot; for `layer2.environmental.<slot>` it could only be parsed from the id, and the `weather` `wind_speed` row's slot `wind` is not in any natural row id.
+
+**Approved resolution (2026-12-15).** `PurposeTemplate.slot: str | None` is the Layer 2 §3.4 slot that the template's prefill fills (environmental slot templates and attribute rows), else `None`. An attribute row's template id is `layer2.attribute.<domain>.<attribute>`. The panel reads a template's slot only from `slot`, never from the `template_id`. Attribute rows yield no entity suggestion (unchanged). See the [CA4-248 review](specs/v3/reviews/CA4-248.md); no V3 runtime test has run.
+
 #### CA4-247 — Scenario variants of an automation and the `privacy` guard
 
 **Status:** TODO. **Severity:** P2, product capability. **Origin:** developer, 2026-12-14, during CA4-246: an automation should offer variants for different scenarios (for example a kitchen light that turns on dimmer while the house sleeps than during the day), and `privacy` (for example a bathroom while someone is inside) belongs to that reasoning. **References:** [Layer 5 §3.2, §6.0 arbitration, §7.0.4](specs/v3/layer5_action_reactions_spec.md), [Layer 4 §9.5](specs/v3/layer4_domain_spec.md), [Layer 8 §5.5, §6.6](specs/v3/layer8_administration_spec.md), [CA4-246 review](specs/v3/reviews/CA4-246.md).

@@ -1243,7 +1243,9 @@ entities that can produce it, and prefills the `Sensor` created from one:
   state attribute that can produce a requirement, after HA's entity contracts: the attribute, the
   slot (a candidate-slot token above, or a Layer 3 slot where no token exists), and where the unit
   comes from. A row prefills an `AttributeReadBinding`, the unit contract, and the ids by the slot
-  prefill rule once the location is chosen. The Initial-V3 rows are:
+  prefill rule once the location is chosen. Each row is the purpose template
+  `layer2.attribute.<domain>.<attribute>` with the row's slot (Layer 8 §6.6, CA4-248); like the
+  other weather and climate attributes it yields no entity suggestion. The Initial-V3 rows are:
 
   | Domain | Attribute | Slot | Unit |
   |---|---|---|---|
@@ -3086,6 +3088,10 @@ this layer.
   `measurement`) stages as `environment.wind_hazard`. A `below` hysteresis, a `total_increasing`
   precipitation input, a room Location or a numeric Sensor at either fact type rejects
   registration (§3.4).
+- Attribute rows (CA4-248): `weather.home` chosen for the `layer2.attribute.weather.wind_speed`
+  template prefills an `AttributeReadBinding` of `wind_speed` with the declared source unit read
+  from `wind_speed_unit`; at `casa` the ids are `outdoor_wind` / `external.wind.outdoor_wind`. An
+  `above` hysteresis over it stages as `environment.wind_hazard` (§3.4 "Hazard states").
 - An extension producer passes ordinary producer-claim/fact-contract staging as a Layer-2 producer
   kind (Layer 7 §4), but an attempt to register an `Interpretation`, `FusionStrategy`, or `RegisteredFormula` outside
   the core-owned frozen registries is rejected before an active generation exists. No dynamic import,

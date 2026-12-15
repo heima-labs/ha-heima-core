@@ -983,6 +983,9 @@ class PurposeTemplate:
                                           # "layer2.environmental.temperature", "layer2.channel.ha_switch_v1"
     object_kind: str
     picker: HAPickerFilter                # the entities the template accepts
+    slot: str | None                      # the Layer 2 §3.4 slot its prefill fills: "wind" for
+                                          # "layer2.environmental.wind" and for
+                                          # "layer2.attribute.weather.wind_speed"; else None (CA4-248)
     question: str | None                  # translation key of a review_required question:
                                           # "question.<template_id>" (CA4-216)
 
@@ -1097,11 +1100,13 @@ class FormSchema:
   missing value of a required field reads as `required`, not as a type error.
 - **Purpose templates.** A new Sensor or Actuator form starts with a template choice, or an empty
   form. The templates are exactly the prefill rules of Layer 2 §3.4 (each `auto_compatible` slot
-  and the occupancy evidence candidate) and Layer 2 §6.1 (each catalog row); Layer 8 defines none
-  of its own. After the template, the entity picker accepts only entities its filter matches; the
+  and the occupancy evidence candidate, and each attribute row) and Layer 2 §6.1 (each catalog row);
+  Layer 8 defines none of its own. After the template, the entity picker accepts only entities its filter matches; the
   chosen entity produces exactly the prefill a suggestion for that entity produces (§6.5), and the
   template's `required_admin_decisions` and question are marked as for a suggestion. A new prefill
-  rule in Layer 2 is a new template with no Layer 8 change.
+  rule in Layer 2 is a new template with no Layer 8 change. The panel reads a template's slot only from
+  `slot`, never from the `template_id`: for the slot-prefill ids after the location decision (§6.5)
+  and for the templates and inputs that serve a requirement's slot ("Producer fields") (CA4-248).
 - **Template prefill (CA4-215).** The panel obtains that prefill from `forms/template_prefill`
   (`template_id`, `entity_id`; §13). The backend applies the template's own prefill rule, the same
   function that builds the suggestion, to the HA registry entry and current state object of that
@@ -2369,7 +2374,9 @@ the target of the `system.health` notification (CA4-109).
   `open_for_exchange` member lists `opening_security` as a fixed condition with no field; its
   `wind` field offers "Reading" (casa wind Sensors and `weather.home` `wind_speed`, with an empty
   `limit`) and "Hazard state" (an existing `environment.wind_hazard` producer, or creation of an
-  `above` hysteresis or of a boolean Sensor); its `precipitation` reading lists no
+  `above` hysteresis or of a boolean Sensor); choosing `weather.home` opens the Sensor form from
+  the `layer2.attribute.weather.wind_speed` template (`slot` `wind`), and choosing `casa` derives
+  `outdoor_wind` / `external.wind.outdoor_wind` (CA4-248); its `precipitation` reading lists no
   `total_increasing` Sensor. A routine Conditions step does not offer `privacy`.
 - Reaction groups (CA4-219): a group of two kitchen vacancy power-off Reactions (one light each,
   delay 120 s) is created from one form as two `add` edits with one `group_label`; setting the delay
