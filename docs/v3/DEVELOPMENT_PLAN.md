@@ -964,6 +964,12 @@ GC-1c scope (developer decision 2026-12-15): the attribute-row table with only t
 other eight Initial-V3 rows ship with their consumer slice (as G2 for CA4-126). CA4-248 (planning
 `cb767495`): `PurposeTemplate.slot`, row template id `layer2.attribute.<domain>.<attribute>`, and the
 panel reads the slot only from `slot`; GC-1c implements it.
+GC-1c done 2026-12-15 (`3b7063fb`, e2e 6/6). GC-1c-FIX (developer decision 2026-12-15, review
+finding): `attribute_prefill` selects its row by the literal attribute `"wind_speed"`, not by the
+template's row, so a second row of one domain would always fail `template_not_applicable`
+(V3-GENERIC-MECHANISMS); `attribute_rows.py` imports the private `_ENVIRONMENTAL_SLOTS` and two
+function-local imports break the resulting cycle. Fix: the row comes from the `template_id`; the slot
+and attribute tables move to one public leaf module. Also mark the CA4-209/S9 test.
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
