@@ -12,7 +12,7 @@ function textOf(value) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
-test('empty replace preview states that no field changes', () => {
+test('empty replace review row does not repeat the preview changes block', () => {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel.hass = {locale: {language: 'en'}};
   panel._edits = [{operation: 'replace', object_kind: 'sensor', object_id: 'presenza_cucina'}];
@@ -22,7 +22,8 @@ test('empty replace preview states that no field changes', () => {
   panel._showChanges = true;
   panel._changeGroups = [{id: 'object', type: 'object', editKeys: ['undefined\0sensor\0presenza_cucina']}];
   const rendered = textOf(panel._renderChangeSetPage());
-  assert.match(rendered, /Change Sensor.*No field changes\./);
+  assert.match(rendered, /Change Sensor/);
+  assert.doesNotMatch(rendered, /What changes|No field changes\./);
   panel.hass.locale.language = 'it';
-  assert.match(textOf(panel._renderChangeSetPage()), /Nessun campo cambia\./);
+  assert.doesNotMatch(textOf(panel._renderChangeSetPage()), /Cosa cambia|Nessun campo cambia\./);
 });

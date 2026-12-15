@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `e16923b3`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `2916b3bb`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -151,33 +151,34 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — NAV-4, complete (2026-12-15)
+## Current slice — NAV-4-FIX, complete (2026-12-15)
 
-Base `868d9012`, planning `e16923b3`. Model: GPT-6 Luna High (developer choice).
-Files: panel/change-set modules, EN/IT locales, built frontend and record, preview
-adapter, Node/Python/e2e tests, CA4 reconciliation and this handoff. Replaced the
-inline card with admin `/heima/changes`, session-only flow groups, Reopen/Discard,
-house-word rows, automatic preview, mobile review bar and preview failure
-`changes`. Node: 311 passed; build passed; focused Python: 7 passed. V3 gate:
-6,600 passed, 2 skipped; Ruff, mypy, economy, diff and compound-decision checks
-passed. Coverage INFO: CA4-245 S1–S10, S12–S14, S16–S18, S20, S25–S27, S29–S30,
-S33–S38 and S40 are prior-slice/out-of-scope; S11, S15, S21–S24, S28, S31–S32
-and S42–S45/S47 have Node tests not included by the Python coverage collector.
-CA4-239 S5–S7/S10 are outside this preview field slice. C-09 lists zero compound
-decisions. C-08 mutmut exempt: presentation and preview adapter field only. E2E
-not run per prompt; launcher runs it separately. No open spec question. Next:
-commit this verified slice with DCO sign-off; start NAV-5 in a new session.
-Unrelated untracked `audit.json`, `audit_home.json` and
+Base `fed0a9b8`, planning `2916b3bb`. Model: GPT-6 Luna High (developer choice).
+Files: panel/change-set source, generated frontend and build record, CA4-245 and
+affected group/preview Node tests, CA4 reconciliation and this handoff. Fixed
+shared-edit group membership after Discard, removed the duplicate preview changes
+block, named Reaction references, preserved edited goal drafts on Reopen, removed
+the unused `discardGroupEdits`, simplified Discard all and Reopen branches, reused
+Reaction object groups, made goal selection fields reactive, and returned Apply to
+its opening address or Overview. Node: `npm test` 318 passed; CA4-245 focused
+file 59 passed; `npm run build` passed. V3 gate: 6,600 passed, 2 skipped; Ruff,
+mypy, economy, diff and compound-decision checks passed. Coverage INFO: CA4-245
+S1–S18, S20–S38, S40, S42–S45 and S47–S48 are panel scenarios not counted by the
+Python collector; Node tests cover the changed panel behaviors. C-09 lists zero
+compound decisions. C-08 mutmut exempt: panel presentation only. E2E not run per
+prompt; launcher runs it separately. No open spec question. Next: start NAV-5 in a
+new session. Unrelated untracked `audit.json`, `audit_home.json` and
 `docs/assets/heima-avatar-kit/` remain untouched.
 
-Spec digest: planning `e16923b3`, Layer 8 §5.1 admin `/heima/changes`; §5.3
+Spec digest: planning `2916b3bb`, Layer 8 §5.1 admin `/heima/changes`; §5.3
 fixed mobile Review bar; §5.6 V5 flow groups, shared edit discard, Reopen,
 Effects/Blocking errors, Apply and Discard all. Amendment 14 §5.6 V5: S42 goal
 switch prompt, S43 Adoptions, S44 multi-row reopen, S45 Reaction group/remove.
-§5.6 V3: add-to-changes route, first start returns to goals, goal Reopen at first
-incomplete step or Review. §5.6 V5 Words of the house and §6.6 Labels: no ids or
-JSON; changed leaf fields; conflicts show current/edit leaf values. §6.3 all
-failing edits returns successful candidate `changes`; failed edits have errors
+Amendment 15 §5.6 V5: S48 Apply returns to opening address or Overview. §5.6 V3:
+add-to-changes route, first start returns to goals, goal Reopen at first incomplete
+step or Review. §5.6 V5 Words of the house and §6.6 Labels: no ids or JSON;
+changed leaf fields; conflicts show current/edit leaf values. §6.3 all failing edits
+returns successful candidate `changes`; failed edits have errors
 without field diffs. No new websocket message or persisted state.
 
 ## Relevant decisions and limits

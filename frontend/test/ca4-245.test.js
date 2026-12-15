@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parseAddress} from '../src/addresses.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
-import {changeEditKey, editsForGroup, discardGroupEdits} from '../src/change-set.js';
+import {changeEditKey, editsForGroup} from '../src/change-set.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations', pathname: '/heima/automations',
@@ -883,13 +883,163 @@ test('CA4-245/S21: Review changes opens the administrator changes address and st
   assert.equal(previewed, true);
 });
 
+test('CA4-245/S22: a kept edit joins every group whose remaining edit needs it', async () => {
+  const instance = panel();
+  instance._address = {section: 'devices'};
+  instance.requestUpdate = () => {};
+  const sensor = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion',
+    operation: 'add', payload: {sensor_id: 'motion', display_name: 'Hall motion'}};
+  const reaction = {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'r1',
+    operation: 'add', payload: {reaction_id: 'r1', display_name: 'Hall light'}};
+  const sensorKey = changeEditKey(sensor);
+  const reactionKey = changeEditKey(reaction);
+  instance._edits = [sensor, reaction];
+  instance._changeGroups = [
+    {id: 'goal-a', type: 'goal', editKeys: [sensorKey]},
+    {id: 'goal-b', type: 'goal', draft: {goalLabel: 'Hall light'},
+      editKeys: [reactionKey]},
+  ];
+  instance._previewChanges = async () => {};
+  instance.hass.callWS = async request => {
+    const hasSensor = request.change_set.edits.some(edit => edit.object_id === 'motion');
+    return {errors: request.edit.object_id === 'r1' && !hasSensor ? [{code: 'unknown_reference'}] : []};
+  };
+
+  await instance._discardChangeGroup(instance._changeGroups[0]);
+
+  assert.deepEqual(instance._edits, [sensor, reaction]);
+  assert.deepEqual(instance._changeGroups[0].editKeys, [reactionKey, sensorKey]);
+  const view = markup(instance._renderChangeSetPage());
+  assert.match(view, /Hall motion/);
+  assert.match(view, /Hall light/);
+});
+
+test('CA4-245/S48: Apply returns to the address that opened the change set', async () => {
+  const instance = panel();
+  instance._address = parseAddress('/heima/automations/goal?room=kitchen&step=review');
+  instance._edits = [{owner_layer: 'layer2', object_kind: 'room', object_id: 'r1',
+    operation: 'add', payload: {room_id: 'r1'}}];
+  instance._changeGroups = [{id: 'room', type: 'object', editKeys: [changeEditKey(instance._edits[0])]}];
+  instance._preview = {errors: [], impact: {entries: []}};
+  instance._conflicts = [];
+  instance._busyChange = false;
+  instance._loadSession = async () => {};
+  instance._loadObjects = async () => {};
+  instance._loadSetupProgress = async () => {};
+  let panelReads = 0;
+  instance._loadPanelReads = async () => { panelReads += 1; };
+  instance._previewChanges = () => {};
+  instance.requestUpdate = () => {};
+  const calls = [];
+  instance.hass.callWS = async request => { calls.push(request); return {}; };
+  let path;
+  window.history.pushState = (_state, _title, value) => { path = value; };
+
+  instance._openChanges();
+  assert.deepEqual(instance._changesReturnAddress,
+    parseAddress('/heima/automations/goal?room=kitchen&step=review'));
+  await instance._applyChanges();
+
+  assert.equal(calls.length, 1);
+  assert.equal(panelReads, 1);
+  assert.equal(path, '/heima/automations/goal?room=kitchen&step=review');
+  assert.deepEqual(instance._address, parseAddress('/heima/automations/goal?room=kitchen&step=review'));
+  assert.equal(instance._toast, instance._t('toast_done'));
+});
+
+test('CA4-245/S48: Apply from a direct change set address returns to Overview', async () => {
+  const instance = panel();
+  instance._address = parseAddress('/heima/changes');
+  instance._edits = [{owner_layer: 'layer2', object_kind: 'room', object_id: 'r1',
+    operation: 'add', payload: {room_id: 'r1'}}];
+  instance._changeGroups = [{id: 'room', type: 'object', editKeys: [changeEditKey(instance._edits[0])]}];
+  instance._preview = {errors: [], impact: {entries: []}};
+  instance._conflicts = [];
+  instance._busyChange = false;
+  instance._loadSession = async () => {};
+  instance._loadObjects = async () => {};
+  instance._loadSetupProgress = async () => {};
+  instance._loadPanelReads = async () => {};
+  instance.requestUpdate = () => {};
+  instance.hass.callWS = async () => ({});
+  let path;
+  window.history.pushState = (_state, _title, value) => { path = value; };
+
+  await instance._applyChanges();
+
+  assert.equal(path, '/heima/overview');
+  assert.equal(instance._address.section, 'overview');
+  assert.equal(instance._toast, instance._t('toast_done'));
+});
+
+test('CA4-245/S48: Review changes saves its opening panel address', () => {
+  const instance = panel();
+  instance._address = parseAddress('/heima/automations/goal?room=kitchen&step=review');
+  instance._edits = [{owner_layer: 'layer2', object_kind: 'room', object_id: 'r1',
+    operation: 'add', payload: {room_id: 'r1'}}];
+  instance._previewChanges = () => {};
+
+  instance._openChanges();
+
+  assert.deepEqual(instance._changesReturnAddress,
+    parseAddress('/heima/automations/goal?room=kitchen&step=review'));
+});
+
+test('CA4-245/S3: Reaction review rows use effective Actuator names', () => {
+  const instance = panel();
+  const reaction = {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'r1',
+    operation: 'replace', payload: {reaction_id: 'r1', display_name: 'Hall light',
+      canonical_descriptor_configuration: {bundle: [{actuator_id: 'new-lamp'}]}}};
+  const actuator = {owner_layer: 'layer2', object_kind: 'actuator', object_id: 'new-lamp',
+    operation: 'add', payload: {actuator_id: 'new-lamp', display_name: 'New lamp'}};
+  instance._items.actuator = [{object_id: 'old-lamp', definition: {display_name: 'Old lamp'}}];
+  instance._edits = [reaction, actuator];
+  instance._changeGroups = [{id: 'reaction', type: 'object',
+    editKeys: [changeEditKey(reaction)]}];
+  instance._preview = {changes: [{object_kind: 'reaction', object_id: 'r1',
+    operation: 'replace', fields: [{field_path: '/canonical_descriptor_configuration/bundle/0/actuator_id',
+      old: 'old-lamp', new: 'new-lamp'}]}], impact: {entries: []}, errors: []};
+
+  const view = markup(instance._renderChangeSetPage());
+
+  assert.match(view, /Old lamp/);
+  assert.match(view, /New lamp/);
+  assert.doesNotMatch(view, /old-lamp|new-lamp/);
+});
+
+test('CA4-245/S7: goal choice state is declared reactive', () => {
+  for (const name of ['_goalSelection', '_goalPrompt', '_goalPlace'])
+    assert.equal(globalThis.HeimaPanel.properties[name]?.state, true, `${name} must be reactive`);
+});
+
+test('CA4-245/S4: Reopen restores the edited goal label saved at Review', async () => {
+  const instance = goalDraftPanel();
+  const oldDraft = {...instance._draft, goalLabel: 'Old name', changeGroupId: 'goal'};
+  const editedDraft = {...instance._draft, goalLabel: 'Edited name', changeGroupId: 'goal'};
+  const edit = {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'new_reaction',
+    operation: 'add', payload: editedDraft.payload};
+  instance._openGoalDraft = oldDraft;
+  instance._draft = editedDraft;
+  instance._edits = [];
+  instance._changeGroups = [{id: 'goal', type: 'goal', draft: oldDraft,
+    editKeys: [changeEditKey(edit)]}];
+  instance._rememberGoalEdit = () => {};
+  instance._navigate = () => {};
+  instance._goalStepTokens = () => ['goal', 'review'];
+  instance._setGoalAddress = () => {};
+
+  await instance._stageDraft();
+  await instance._reopenChangeGroup(instance._changeGroups[0]);
+
+  assert.equal(instance._openGoalDraft.goalLabel, 'Edited name');
+});
+
 test('CA4-245/S22: group membership is view state and shared edits appear in both groups', () => {
   const edit = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion'};
   const key = changeEditKey(edit);
   const groups = [{id: 'goal', editKeys: [key]}, {id: 'other-flow', editKeys: [key]}];
   assert.deepEqual(editsForGroup([edit], groups[0]), [edit]);
   assert.deepEqual(editsForGroup([edit], groups[1]), [edit]);
-  assert.deepEqual(discardGroupEdits([edit], groups[0], groups), [edit]);
   assert.deepEqual(edit, {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion'});
 });
 

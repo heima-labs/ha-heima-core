@@ -50,13 +50,6 @@ export function editsForGroup(edits, group) {
   return edits.filter(edit => keys.has(changeEditKey(edit)));
 }
 
-export function discardGroupEdits(edits, group, groups) {
-  const keys = new Set(group?.editKeys || []);
-  const needed = new Set((groups || []).filter(item => item.id !== group?.id)
-    .flatMap(item => item.editKeys || []));
-  return edits.filter(edit => !keys.has(changeEditKey(edit)) || needed.has(changeEditKey(edit)));
-}
-
 export function replaceEdit(edits, edit) {
   return putEdit(edits, edit);
 }
