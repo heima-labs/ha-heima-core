@@ -141,9 +141,15 @@ class _GuardCanonicalBinding:
 
 
 @dataclass(frozen=True)
+class _OpeningSecurityCanonicalBinding:
+    occupancy: _GuardCanonicalBinding
+    alarm_mode: _GuardCanonicalBinding | None
+
+
+@dataclass(frozen=True)
 class _GuardBinding:
     capability: _GuardCapability
-    canonical_binding: _GuardCanonicalBinding
+    canonical_binding: _GuardCanonicalBinding | _OpeningSecurityCanonicalBinding
 
 
 @dataclass(frozen=True)
@@ -393,6 +399,34 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
                         "canonical_binding": {
                             "fact_type": None,
                             "where": _default(Location),
+                        },
+                    },
+                )
+            )
+        elif capability_id == "opening_security":
+            alarm = next(
+                (
+                    sensor
+                    for sensor in refs.sensor_producers
+                    if sensor.fact_type == "security.alarm_mode"
+                    and sensor.where == Location("casa")
+                ),
+                None,
+            )
+            casa = _default(Location)
+            result.append(
+                VariantPresentation(
+                    capability_id,
+                    {"/capability/capability_id": capability_id},
+                    "object",
+                    (),
+                    {
+                        "capability": {"capability_id": capability_id, "version": "1"},
+                        "canonical_binding": {
+                            "occupancy": {"fact_type": "occupancy", "where": casa},
+                            "alarm_mode": {"fact_type": "security.alarm_mode", "where": casa}
+                            if alarm is not None
+                            else None,
                         },
                     },
                 )

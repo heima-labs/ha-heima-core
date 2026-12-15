@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {openingSecurityBinding} from '../src/forms.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/'}};
@@ -53,6 +54,29 @@ function panelWith(payload) {
   panel._formSchemas = {};
   return panel;
 }
+
+test('CA4-246/S12: opening security follows pending alarm add and remove', () => {
+  const definition = {fact_type: 'security.alarm_mode', where: {scope: 'casa', room_id: null}};
+  const active = {sensor: [{object_id: 'alarm', definition}]};
+  const add = [{object_kind: 'sensor', object_id: 'alarm', operation: 'add', payload: definition}];
+  const remove = [{object_kind: 'sensor', object_id: 'alarm', operation: 'remove'}];
+  assert.equal(openingSecurityBinding({}, []).alarm_mode, null);
+  assert.deepEqual(openingSecurityBinding({}, add).alarm_mode,
+    {fact_type: 'security.alarm_mode', where: {scope: 'casa', room_id: null, zone_id: null, room_ids: null}});
+  assert.equal(openingSecurityBinding(active, remove).alarm_mode, null);
+  const panel = panelWith({});
+  panel._draft = {conditionsProfile: {bindings: []}, guardCapabilities: {required: []}};
+  panel._items = active;
+  panel._edits = remove;
+  panel._conditionVariants = () => [{variant: 'opening_security', default: {
+    capability: {capability_id: 'opening_security', version: '1'}, canonical_binding: {}}}];
+  panel._setConditionProfile = profile => { panel._draft.conditionsProfile = profile; };
+  panel._toggleGoalCondition('opening_security', true);
+  assert.equal(panel._draft.conditionsProfile.bindings[0].canonical_binding.alarm_mode, null);
+  panel._edits = add;
+  const inserted = panel._variantDefault('/bindings/1', panel._conditionVariants()[0]);
+  assert.equal(inserted.canonical_binding.alarm_mode.fact_type, 'security.alarm_mode');
+});
 
 test('CA4-239/S2: un-authored defaults edit stages as add', () => {
   const panel = panelWith({});

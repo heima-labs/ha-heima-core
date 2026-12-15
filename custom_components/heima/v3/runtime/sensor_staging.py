@@ -44,6 +44,18 @@ type PhysicalEvidenceAdmission = Literal["immediate", "corroborating"]
 type PhysicalEvidenceVacancy = Literal["required", "sufficient"]
 type RecoveryObservation = Literal["none", "observed", "power_evidence"]
 _SENSOR_OWNER = "layer2.registry"
+ALARM_MODES = frozenset(
+    {
+        "disarmed",
+        "armed_home",
+        "armed_away",
+        "armed_night",
+        "armed_vacation",
+        "arming",
+        "pending",
+        "triggered",
+    }
+)
 
 
 def _identifier(value: str, label: str, path: str | None = None) -> None:
@@ -62,6 +74,24 @@ def _finite_number(value: object) -> bool:
         return isfinite(float(cast(int | float, value)))
     except OverflowError:
         return False
+
+
+def validate_alarm_mode_sensor_contract(
+    sensor: "SensorDefinition", contract: FactValueContract
+) -> None:
+    """Layer 2 §2.10: one casa state Sensor with the complete alarm vocabulary."""
+    if sensor.fact_type != "security.alarm_mode":
+        return
+    if sensor.where != Location("casa"):
+        raise StagingFailure("invalid_value", "/where", "Alarm mode needs casa")
+    if type(sensor.sensor_input.read.binding) is not StateReadBinding:
+        raise StagingFailure("invalid_value", "/entity_id", "Alarm mode needs a state read")
+    if type(sensor.sensor_input.interpretation) is not MappingInterpretation:
+        raise StagingFailure("invalid_value", "/mapping", "Alarm mode needs a Mapping")
+    if contract != FactValueContract(
+        "categorical", tuple(sorted(ALARM_MODES, key=lambda value: value.encode("utf-16-be")))
+    ):
+        raise StagingFailure("invalid_value", "/mapping", "Alarm mode needs the exact eight values")
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,6 +483,7 @@ def stage_sensor_candidates(
     claims: list[StaticStateClaim] = []
     value_contracts: dict[tuple[str, Location], FactValueContract] = {}
     power_evidence_seen = False
+    alarm_seen = False
     for sensor in sensors:
 
         def sensor_failure(
@@ -466,6 +497,12 @@ def stage_sensor_candidates(
             raise failure.bind("layer2", "sensor", sensor.sensor_id) from failure
         if sensor.fact_type == "presence.household":
             raise sensor_failure("unsupported", "/fact_type", "Household presence is core-derived")
+        if sensor.fact_type == "security.alarm_mode":
+            if alarm_seen:
+                raise sensor_failure(
+                    "duplicate", "/fact_type", "Generation permits one alarm Sensor"
+                )
+            alarm_seen = True
         if sensor.recovery_observation == "power_evidence":
             if power_evidence_seen:
                 raise sensor_failure(
@@ -513,6 +550,7 @@ def stage_sensor_candidates(
             validate_fixed_casa_boolean_claim_contract(
                 sensor.fact_type, value_contract, "/mapping", where=sensor.where
             )
+            validate_alarm_mode_sensor_contract(sensor, value_contract)
             validate_cooking_heat_source_contract(
                 sensor.fact_type,
                 sensor.sensor_id,

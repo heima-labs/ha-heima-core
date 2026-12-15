@@ -1,5 +1,5 @@
 // node_modules/@lit/reactive-element/css-tag.js
-var ce = globalThis, de = ce.ShadowRoot && (ce.ShadyCSS === void 0 || ce.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, Ae = Symbol(), rt = /* @__PURE__ */ new WeakMap(), J = class {
+var ce = globalThis, de = ce.ShadowRoot && (ce.ShadyCSS === void 0 || ce.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, Ae = Symbol(), lt = /* @__PURE__ */ new WeakMap(), J = class {
   constructor(e, t, i) {
     if (this._$cssResult$ = !0, i !== Ae) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
     this.cssText = e, this.t = t;
@@ -8,21 +8,21 @@ var ce = globalThis, de = ce.ShadowRoot && (ce.ShadyCSS === void 0 || ce.ShadyCS
     let e = this.o, t = this.t;
     if (de && e === void 0) {
       let i = t !== void 0 && t.length === 1;
-      i && (e = rt.get(t)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), i && rt.set(t, e));
+      i && (e = lt.get(t)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), i && lt.set(t, e));
     }
     return e;
   }
   toString() {
     return this.cssText;
   }
-}, lt = (n) => new J(typeof n == "string" ? n : n + "", void 0, Ae), Ce = (n, ...e) => {
+}, ct = (n) => new J(typeof n == "string" ? n : n + "", void 0, Ae), Ce = (n, ...e) => {
   let t = n.length === 1 ? n[0] : e.reduce((i, a, o) => i + ((s) => {
     if (s._$cssResult$ === !0) return s.cssText;
     if (typeof s == "number") return s;
     throw Error("Value passed to 'css' function must be a 'css' function result: " + s + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
   })(a) + n[o + 1], n[0]);
   return new J(t, n, Ae);
-}, ct = (n, e) => {
+}, dt = (n, e) => {
   if (de) n.adoptedStyleSheets = e.map((t) => t instanceof CSSStyleSheet ? t : t.styleSheet);
   else for (let t of e) {
     let i = document.createElement("style"), a = ce.litNonce;
@@ -31,14 +31,14 @@ var ce = globalThis, de = ce.ShadowRoot && (ce.ShadyCSS === void 0 || ce.ShadyCS
 }, je = de ? (n) => n : (n) => n instanceof CSSStyleSheet ? ((e) => {
   let t = "";
   for (let i of e.cssRules) t += i.cssText;
-  return lt(t);
+  return ct(t);
 })(n) : n;
 
 // node_modules/@lit/reactive-element/reactive-element.js
-var { is: si, defineProperty: ni, getOwnPropertyDescriptor: ri, getOwnPropertyNames: li, getOwnPropertySymbols: ci, getPrototypeOf: di } = Object, _e = globalThis, dt = _e.trustedTypes, _i = dt ? dt.emptyScript : "", hi = _e.reactiveElementPolyfillSupport, Z = (n, e) => n, xe = { toAttribute(n, e) {
+var { is: ni, defineProperty: ri, getOwnPropertyDescriptor: li, getOwnPropertyNames: ci, getOwnPropertySymbols: di, getPrototypeOf: _i } = Object, _e = globalThis, _t = _e.trustedTypes, hi = _t ? _t.emptyScript : "", ui = _e.reactiveElementPolyfillSupport, Z = (n, e) => n, xe = { toAttribute(n, e) {
   switch (e) {
     case Boolean:
-      n = n ? _i : null;
+      n = n ? hi : null;
       break;
     case Object:
     case Array:
@@ -63,7 +63,7 @@ var { is: si, defineProperty: ni, getOwnPropertyDescriptor: ri, getOwnPropertyNa
       }
   }
   return t;
-} }, ht = (n, e) => !si(n, e), _t = { attribute: !0, type: String, converter: xe, reflect: !1, useDefault: !1, hasChanged: ht };
+} }, ut = (n, e) => !ni(n, e), ht = { attribute: !0, type: String, converter: xe, reflect: !1, useDefault: !1, hasChanged: ut };
 Symbol.metadata ??= Symbol("metadata"), _e.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
 var P = class extends HTMLElement {
   static addInitializer(e) {
@@ -72,14 +72,14 @@ var P = class extends HTMLElement {
   static get observedAttributes() {
     return this.finalize(), this._$Eh && [...this._$Eh.keys()];
   }
-  static createProperty(e, t = _t) {
+  static createProperty(e, t = ht) {
     if (t.state && (t.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((t = Object.create(t)).wrapped = !0), this.elementProperties.set(e, t), !t.noAccessor) {
       let i = Symbol(), a = this.getPropertyDescriptor(e, i, t);
-      a !== void 0 && ni(this.prototype, e, a);
+      a !== void 0 && ri(this.prototype, e, a);
     }
   }
   static getPropertyDescriptor(e, t, i) {
-    let { get: a, set: o } = ri(this.prototype, e) ?? { get() {
+    let { get: a, set: o } = li(this.prototype, e) ?? { get() {
       return this[t];
     }, set(s) {
       this[t] = s;
@@ -90,17 +90,17 @@ var P = class extends HTMLElement {
     }, configurable: !0, enumerable: !0 };
   }
   static getPropertyOptions(e) {
-    return this.elementProperties.get(e) ?? _t;
+    return this.elementProperties.get(e) ?? ht;
   }
   static _$Ei() {
     if (this.hasOwnProperty(Z("elementProperties"))) return;
-    let e = di(this);
+    let e = _i(this);
     e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
   }
   static finalize() {
     if (this.hasOwnProperty(Z("finalized"))) return;
     if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(Z("properties"))) {
-      let t = this.properties, i = [...li(t), ...ci(t)];
+      let t = this.properties, i = [...ci(t), ...di(t)];
       for (let a of i) this.createProperty(a, t[a]);
     }
     let e = this[Symbol.metadata];
@@ -146,7 +146,7 @@ var P = class extends HTMLElement {
   }
   createRenderRoot() {
     let e = this.shadowRoot ?? this.attachShadow(this.constructor.shadowRootOptions);
-    return ct(e, this.constructor.elementStyles), e;
+    return dt(e, this.constructor.elementStyles), e;
   }
   connectedCallback() {
     this.renderRoot ??= this.createRenderRoot(), this.enableUpdating(!0), this._$EO?.forEach((e) => e.hostConnected?.());
@@ -178,7 +178,7 @@ var P = class extends HTMLElement {
   requestUpdate(e, t, i, a = !1, o) {
     if (e !== void 0) {
       let s = this.constructor;
-      if (a === !1 && (o = this[e]), i ??= s.getPropertyOptions(e), !((i.hasChanged ?? ht)(o, t) || i.useDefault && i.reflect && o === this._$Ej?.get(e) && !this.hasAttribute(s._$Eu(e, i)))) return;
+      if (a === !1 && (o = this[e]), i ??= s.getPropertyOptions(e), !((i.hasChanged ?? ut)(o, t) || i.useDefault && i.reflect && o === this._$Ej?.get(e) && !this.hasAttribute(s._$Eu(e, i)))) return;
       this.C(e, t, i);
     }
     this.isUpdatePending === !1 && (this._$ES = this._$EP());
@@ -245,50 +245,50 @@ var P = class extends HTMLElement {
   firstUpdated(e) {
   }
 };
-P.elementStyles = [], P.shadowRootOptions = { mode: "open" }, P[Z("elementProperties")] = /* @__PURE__ */ new Map(), P[Z("finalized")] = /* @__PURE__ */ new Map(), hi?.({ ReactiveElement: P }), (_e.reactiveElementVersions ??= []).push("2.1.2");
+P.elementStyles = [], P.shadowRootOptions = { mode: "open" }, P[Z("elementProperties")] = /* @__PURE__ */ new Map(), P[Z("finalized")] = /* @__PURE__ */ new Map(), ui?.({ ReactiveElement: P }), (_e.reactiveElementVersions ??= []).push("2.1.2");
 
 // node_modules/lit-html/lit-html.js
-var Fe = globalThis, ut = (n) => n, he = Fe.trustedTypes, pt = he ? he.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, vt = "$lit$", z = `lit$${Math.random().toFixed(9).slice(2)}$`, $t = "?" + z, ui = `<${$t}>`, L = document, X = () => L.createComment(""), ee = (n) => n === null || typeof n != "object" && typeof n != "function", qe = Array.isArray, pi = (n) => qe(n) || typeof n?.[Symbol.iterator] == "function", Ee = `[ \t\n\f\r]`, Y = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, ft = /-->/g, gt = />/g, I = RegExp(`>|${Ee}(?:([^\\s"'>=/]+)(${Ee}*=${Ee}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), mt = /'/g, bt = /"/g, wt = /^(?:script|style|textarea|title)$/i, Oe = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), l = Oe(1), zi = Oe(2), Ri = Oe(3), T = Symbol.for("lit-noChange"), k = Symbol.for("lit-nothing"), yt = /* @__PURE__ */ new WeakMap(), G = L.createTreeWalker(L, 129);
-function kt(n, e) {
+var Fe = globalThis, pt = (n) => n, he = Fe.trustedTypes, ft = he ? he.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, $t = "$lit$", N = `lit$${Math.random().toFixed(9).slice(2)}$`, wt = "?" + N, pi = `<${wt}>`, L = document, X = () => L.createComment(""), ee = (n) => n === null || typeof n != "object" && typeof n != "function", qe = Array.isArray, fi = (n) => qe(n) || typeof n?.[Symbol.iterator] == "function", Ee = `[ \t\n\f\r]`, Y = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, gt = /-->/g, mt = />/g, I = RegExp(`>|${Ee}(?:([^\\s"'>=/]+)(${Ee}*=${Ee}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), bt = /'/g, yt = /"/g, kt = /^(?:script|style|textarea|title)$/i, Oe = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), l = Oe(1), Ri = Oe(2), Fi = Oe(3), T = Symbol.for("lit-noChange"), S = Symbol.for("lit-nothing"), vt = /* @__PURE__ */ new WeakMap(), G = L.createTreeWalker(L, 129);
+function St(n, e) {
   if (!qe(n) || !n.hasOwnProperty("raw")) throw Error("invalid template strings array");
-  return pt !== void 0 ? pt.createHTML(e) : e;
+  return ft !== void 0 ? ft.createHTML(e) : e;
 }
-var fi = (n, e) => {
+var gi = (n, e) => {
   let t = n.length - 1, i = [], a, o = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", s = Y;
   for (let r = 0; r < t; r++) {
     let c = n[r], d, h, _ = -1, u = 0;
-    for (; u < c.length && (s.lastIndex = u, h = s.exec(c), h !== null); ) u = s.lastIndex, s === Y ? h[1] === "!--" ? s = ft : h[1] !== void 0 ? s = gt : h[2] !== void 0 ? (wt.test(h[2]) && (a = RegExp("</" + h[2], "g")), s = I) : h[3] !== void 0 && (s = I) : s === I ? h[0] === ">" ? (s = a ?? Y, _ = -1) : h[1] === void 0 ? _ = -2 : (_ = s.lastIndex - h[2].length, d = h[1], s = h[3] === void 0 ? I : h[3] === '"' ? bt : mt) : s === bt || s === mt ? s = I : s === ft || s === gt ? s = Y : (s = I, a = void 0);
+    for (; u < c.length && (s.lastIndex = u, h = s.exec(c), h !== null); ) u = s.lastIndex, s === Y ? h[1] === "!--" ? s = gt : h[1] !== void 0 ? s = mt : h[2] !== void 0 ? (kt.test(h[2]) && (a = RegExp("</" + h[2], "g")), s = I) : h[3] !== void 0 && (s = I) : s === I ? h[0] === ">" ? (s = a ?? Y, _ = -1) : h[1] === void 0 ? _ = -2 : (_ = s.lastIndex - h[2].length, d = h[1], s = h[3] === void 0 ? I : h[3] === '"' ? yt : bt) : s === yt || s === bt ? s = I : s === gt || s === mt ? s = Y : (s = I, a = void 0);
     let p = s === I && n[r + 1].startsWith("/>") ? " " : "";
-    o += s === Y ? c + ui : _ >= 0 ? (i.push(d), c.slice(0, _) + vt + c.slice(_) + z + p) : c + z + (_ === -2 ? r : p);
+    o += s === Y ? c + pi : _ >= 0 ? (i.push(d), c.slice(0, _) + $t + c.slice(_) + N + p) : c + N + (_ === -2 ? r : p);
   }
-  return [kt(n, o + (n[t] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), i];
+  return [St(n, o + (n[t] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), i];
 }, te = class n {
   constructor({ strings: e, _$litType$: t }, i) {
     let a;
     this.parts = [];
-    let o = 0, s = 0, r = e.length - 1, c = this.parts, [d, h] = fi(e, t);
+    let o = 0, s = 0, r = e.length - 1, c = this.parts, [d, h] = gi(e, t);
     if (this.el = n.createElement(d, i), G.currentNode = this.el.content, t === 2 || t === 3) {
       let _ = this.el.content.firstChild;
       _.replaceWith(..._.childNodes);
     }
     for (; (a = G.nextNode()) !== null && c.length < r; ) {
       if (a.nodeType === 1) {
-        if (a.hasAttributes()) for (let _ of a.getAttributeNames()) if (_.endsWith(vt)) {
-          let u = h[s++], p = a.getAttribute(_).split(z), f = /([.?@])?(.*)/.exec(u);
-          c.push({ type: 1, index: o, name: f[2], strings: p, ctor: f[1] === "." ? De : f[1] === "?" ? Ne : f[1] === "@" ? ze : V }), a.removeAttribute(_);
-        } else _.startsWith(z) && (c.push({ type: 6, index: o }), a.removeAttribute(_));
-        if (wt.test(a.tagName)) {
-          let _ = a.textContent.split(z), u = _.length - 1;
+        if (a.hasAttributes()) for (let _ of a.getAttributeNames()) if (_.endsWith($t)) {
+          let u = h[s++], p = a.getAttribute(_).split(N), f = /([.?@])?(.*)/.exec(u);
+          c.push({ type: 1, index: o, name: f[2], strings: p, ctor: f[1] === "." ? De : f[1] === "?" ? ze : f[1] === "@" ? Ne : V }), a.removeAttribute(_);
+        } else _.startsWith(N) && (c.push({ type: 6, index: o }), a.removeAttribute(_));
+        if (kt.test(a.tagName)) {
+          let _ = a.textContent.split(N), u = _.length - 1;
           if (u > 0) {
             a.textContent = he ? he.emptyScript : "";
             for (let p = 0; p < u; p++) a.append(_[p], X()), G.nextNode(), c.push({ type: 2, index: ++o });
             a.append(_[u], X());
           }
         }
-      } else if (a.nodeType === 8) if (a.data === $t) c.push({ type: 2, index: o });
+      } else if (a.nodeType === 8) if (a.data === wt) c.push({ type: 2, index: o });
       else {
         let _ = -1;
-        for (; (_ = a.data.indexOf(z, _ + 1)) !== -1; ) c.push({ type: 7, index: o }), _ += z.length - 1;
+        for (; (_ = a.data.indexOf(N, _ + 1)) !== -1; ) c.push({ type: 7, index: o }), _ += N.length - 1;
       }
       o++;
     }
@@ -335,7 +335,7 @@ var Pe = class {
     return this._$AM?._$AU ?? this._$Cv;
   }
   constructor(e, t, i, a) {
-    this.type = 2, this._$AH = k, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = i, this.options = a, this._$Cv = a?.isConnected ?? !0;
+    this.type = 2, this._$AH = S, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = i, this.options = a, this._$Cv = a?.isConnected ?? !0;
   }
   get parentNode() {
     let e = this._$AA.parentNode, t = this._$AM;
@@ -348,7 +348,7 @@ var Pe = class {
     return this._$AB;
   }
   _$AI(e, t = this) {
-    e = K(this, e, t), ee(e) ? e === k || e == null || e === "" ? (this._$AH !== k && this._$AR(), this._$AH = k) : e !== this._$AH && e !== T && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : pi(e) ? this.k(e) : this._(e);
+    e = K(this, e, t), ee(e) ? e === S || e == null || e === "" ? (this._$AH !== S && this._$AR(), this._$AH = S) : e !== this._$AH && e !== T && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : fi(e) ? this.k(e) : this._(e);
   }
   O(e) {
     return this._$AA.parentNode.insertBefore(e, this._$AB);
@@ -357,10 +357,10 @@ var Pe = class {
     this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
   }
   _(e) {
-    this._$AH !== k && ee(this._$AH) ? this._$AA.nextSibling.data = e : this.T(L.createTextNode(e)), this._$AH = e;
+    this._$AH !== S && ee(this._$AH) ? this._$AA.nextSibling.data = e : this.T(L.createTextNode(e)), this._$AH = e;
   }
   $(e) {
-    let { values: t, _$litType$: i } = e, a = typeof i == "number" ? this._$AC(e) : (i.el === void 0 && (i.el = te.createElement(kt(i.h, i.h[0]), this.options)), i);
+    let { values: t, _$litType$: i } = e, a = typeof i == "number" ? this._$AC(e) : (i.el === void 0 && (i.el = te.createElement(St(i.h, i.h[0]), this.options)), i);
     if (this._$AH?._$AD === a) this._$AH.p(t);
     else {
       let o = new Pe(a, this), s = o.u(this.options);
@@ -368,8 +368,8 @@ var Pe = class {
     }
   }
   _$AC(e) {
-    let t = yt.get(e.strings);
-    return t === void 0 && yt.set(e.strings, t = new te(e)), t;
+    let t = vt.get(e.strings);
+    return t === void 0 && vt.set(e.strings, t = new te(e)), t;
   }
   k(e) {
     qe(this._$AH) || (this._$AH = [], this._$AR());
@@ -379,8 +379,8 @@ var Pe = class {
   }
   _$AR(e = this._$AA.nextSibling, t) {
     for (this._$AP?.(!1, !0, t); e !== this._$AB; ) {
-      let i = ut(e).nextSibling;
-      ut(e).remove(), e = i;
+      let i = pt(e).nextSibling;
+      pt(e).remove(), e = i;
     }
   }
   setConnected(e) {
@@ -394,41 +394,41 @@ var Pe = class {
     return this._$AM._$AU;
   }
   constructor(e, t, i, a, o) {
-    this.type = 1, this._$AH = k, this._$AN = void 0, this.element = e, this.name = t, this._$AM = a, this.options = o, i.length > 2 || i[0] !== "" || i[1] !== "" ? (this._$AH = Array(i.length - 1).fill(new String()), this.strings = i) : this._$AH = k;
+    this.type = 1, this._$AH = S, this._$AN = void 0, this.element = e, this.name = t, this._$AM = a, this.options = o, i.length > 2 || i[0] !== "" || i[1] !== "" ? (this._$AH = Array(i.length - 1).fill(new String()), this.strings = i) : this._$AH = S;
   }
   _$AI(e, t = this, i, a) {
     let o = this.strings, s = !1;
     if (o === void 0) e = K(this, e, t, 0), s = !ee(e) || e !== this._$AH && e !== T, s && (this._$AH = e);
     else {
       let r = e, c, d;
-      for (e = o[0], c = 0; c < o.length - 1; c++) d = K(this, r[i + c], t, c), d === T && (d = this._$AH[c]), s ||= !ee(d) || d !== this._$AH[c], d === k ? e = k : e !== k && (e += (d ?? "") + o[c + 1]), this._$AH[c] = d;
+      for (e = o[0], c = 0; c < o.length - 1; c++) d = K(this, r[i + c], t, c), d === T && (d = this._$AH[c]), s ||= !ee(d) || d !== this._$AH[c], d === S ? e = S : e !== S && (e += (d ?? "") + o[c + 1]), this._$AH[c] = d;
     }
     s && !a && this.j(e);
   }
   j(e) {
-    e === k ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
+    e === S ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
   }
 }, De = class extends V {
   constructor() {
     super(...arguments), this.type = 3;
   }
   j(e) {
-    this.element[this.name] = e === k ? void 0 : e;
+    this.element[this.name] = e === S ? void 0 : e;
   }
-}, Ne = class extends V {
+}, ze = class extends V {
   constructor() {
     super(...arguments), this.type = 4;
   }
   j(e) {
-    this.element.toggleAttribute(this.name, !!e && e !== k);
+    this.element.toggleAttribute(this.name, !!e && e !== S);
   }
-}, ze = class extends V {
+}, Ne = class extends V {
   constructor(e, t, i, a, o) {
     super(e, t, i, a, o), this.type = 5;
   }
   _$AI(e, t = this) {
-    if ((e = K(this, e, t, 0) ?? k) === T) return;
-    let i = this._$AH, a = e === k && i !== k || e.capture !== i.capture || e.once !== i.once || e.passive !== i.passive, o = e !== k && (i === k || a);
+    if ((e = K(this, e, t, 0) ?? S) === T) return;
+    let i = this._$AH, a = e === S && i !== S || e.capture !== i.capture || e.once !== i.once || e.passive !== i.passive, o = e !== S && (i === S || a);
     a && this.element.removeEventListener(this.name, this, i), o && this.element.addEventListener(this.name, this, e), this._$AH = e;
   }
   handleEvent(e) {
@@ -445,9 +445,9 @@ var Pe = class {
     K(this, e);
   }
 };
-var gi = Fe.litHtmlPolyfillSupport;
-gi?.(te, ie), (Fe.litHtmlVersions ??= []).push("3.3.3");
-var St = (n, e, t) => {
+var mi = Fe.litHtmlPolyfillSupport;
+mi?.(te, ie), (Fe.litHtmlVersions ??= []).push("3.3.3");
+var At = (n, e, t) => {
   let i = t?.renderBefore ?? e, a = i._$litPart$;
   if (a === void 0) {
     let o = t?.renderBefore ?? null;
@@ -467,7 +467,7 @@ var Ie = globalThis, R = class extends P {
   }
   update(e) {
     let t = this.render();
-    this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = St(t, this.renderRoot, this.renderOptions);
+    this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = At(t, this.renderRoot, this.renderOptions);
   }
   connectedCallback() {
     super.connectedCallback(), this._$Do?.setConnected(!0);
@@ -480,8 +480,8 @@ var Ie = globalThis, R = class extends P {
   }
 };
 R._$litElement$ = !0, R.finalized = !0, Ie.litElementHydrateSupport?.({ LitElement: R });
-var mi = Ie.litElementPolyfillSupport;
-mi?.({ LitElement: R });
+var bi = Ie.litElementPolyfillSupport;
+bi?.({ LitElement: R });
 (Ie.litElementVersions ??= []).push("4.2.2");
 
 // frontend/locales/en.json
@@ -610,6 +610,7 @@ var ue = {
   goal_kept_edits: "Kept because another automation still needs them: {names}",
   goal_required_by_goal: "Required by the goal",
   "choice.capability.occupancy": "Someone is home",
+  "choice.capability.opening_security": "Opening is safe to open",
   "choice.capability.ambient_dark": "It is dark enough",
   "choice.capability.quiet_hours.v1": "Quiet hours are off",
   goal_conditions_shared: "Also used by {names}. Changing these conditions returns those automations to trial until promoted again.",
@@ -961,6 +962,8 @@ var ue = {
   "choice.capability_id.quiet_hours.v1": "Quiet hours",
   "choice.capability_id.quiet_hours.v1.help": "Allows action only when quiet hours are inactive.",
   "choice.capability_id.occupancy": "Occupancy",
+  "choice.capability_id.opening_security": "Opening security",
+  "choice.capability_id.opening_security.help": "Requires someone at home and the alarm disarmed when installed.",
   "choice.capability_id.occupancy.help": "Checks occupancy at the selected location.",
   "choice.channels.ha_light_v1": "Home Assistant light",
   "choice.channels.ha_light_v1.help": "Controls a Home Assistant light entity.",
@@ -1060,6 +1063,8 @@ var ue = {
   "variant.bindings.quiet_hours.v1": "Quiet hours",
   "variant.bindings.quiet_hours.v1.help": "Use a staged whole-house quiet-hours state.",
   "variant.bindings.occupancy": "Occupancy",
+  "variant.bindings.opening_security": "Opening security",
+  "variant.bindings.opening_security.help": "Someone must be home and the alarm disarmed when installed.",
   "variant.bindings.occupancy.help": "Use the fixed whole-house occupancy guard.",
   "variant.boolean": "Boolean",
   "variant.default.no_default": "No default",
@@ -1121,7 +1126,7 @@ var ue = {
 };
 
 // frontend/locales/it.json
-var At = {
+var Ct = {
   panel_title: "Heima",
   create_from_ha_entity: "Crea da un'entit\xE0 HA",
   "field.actuator_channel": "Canale attuatore",
@@ -1246,6 +1251,7 @@ var At = {
   goal_kept_edits: "Conservati perch\xE9 un'altra automazione ne ha bisogno: {names}",
   goal_required_by_goal: "Richiesto dall'obiettivo",
   "choice.capability.occupancy": "Qualcuno \xE8 in casa",
+  "choice.capability.opening_security": "L'apertura pu\xF2 essere aperta in sicurezza",
   "choice.capability.ambient_dark": "\xC8 abbastanza buio",
   "choice.capability.quiet_hours.v1": "Le ore di silenzio sono disattivate",
   goal_conditions_shared: "Usato anche da {names}. Cambiare queste condizioni riporta quelle automazioni in prova finch\xE9 non vengono promosse di nuovo.",
@@ -1597,6 +1603,8 @@ var At = {
   "choice.capability_id.quiet_hours.v1": "Ore di silenzio",
   "choice.capability_id.quiet_hours.v1.help": "Consente l'azione solo quando le ore di silenzio sono disattivate.",
   "choice.capability_id.occupancy": "Occupazione",
+  "choice.capability_id.opening_security": "Sicurezza dell'apertura",
+  "choice.capability_id.opening_security.help": "Richiede qualcuno in casa e l'allarme disinserito, se presente.",
   "choice.capability_id.occupancy.help": "Verifica l'occupazione della posizione scelta.",
   "choice.channels.ha_light_v1": "Luce Home Assistant",
   "choice.channels.ha_light_v1.help": "Controlla una luce di Home Assistant.",
@@ -1696,6 +1704,8 @@ var At = {
   "variant.bindings.quiet_hours.v1": "Ore di silenzio",
   "variant.bindings.quiet_hours.v1.help": "Usa uno stato configurato per le ore di silenzio della casa.",
   "variant.bindings.occupancy": "Occupazione",
+  "variant.bindings.opening_security": "Sicurezza dell'apertura",
+  "variant.bindings.opening_security.help": "Qualcuno deve essere in casa e l'allarme disinserito, se presente.",
   "variant.bindings.occupancy.help": "Usa la guardia di occupazione fissa per tutta la casa.",
   "variant.boolean": "Booleano",
   "variant.default.no_default": "Nessun valore predefinito",
@@ -1767,7 +1777,7 @@ var U = Object.freeze({
   notifications: { recipient: !0 },
   system: { info: !1, health: !1 },
   changes: {}
-}), Ct = Object.freeze(Object.keys(U).filter((n) => n !== "todo" && n !== "changes"));
+}), jt = Object.freeze(Object.keys(U).filter((n) => n !== "todo" && n !== "changes"));
 function ae(n) {
   let e;
   try {
@@ -1811,10 +1821,10 @@ function Ge(n, e, t, i = {}) {
 }
 
 // frontend/src/state.js
-function jt(n, e) {
+function xt(n, e) {
   return e ? n.composed_generation_id === null ? "unconfigured" : "ready" : "unreachable";
 }
-function xt(n, e, t, i) {
+function Et(n, e, t, i) {
   return n === "error" ? e.includes("administrator") ? "health_error_admin" : "health_error_public" : t && i && t !== i ? "panel_outdated" : n === "degraded" && e.includes("administrator") ? "health_degraded" : null;
 }
 function Le(n) {
@@ -1825,11 +1835,11 @@ function Le(n) {
 }
 
 // frontend/src/suggestions.js
-function vi(n) {
+function $i(n) {
   return n.object_kind === "room" || n.object_kind === "zone" ? "house" : n.object_kind === "person" ? "people" : "devices";
 }
-function Et(n, e, t = /* @__PURE__ */ new Set()) {
-  let i = n.filter((r) => vi(r) === e), a = /* @__PURE__ */ new Map(), o = (r, c) => {
+function Pt(n, e, t = /* @__PURE__ */ new Set()) {
+  let i = n.filter((r) => $i(r) === e), a = /* @__PURE__ */ new Map(), o = (r, c) => {
     a.has(r) || a.set(r, /* @__PURE__ */ new Map()), a.get(r).set(`${c.key.source}\0${c.key.source_id}`, c);
   };
   for (let r of i) {
@@ -1883,7 +1893,7 @@ function B(n, e, t, i = !1, a = !1, o = void 0) {
   }
   return c;
 }
-function Pt(n, e, t = /* @__PURE__ */ new Set()) {
+function Dt(n, e, t = /* @__PURE__ */ new Set()) {
   let i = new Set(t);
   return n.map((a) => {
     let o = fe(a);
@@ -1946,7 +1956,7 @@ function ye(n) {
     advanced: t.filter(([, , a]) => !i.has(a))
   };
 }
-var Dt = Object.freeze({
+var zt = Object.freeze({
   room: "room_id",
   zone: "zone_id",
   sensor: "sensor_id",
@@ -1954,7 +1964,7 @@ var Dt = Object.freeze({
   fusion_rule: "fusion_id",
   person: "ha_person_id",
   recipient: "recipient_id"
-}), $i = Object.freeze([
+}), wi = Object.freeze([
   "physical_evidence_admission",
   "physical_evidence_vacancy",
   "correlation_group"
@@ -1985,7 +1995,7 @@ var Dt = Object.freeze({
 function Me(n) {
   return n === "recipient" ? "layer6" : n === "reaction" || n === "guard_profile" ? "layer5" : "layer2";
 }
-var Ue = "numeric.hysteresis_condition.v1", wi = "physical_evidence.weighted_evidence", Xi = Object.freeze({ sensor: ["numeric"], fusion_rule: ["hysteresis"] });
+var Ue = "numeric.hysteresis_condition.v1", ki = "physical_evidence.weighted_evidence", ea = Object.freeze({ sensor: ["numeric"], fusion_rule: ["hysteresis"] });
 function me(n) {
   if (n.default !== null && n.default !== void 0) {
     let e = structuredClone(n.default);
@@ -2039,7 +2049,7 @@ function Nt(n, e, t = {}, i = []) {
   if (n.reference === "state_producer")
     for (let h of i.filter((_) => ["add", "replace"].includes(_.operation) && ["sensor", "fusion_rule"].includes(_.object_kind))) {
       let _ = h.payload || {};
-      if (n.requirement && !ki(h.object_kind, _, n.requirement)) continue;
+      if (n.requirement && !Si(h.object_kind, _, n.requirement)) continue;
       let u = h.object_kind === "sensor" ? _.fact_type : _.produces;
       if (u) {
         if (!n.choice_values) c(u);
@@ -2063,7 +2073,7 @@ function Nt(n, e, t = {}, i = []) {
     "/previous_cycle": e.previous_cycle
   } : null), { choices: s, values: n.choice_values ? r : null, selected: d ?? "" };
 }
-function S(n, e = {}, t = []) {
+function $(n, e = {}, t = []) {
   let i = new Map((e[n] || []).map((a) => [
     a.object_id,
     { id: a.object_id, definition: a.definition }
@@ -2072,11 +2082,18 @@ function S(n, e = {}, t = []) {
     a.operation === "remove" ? i.delete(a.object_id) : (a.operation === "add" || a.operation === "replace") && i.set(a.object_id, { id: a.object_id, definition: a.payload });
   return [...i.values()];
 }
-function zt(n, e = {}, t = []) {
-  return n?.scope === "room" ? [n.room_id] : n?.scope === "zone" ? S("zone", e, t).find((i) => i.id === n.zone_id)?.definition?.room_ids || [] : n?.scope === "casa" ? S("room", e, t).map((i) => i.id) : [];
+function Ke(n = {}, e = []) {
+  let t = { scope: "casa", room_id: null, zone_id: null, room_ids: null }, i = $("sensor", n, e).find((a) => a.definition?.fact_type === "security.alarm_mode" && a.definition?.where?.scope === "casa");
+  return {
+    occupancy: { fact_type: "occupancy", where: t },
+    alarm_mode: i ? { fact_type: "security.alarm_mode", where: t } : null
+  };
 }
-function Ke(n, e, t, i = {}, a = [], o = () => "") {
-  let s = t?.member_channel_pairs?.[n.action_intent] || [], r = new Set(zt(e, i, a)), c = S("actuator", i, a).flatMap((d) => {
+function Rt(n, e = {}, t = []) {
+  return n?.scope === "room" ? [n.room_id] : n?.scope === "zone" ? $("zone", e, t).find((i) => i.id === n.zone_id)?.definition?.room_ids || [] : n?.scope === "casa" ? $("room", e, t).map((i) => i.id) : [];
+}
+function Ve(n, e, t, i = {}, a = [], o = () => "") {
+  let s = t?.member_channel_pairs?.[n.action_intent] || [], r = new Set(Rt(e, i, a)), c = $("actuator", i, a).flatMap((d) => {
     if (d.definition?.where?.scope !== "room" || e?.scope !== "casa" && !r.has(d.definition.where.room_id)) return [];
     let h = d.definition.channels || [];
     return h.filter((_) => s.some((u) => u.channel_kind === _.channel_kind && u.actuation_adapter_id === _.actuation_adapter_id)).map((_) => ({
@@ -2086,7 +2103,7 @@ function Ke(n, e, t, i = {}, a = [], o = () => "") {
     }));
   });
   if (n.actuator_id && !c.some((d) => d.actuator_id === n.actuator_id && d.controlled_channel === n.controlled_channel)) {
-    let d = S("actuator", i, a).find((h) => h.id === n.actuator_id)?.definition;
+    let d = $("actuator", i, a).find((h) => h.id === n.actuator_id)?.definition;
     c.push({
       actuator_id: n.actuator_id,
       controlled_channel: n.controlled_channel,
@@ -2095,19 +2112,19 @@ function Ke(n, e, t, i = {}, a = [], o = () => "") {
   }
   return c;
 }
-function Ve(n, e, t, i, a, o = {}, s = []) {
-  let r = t?.member_channel_pairs?.[n.action_intent] || [], c = new Set(r.map((_) => _.actuation_adapter_id)), d = new Set(zt(e, o, s)), h = (_) => _?.startsWith("layer2.channel.") && c.has(_.slice(15));
+function Qe(n, e, t, i, a, o = {}, s = []) {
+  let r = t?.member_channel_pairs?.[n.action_intent] || [], c = new Set(r.map((_) => _.actuation_adapter_id)), d = new Set(Rt(e, o, s)), h = (_) => _?.startsWith("layer2.channel.") && c.has(_.slice(15));
   return {
     suggestions: i.filter((_) => _.key?.source === "actuator_entity" && d.has(_.room_id) && h(_.template_id) && !ge(_, s)),
-    templates: Rt(n, t, a).filter((_) => _.question)
+    templates: Ft(n, t, a).filter((_) => _.question)
   };
 }
-function Rt(n, e, t) {
+function Ft(n, e, t) {
   let i = new Set((e?.member_channel_pairs?.[n.action_intent] || []).map((a) => a.actuation_adapter_id));
   return (t || []).filter((a) => a.template_id?.startsWith("layer2.channel.") && i.has(a.template_id.slice(15)));
 }
-function Ft(n, e, t, i, a) {
-  return Rt(n, e, t).find(({ picker: o = {} }) => (!o.domains?.length || o.domains.includes(i.split(".")[0])) && (!o.device_classes?.length || o.device_classes.includes(a)));
+function qt(n, e, t, i, a) {
+  return Ft(n, e, t).find(({ picker: o = {} }) => (!o.domains?.length || o.domains.includes(i.split(".")[0])) && (!o.device_classes?.length || o.device_classes.includes(a)));
 }
 function oe(n, e) {
   let t = (n.channels || []).find((i) => e.some((a) => a.channel_kind === i.channel_kind && a.actuation_adapter_id === i.actuation_adapter_id));
@@ -2116,7 +2133,7 @@ function oe(n, e) {
     controlled_channel: t.controlled_channel
   } : null;
 }
-function qt(n, e, t) {
+function Ot(n, e, t) {
   let i = n.canonical_descriptor_configuration.bundle, a = (_) => e?.member_channel_pairs?.[_] || [], o = i.findIndex((_) => !_.actuator_id && oe(t, a(_.action_intent))), s = o < 0 && (e?.legal_action_intents || []).find((_) => oe(t, a(_)));
   if (o < 0 && !s) return n;
   let r = o < 0 ? {
@@ -2130,13 +2147,13 @@ function qt(n, e, t) {
     bundle: d
   } };
 }
-function Qe(n, e, t) {
+function Je(n, e, t) {
   return !n || n.met ? { suggestions: [], templates: [] } : {
     suggestions: (n.suggestion_keys || []).map((i) => e.find((a) => a.key?.source === i.source && a.key?.source_id === i.source_id)).filter(Boolean),
     templates: (t || []).filter((i) => (n.template_ids || []).includes(i.template_id))
   };
 }
-function ki(n, e, t) {
+function Si(n, e, t) {
   let i = e.where;
   if (!i || !t.location_kinds?.includes(i.scope)) return !1;
   let a = n === "sensor" ? e.fact_type : e.produces;
@@ -2147,7 +2164,7 @@ function ki(n, e, t) {
   }
   return E(e.value_contract) === E(t.value_contract);
 }
-function Je(n, e, t, i) {
+function Ze(n, e, t, i) {
   return n?.scope === "casa" ? t("scope.casa") : n?.scope === "room" ? e("room", n.room_id) : n?.scope === "zone" ? e("zone", n.zone_id) : n?.scope === "rooms" ? new Intl.ListFormat(i).format(
     (n.room_ids || []).map((a) => e("room", a))
   ) : "";
@@ -2155,9 +2172,9 @@ function Je(n, e, t, i) {
 function H(n, e, t, i, a, o, s, r = () => "") {
   if (n.reference === "state_producer") {
     if (!n.choice_values) return e;
-    let d = JSON.parse(e), h = Je(
+    let d = JSON.parse(e), h = Ze(
       d.where,
-      (_, u) => Si(_, u, i, a),
+      (_, u) => Ai(_, u, i, a),
       o,
       s
     );
@@ -2166,10 +2183,10 @@ function H(n, e, t, i, a, o, s, r = () => "") {
   let c = [...i[n.reference] || [], ...a.filter((d) => d.operation === "add" && d.object_kind === n.reference).map((d) => ({ object_id: d.object_id, definition: d.payload }))].find((d) => d.object_id === e);
   return c ? c.definition?.display_name || r(n.reference, c.definition) || e : o(`choice.${t}.${e}`);
 }
-function Si(n, e, t, i) {
+function Ai(n, e, t, i) {
   return H({ reference: n }, e, "", t, i, () => e, "en");
 }
-function Ai(n) {
+function Ci(n) {
   return {
     capability: { capability_id: "ambient_dark", version: "1" },
     canonical_binding: { fact_type: "", where: {
@@ -2180,12 +2197,12 @@ function Ai(n) {
     } }
   };
 }
-function Ot(n) {
+function It(n) {
   if (n.bindings.some((t) => t.capability.capability_id === "ambient_dark")) return n;
   let e = structuredClone(n);
-  return e.bindings.unshift(Ai(e.subject)), e;
+  return e.bindings.unshift(Ci(e.subject)), e;
 }
-function It(n) {
+function Gt(n) {
   if (n.bindings.some((t) => t.capability.capability_id === "occupancy")) return n;
   let e = structuredClone(n);
   return e.bindings.push({
@@ -2274,7 +2291,7 @@ function be(n, e, t = null) {
       return {
         fusion_id: "",
         inputs: [{ fact_type: "", where: i, previous_cycle: !1 }],
-        strategy: { kind: "formula_strategy", formula_id: wi, configuration: {
+        strategy: { kind: "formula_strategy", formula_id: ki, configuration: {
           bindings: [{
             input_index: 0,
             role: "primary",
@@ -2338,7 +2355,7 @@ function be(n, e, t = null) {
       return null;
   }
 }
-var Ci = Object.freeze([
+var ji = Object.freeze([
   "reaction_id",
   "guard_profile_id",
   "reaction_descriptor_id",
@@ -2347,9 +2364,9 @@ var Ci = Object.freeze([
 function M(n, e = null, t = null) {
   if (Array.isArray(t) && !t.some((a) => n === a || n.startsWith(`${a}/`))) return !0;
   let i = n.slice(n.lastIndexOf("/") + 1);
-  return e && n === `/${i}` && Ci.includes(i) ? !0 : n === "/display_name" && e === "reaction";
+  return e && n === `/${i}` && ji.includes(i) ? !0 : n === "/display_name" && e === "reaction";
 }
-function Gt(n, e) {
+function Lt(n, e) {
   let t = e?.stability;
   if (n !== "fusion_rule" || t?.kind !== "stability") return e;
   let i = structuredClone(e);
@@ -2364,7 +2381,7 @@ function D(n, e, t) {
     object_id: e,
     operation: "add",
     expected_fingerprint: null,
-    payload: Gt(n, t)
+    payload: Lt(n, t)
   };
 }
 function j(n) {
@@ -2372,7 +2389,7 @@ function j(n) {
     n.$map.map(([e, t]) => [e, j(t)])
   ) : Object.hasOwn(n, "$set") ? n.$set.map(j) : n.$type === "PreparedPayload" ? j(n.value) : Object.fromEntries(Object.entries(n).map(([e, t]) => [e, j(t)]));
 }
-function Lt(n, e) {
+function Tt(n, e) {
   if (Me(n) === "layer2" || n === "reaction" || n === "guard_profile" || n === "recipient") return j(e);
   let t = e?.$fields || e, i = j(t);
   return n === "room" || n === "person" ? i : n === "sensor" && i.sensor_input.unit_contract ? {
@@ -2418,14 +2435,14 @@ function Lt(n, e) {
     stability: Object.fromEntries(["to_true", "to_false", "unavailable_grace"].map((a) => [a, i.stability[a]?.seconds ?? null]))
   } : null;
 }
-function N(n, e, t = null) {
+function z(n, e, t = null) {
   return {
     owner_layer: Me(n.object_kind),
     object_kind: n.object_kind,
     object_id: n.object_id,
     operation: e,
     expected_fingerprint: n.fingerprint,
-    payload: e === "remove" ? null : Gt(n.object_kind, t)
+    payload: e === "remove" ? null : Lt(n.object_kind, t)
   };
 }
 function ve(n, e) {
@@ -2442,9 +2459,9 @@ function ve(n, e) {
   };
 }
 function q(n, e, t = "") {
-  return Dt[n] ? e[Dt[n]] : n === "reaction" ? e.reaction_id : n === "guard_profile" ? e.guard_profile_id : t;
+  return zt[n] ? e[zt[n]] : n === "reaction" ? e.reaction_id : n === "guard_profile" ? e.guard_profile_id : t;
 }
-function $(n, e, t) {
+function w(n, e, t) {
   let i = structuredClone(n);
   if (e === "/hold_duration" && i.hold_duration === null)
     return i.hold_duration = t === "" ? null : { seconds: Number(t) }, i;
@@ -2483,7 +2500,7 @@ function $(n, e, t) {
       return d === "/interpretation/default" ? h.default = structuredClone(c[d][t]) : d === "/stability" && i.stability === null ? i.stability = structuredClone(c[d][t]) : h[s === "kind" ? d.split("/").at(-1) : s] = structuredClone(c[d][t]), i;
     }
   }
-  if (o[s] = t === "" && $i.includes(s) ? null : typeof r == "boolean" ? t === "true" : typeof r == "number" ? t === "" ? null : Number(t) : r === null ? t === "" ? null : He.includes(s) || e.startsWith("/strategy/configuration/weights/") ? Number(t) : t : t, s === "scope" && Object.hasOwn(o, "room_id") && (t === "casa" ? o.room_id = null : t === "room" && o.room_id === null && (o.room_id = "")), a[0] === "subject" && i.canonical_descriptor_configuration?.trigger && (i.canonical_descriptor_configuration.trigger.where = structuredClone(i.subject)), e === "/canonical_descriptor_configuration/timing_path_id") {
+  if (o[s] = t === "" && wi.includes(s) ? null : typeof r == "boolean" ? t === "true" : typeof r == "number" ? t === "" ? null : Number(t) : r === null ? t === "" ? null : He.includes(s) || e.startsWith("/strategy/configuration/weights/") ? Number(t) : t : t, s === "scope" && Object.hasOwn(o, "room_id") && (t === "casa" ? o.room_id = null : t === "room" && o.room_id === null && (o.room_id = "")), a[0] === "subject" && i.canonical_descriptor_configuration?.trigger && (i.canonical_descriptor_configuration.trigger.where = structuredClone(i.subject)), e === "/canonical_descriptor_configuration/timing_path_id") {
     let c = i.canonical_descriptor_configuration;
     t ? (c.minimum_delay_seconds ??= null, c.seed_delay_seconds ??= null, c.trigger.from_value = "present", c.trigger.to_value = "absent") : (c.timing_path_id = null, delete c.minimum_delay_seconds, delete c.seed_delay_seconds, c.maximum_delay_seconds = null);
   }
@@ -2496,7 +2513,7 @@ function A(n, e) {
 function C(n, e) {
   return { base_composed_generation_id: n, edits: e };
 }
-function Ze(n) {
+function Ye(n) {
   let e = n[0]?.composed_generation_id;
   if (e === void 0 || n.some((t) => t.composed_generation_id !== e))
     throw new Error("Inconsistent object query generation");
@@ -2505,7 +2522,7 @@ function Ze(n) {
 function $e(n, e) {
   return n.object_kind !== e.kind || n.object_id !== e.id;
 }
-function Ye(n, e, t) {
+function Xe(n, e, t) {
   return n.filter((i) => !$e(i, t) && i.field_path === e);
 }
 function ne(n, e = "", t = /* @__PURE__ */ new Set()) {
@@ -2523,19 +2540,19 @@ function we(n, e, t, i = null) {
 }
 
 // frontend/src/change-set.js
-function Tt(n) {
+function Ut(n) {
   return n.length > 0;
 }
-function Xe(n) {
+function et(n) {
   return !!n?.impact && n.errors.length === 0;
 }
-function Ut(n) {
+function Bt(n) {
   return n.impact.entries.length ? n.impact_fingerprint : null;
 }
-function Bt(n, e = globalThis.crypto) {
+function Ht(n, e = globalThis.crypto) {
   return n || (e.randomUUID ? e.randomUUID() : Array.from(e.getRandomValues(new Uint8Array(16)), (t) => t.toString(16).padStart(2, "0")).join(""));
 }
-function Ht(n, e) {
+function Mt(n, e) {
   let t = [];
   return { edits: n.map((a) => {
     let o = (e[a.object_kind] || []).find(
@@ -2547,13 +2564,13 @@ function Ht(n, e) {
 function ke(n, e) {
   return n.filter((t) => !(t.owner_layer === e.owner_layer && t.object_kind === e.object_kind && t.object_id === e.object_id));
 }
-function Mt(n, e) {
+function Wt(n, e) {
   let t = new Set((e || []).map((i) => i.object_id));
   return [...new Set((n || []).filter((i) => i.layer === "layer5" && i.classification === "breaking" && t.has(i.consumer_id)).map((i) => i.consumer_id))];
 }
 
 // frontend/src/governance.js
-function et(n, e, t) {
+function tt(n, e, t) {
   let i = new Set(n.person_ids.filter((o) => !e.includes(o))), a = n.current_grants.filter((o) => i.has(o.granted_by_person_id));
   return a.some((o) => !t[`${o.reaction_id}\0${o.granted_by}`]) ? null : a.map((o) => ({
     reaction_id: o.reaction_id,
@@ -2561,7 +2578,7 @@ function et(n, e, t) {
     disposition: t[`${o.reaction_id}\0${o.granted_by}`]
   }));
 }
-function tt(n, e, t, i, a, o) {
+function it(n, e, t, i, a, o) {
   let s = { operation_id: o, correlation_id: o };
   return n === "stage_authority" ? {
     type: "heima/v3/consent_authority/stage",
@@ -2578,16 +2595,16 @@ function tt(n, e, t, i, a, o) {
     ...n === "grant" || n === "revoke" ? { household_consent: n === "grant" } : {}
   };
 }
-function Wt(n) {
+function Kt(n) {
   return n.mode === "notification_only" && !!n.configuration_generation_id;
 }
-function Kt(n) {
+function Vt(n) {
   return !!n.configuration_generation_id && (n.mode === "automatic" || n.mode === "authorized_awaiting_household_consent");
 }
-function Vt(n) {
+function Qt(n) {
   return !!n.configuration_generation_id && n.authority_transition_id != null;
 }
-function Qt(n) {
+function Jt(n) {
   return {
     automatic: "on",
     notification_only: "held",
@@ -2597,17 +2614,17 @@ function Qt(n) {
 }
 
 // frontend/src/setup.js
-var it = Object.freeze(["house", "automations", "devices", "people"]);
-function Jt(n, e = !1) {
+var at = Object.freeze(["house", "automations", "devices", "people"]);
+function Zt(n, e = !1) {
   return (n.room || []).length ? !(n.reaction || []).length && !e ? "automations" : ["sensor", "actuator", "fusion_rule"].some((t) => (n[t] || []).length) ? (n.person || []).length ? null : "people" : "devices" : "house";
 }
 
 // frontend/src/avatar.js
-var Zt = "/heima_static/avatar/";
-function Yt(n) {
-  return { still: `${Zt}${n.season}_${n.state}.webp`, animated: `${Zt}${n.state}.gif` };
+var Yt = "/heima_static/avatar/";
+function Xt(n) {
+  return { still: `${Yt}${n.season}_${n.state}.webp`, animated: `${Yt}${n.state}.gif` };
 }
-function Xt(n, e) {
+function ei(n, e) {
   return e("avatar_alt", { state: e(`avatar_state.${n.state}`), season: e(`avatar_season.${n.season}`) });
 }
 
@@ -2624,20 +2641,20 @@ function le(n) {
   }
   return e;
 }
-function ti(n, e) {
+function ii(n, e) {
   return n.map((t) => ({
     ...ve(t, t.definition.display_name ?? ""),
     payload: { display_name: t.definition.display_name ?? null, group_label: e || null }
   }));
 }
-function ii(n, e, t, i, a = []) {
+function ai(n, e, t, i, a = []) {
   let o = new Set(t);
   return n.canonical_descriptor_configuration.bundle.map((s, r) => {
     let c = structuredClone(n);
     return c.reaction_id = F(`${e}_${s.actuator_id}`, o), c.display_name = a[r] ?? `${n.group_label} \xB7 ${i(s.actuator_id)}`, c.canonical_descriptor_configuration.bundle = [structuredClone(s)], D("reaction", c.reaction_id, c);
   });
 }
-function at(n) {
+function ot(n) {
   if (!n.length) return null;
   let e = j(n[0].definition);
   if (!n.every((a) => {
@@ -2651,27 +2668,27 @@ function at(n) {
     { ...structuredClone(i.canonical_descriptor_configuration.bundle[0]), actuator_id: "" }
   ], i);
 }
-var ji = /* @__PURE__ */ new Set([
+var xi = /* @__PURE__ */ new Set([
   "/reaction_id",
   "/reaction_descriptor_id",
   "/reaction_descriptor_version",
   "/display_name",
   "/group_label"
 ]);
-function ei(n, e) {
+function ti(n, e) {
   return e.slice(1).split("/").map((t) => t.replaceAll("~1", "/").replaceAll("~0", "~")).reduce((t, i) => t?.[i], n);
 }
-function ot(n, e = []) {
+function st(n, e = []) {
   if (!n.length) return null;
   let t = n.map((s) => {
     let r = e.find((c) => c.object_kind === "reaction" && c.object_id === s.object_id && c.operation === "replace");
     return j(r?.payload ?? s.definition);
   }), { reaction_descriptor_id: i, reaction_descriptor_version: a } = t[0];
-  return t.some((s) => s.reaction_descriptor_id !== i || s.reaction_descriptor_version !== a) ? null : [...new Set(t.flatMap((s) => [...ne(s)]))].filter((s) => !ji.has(s) && !s.startsWith("/canonical_descriptor_configuration/bundle") && t.every((r) => {
-    let c = ei(r, s);
+  return t.some((s) => s.reaction_descriptor_id !== i || s.reaction_descriptor_version !== a) ? null : [...new Set(t.flatMap((s) => [...ne(s)]))].filter((s) => !xi.has(s) && !s.startsWith("/canonical_descriptor_configuration/bundle") && t.every((r) => {
+    let c = ti(r, s);
     return c !== void 0 && (c === null || typeof c != "object");
   })).map((s) => {
-    let r = n.flatMap((h, _) => M(s, "reaction", h.editable_fields) ? [] : [_]), d = (r.length ? r : n.map((h, _) => _)).map((h) => ei(t[h], s));
+    let r = n.flatMap((h, _) => M(s, "reaction", h.editable_fields) ? [] : [_]), d = (r.length ? r : n.map((h, _) => _)).map((h) => ti(t[h], s));
     return {
       path: s,
       value: d[0],
@@ -2681,16 +2698,16 @@ function ot(n, e = []) {
     };
   });
 }
-function ai(n, e, t, i) {
+function oi(n, e, t, i) {
   let a = n.filter((s) => !M(t, "reaction", s.editable_fields) && !e.some((r) => r.object_kind === "reaction" && r.object_id === s.object_id && r.operation === "remove")), o = (s) => {
     let r = e.find((d) => d.object_kind === "reaction" && d.object_id === s.object_id), c = structuredClone(r?.operation === "replace" ? r.payload : j(s.definition));
     return r?.operation === "rename" && (c.display_name = r.payload.display_name, c.group_label = r.payload.group_label), c;
   };
-  return a.length ? a.map((s) => N(s, "replace", $(o(s), t, i))) : [];
+  return a.length ? a.map((s) => z(s, "replace", w(o(s), t, i))) : [];
 }
 
 // frontend/src/panel.js
-var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), oi = {
+var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), si = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2717,7 +2734,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     "kind.window": "Finestra",
     "kind.stability": "Stabilit\xE0"
   }
-}, nt = class extends R {
+}, rt = class extends R {
   static properties = {
     hass: { attribute: !1 },
     _session: { state: !0 },
@@ -2780,7 +2797,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   };
   constructor() {
     super(), this._session = null, this._info = null, this._infoError = !1, this._health = null, this._healthError = !1, this._healthLoading = !1, this._diagnosticsWindow = "24h", this._diagnosticsBusy = !1, this._diagnosticsError = !1, this._reachable = !1, this._address = ae(window.location.href), this._loading = !1, this._items = {}, this._suggestions = [], this._showDismissed = !1, this._suggestionSelection = [], this._goalsByRoom = {}, this._goalsError = !1, this._goalsSerial = 0, this._draftNeeds = [], this._reactionItems = [], this._selected = null, this._renameName = "", this._renameGroup = "", this._groupLabels = {}, this._openGroupKey = null, this._groupPageKey = null, this._draft = null, this._openGoalDraft = null, this._goalPlace = null, this._goalSelection = null, this._goalPrompt = null, this._goalKeptEdits = [], this._producerFlow = null, this._deviceFlow = null, this._nestedStack = [], this._draftNeed = null, this._needSerial = 0, this._deviceEntities = [], this._producerEntities = [], this._errors = [], this._addedToConsumer = null, this._dataError = !1, this._descriptors = [], this._formSchemas = {}, this._haPersons = [], this._haUsers = [], this._personPickerItems = () => this._haPersons.map((e) => ({ id: e.id, primary: e.name })), this._validationUnavailable = !1, this._loadingData = !1, this._edits = [], this._baseGeneration = void 0, this._loadSerial = 0, this._validateSerial = 0, this._preview = null, this._changeError = null, this._conflicts = [], this._busyChange = !1, this._showChanges = !1, this._goalStep = 0, this._goalCheckedPairs = {}, this._operationId = null, this._overview = null, this._todo = null, this._readError = !1, this._setupStep = void 0, this._setupActive = !1, this._goalsSkipped = !1, this._authoritySelection = null, this._dispositionChoices = {}, this._pendingAction = null, this._actionError = null, this._busyAction = !1, this._toast = null, this._onBeforeUnload = (e) => {
-      Tt(this._edits) && (e.preventDefault(), e.returnValue = "");
+      Ut(this._edits) && (e.preventDefault(), e.returnValue = "");
     }, this._onPopState = () => this._handlePopState(), this._onOnline = () => this._loadSession();
   }
   connectedCallback() {
@@ -2832,7 +2849,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   _t(e, t = {}) {
     let i = this.hass?.locale?.language?.split("-")[0] || "en";
-    return ((xi[i] || ue)[e] || oi[i]?.[e] || ue[e] || oi.en[e] || "").replace(/\{([a-z_]+)\}/g, (o, s) => String(t[s] ?? ""));
+    return ((Ei[i] || ue)[e] || si[i]?.[e] || ue[e] || si.en[e] || "").replace(/\{([a-z_]+)\}/g, (o, s) => String(t[s] ?? ""));
   }
   _showToast() {
     this._toast = this._t("toast_done"), clearTimeout(this._toastTimer), this._toastTimer = setTimeout(() => {
@@ -2887,7 +2904,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   _activeGoalRooms() {
     let e = new Set((this._items?.room || []).filter((i) => i.active !== !1 && i.definition?.active !== !1).map((i) => i.object_id)), t = new Set((this._edits || []).filter((i) => i.object_kind === "room" && i.operation === "add").map((i) => i.object_id));
-    return S("room", this._items, this._edits).filter((i) => e.has(i.id) || t.has(i.id));
+    return $("room", this._items, this._edits).filter((i) => e.has(i.id) || t.has(i.id));
   }
   async _loadPanelReads() {
     if (!this.hass || !this._session) return;
@@ -2954,7 +2971,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     if (!(!this.hass || !(this._session?.roles || []).includes("administrator")))
       try {
         let e = ["room", "sensor", "actuator", "fusion_rule", "person", "reaction"], t = await Promise.all(e.map((i) => this.hass.callWS({ type: "heima/v3/objects/list", object_kind: i })));
-        this._setupStep = Jt(Object.fromEntries(e.map((i, a) => [i, t[a].objects])), this._goalsSkipped), this._setupActive && this._setupStep && this._navigate(this._setupStep), this._setupStep || (this._setupActive = !1);
+        this._setupStep = Zt(Object.fromEntries(e.map((i, a) => [i, t[a].objects])), this._goalsSkipped), this._setupActive && this._setupStep && this._navigate(this._setupStep), this._setupStep || (this._setupActive = !1);
       } catch {
         this._setupStep = void 0;
       }
@@ -2985,8 +3002,8 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     if (!i) return;
     let a = F(
       `${e}_${i.reaction_descriptor_id.replaceAll(".", "_")}`,
-      new Set(S("reaction", this._items, this._edits).map((h) => h.id))
-    ), o = S("guard_profile", this._items, this._edits), s = o.filter((h) => h.definition?.subject?.scope === "room" && h.definition.subject.room_id === e), r;
+      new Set($("reaction", this._items, this._edits).map((h) => h.id))
+    ), o = $("guard_profile", this._items, this._edits), s = o.filter((h) => h.definition?.subject?.scope === "room" && h.definition.subject.room_id === e), r;
     if (s.length === 1) r = s[0].id;
     else {
       let h = new Set(o.map((u) => u.id)), _ = `${e}_guards`;
@@ -3045,7 +3062,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   _goalPlaceName(e) {
     return e?.scope === "room" ? this._roomName(e.room_id) : e?.scope === "zone" ? this._objectName(
       "zone",
-      S("zone", this._items, this._edits).find((t) => t.id === e.zone_id)?.definition,
+      $("zone", this._items, this._edits).find((t) => t.id === e.zone_id)?.definition,
       e.zone_id
     ) : this._t("goal_whole_house");
   }
@@ -3073,7 +3090,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
         this._startDraft("reaction", e.descriptor);
         let t = e.place.scope === "room" ? e.place.room_id : e.place.scope === "zone" ? e.place.zone_id : "casa", i = F(
           `${t}_${e.descriptor.reaction_descriptor_id.replaceAll(".", "_")}`,
-          new Set(S("reaction", this._items, this._edits).map((o) => o.id))
+          new Set($("reaction", this._items, this._edits).map((o) => o.id))
         ), a = {
           ...this._draft.payload,
           reaction_id: i,
@@ -3166,10 +3183,10 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     };
   }
   _prepareAction(e, t = null) {
-    let i = this._overview?.consent_authority, a = this._authoritySelection || [], o = e === "stage_authority" ? et(i, a, this._dispositionChoices) : null;
+    let i = this._overview?.consent_authority, a = this._authoritySelection || [], o = e === "stage_authority" ? tt(i, a, this._dispositionChoices) : null;
     if (e === "stage_authority" && o === null) return;
     let s = crypto.randomUUID();
-    this._pendingAction = { action: e, item: t, command: tt(
+    this._pendingAction = { action: e, item: t, command: it(
       e,
       t,
       i,
@@ -3181,16 +3198,16 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   _prepareGroupAction(e, t) {
     let i = t.filter((a) => this._canOfferAction(e, a)).map((a) => ({
       member: a,
-      command: tt(e, a, null, null, null, crypto.randomUUID())
+      command: it(e, a, null, null, null, crypto.randomUUID())
     }));
     this._pendingAction = { action: e, members: t, commands: i, results: null }, this._actionError = null;
   }
   _canOfferAction(e, t) {
     let i = this._session?.roles || [], a = i.includes("administrator");
-    if (e === "promote") return a && Wt(t);
-    if (e === "disable") return a && Kt(t);
+    if (e === "promote") return a && Kt(t);
+    if (e === "disable") return a && Vt(t);
     let o = i.includes("resident") && this._session?.consent_authority, s = this._overview?.consent_authority?.current_grants || [];
-    return e === "revoke" && o && Vt(t) && (!a || s.some((r) => r.reaction_id === t.reaction_id));
+    return e === "revoke" && o && Qt(t) && (!a || s.some((r) => r.reaction_id === t.reaction_id));
   }
   async _confirmAction() {
     if (!(!this._pendingAction || this._pendingAction.results || this._busyAction)) {
@@ -3256,7 +3273,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
         } } : {}
       }), c = this._address.section === "automations" ? (await this.hass.callWS({ type: "heima/v3/reactions/descriptors" })).descriptors : [], d = await this.hass.callWS({ type: "config/area_registry/list" }).catch(() => []), h = ["people", "notifications"].includes(this._address.section) ? await this.hass.callWS({ type: "person/list" }) : null, _ = this._address.section === "people" ? await this.hass.callWS({ type: "config/auth/list" }).catch(() => []) : [];
       if (i !== this._loadSerial) return;
-      let u = Ze(o);
+      let u = Ye(o);
       if (r.composed_generation_id !== u) throw new Error("Stale suggestion query");
       if (this._edits.length || (this._baseGeneration = u), this._items = Object.fromEntries(a.map((p, f) => [p, o[f].objects])), this._formSchemas = Object.fromEntries(s.map((p) => [p.object_kind, p])), this._suggestions = r.suggestions, this._descriptors = c, this._haAreas = d, this._haPersons = h ? [...h.storage || [], ...h.config || []] : [], this._haUsers = Array.isArray(_) ? _ : _.users || [], this._selected = null, this._address.id) {
         let p = await this.hass.callWS({
@@ -3291,7 +3308,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     this._deviceFlow = null;
     let t = e.members.map((o) => (this._items.reaction || []).find((s) => s.object_id === o.reaction_id));
     if (t.some((o) => !o)) return;
-    let i = at(t);
+    let i = ot(t);
     if (!i) return;
     let a = this._descriptors.find((o) => o.reaction_descriptor_id === i.reaction_descriptor_id && o.version === i.reaction_descriptor_version);
     this._draft = {
@@ -3497,7 +3514,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       return [
         this._entityName(s) || s,
         e.template_id ? this._t(`template.${e.template_id}`) : "",
-        e.suggested_location ? Je(
+        e.suggested_location ? Ze(
           e.suggested_location,
           o,
           (r) => this._t(r),
@@ -3511,7 +3528,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     ].filter(Boolean).join(" \xB7 ") : "";
   }
   _renderSuggestions(e) {
-    let t = new Set(["sensor", "actuator"].flatMap((a) => (this._items[a] || []).map((o) => o.definition?.device_id).filter(Boolean))), i = Et(this._suggestions, e, t);
+    let t = new Set(["sensor", "actuator"].flatMap((a) => (this._items[a] || []).map((o) => o.definition?.device_id).filter(Boolean))), i = Pt(this._suggestions, e, t);
     return ["house", "devices", "people"].includes(e) ? e === "devices" ? l`<ha-card><section class="suggestions">
       <h3>${this._t("suggestions")}</h3>
       <label class="suggestion-toggle"><ha-checkbox aria-label=${this._t("show_dismissed")}
@@ -3727,7 +3744,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     }
     if (!(this._draft.question && !this._draft.questionAnswer))
       try {
-        let a = Pt(e, t, this._takenSuggestionIds("actuator")), o = this._edits;
+        let a = Dt(e, t, this._takenSuggestionIds("actuator")), o = this._edits;
         for (let s of a) {
           o = A(o, s);
           let r = await this.hass.callWS({
@@ -3749,7 +3766,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     this._deviceFlow = null;
     let e = this._selected;
     if (!e) return;
-    let t = e.object_kind === "reaction" ? this._descriptors.find((a) => a.reaction_descriptor_id === e.definition.reaction_descriptor_id) : null, i = Lt(e.object_kind, e.definition);
+    let t = e.object_kind === "reaction" ? this._descriptors.find((a) => a.reaction_descriptor_id === e.definition.reaction_descriptor_id) : null, i = Tt(e.object_kind, e.definition);
     i && (this._draft = {
       kind: e.object_kind,
       id: e.object_id,
@@ -3781,7 +3798,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       i && this._stageGroupField(i, e, t);
       return;
     }
-    this._setDraftPayload(e, $(this._draft.payload, e, t));
+    this._setDraftPayload(e, w(this._draft.payload, e, t));
   }
   _setDraftPayload(e, t) {
     let i = this._draft, a = i.idEdited || e === `/${i.kind}_id`, o = i.factTypeEdited || e === "/fact_type";
@@ -3818,7 +3835,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       this._errors = [];
       return;
     }
-    let i = e.current ? N(e.current, "replace", e.payload) : D(e.kind, t, e.payload), a = A(this._edits, i), o = ++this._validateSerial;
+    let i = e.current ? z(e.current, "replace", e.payload) : D(e.kind, t, e.payload), a = A(this._edits, i), o = ++this._validateSerial;
     this._validationUnavailable = !1;
     try {
       let s = await this.hass.callWS({
@@ -3837,7 +3854,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       this._draft = { ...t, guardCapabilities: null };
       return;
     }
-    let i = e.required_guard_capabilities, a = e.permitted_guard_capabilities, o = new Set(a.map((y) => y.capability_id)), s = t.payload.subject, r = S("guard_profile", this._items, this._edits), c = this._goalPlaceKey(s), d = r.filter((y) => this._goalPlaceKey(y.definition?.subject) === c && (y.definition?.bindings || []).every((w) => o.has(w.capability.capability_id))), h = t.payload.canonical_descriptor_configuration.guard_profile_id, p = (t.guardCapabilities && (t.stagedEditKeys || []).includes(`guard_profile\0${h}`) ? d.find((y) => y.id === h) : d.length === 1 ? d[0] : null)?.id, f = this._edits, b = !1;
+    let i = e.required_guard_capabilities, a = e.permitted_guard_capabilities, o = new Set(a.map((y) => y.capability_id)), s = t.payload.subject, r = $("guard_profile", this._items, this._edits), c = this._goalPlaceKey(s), d = r.filter((y) => this._goalPlaceKey(y.definition?.subject) === c && (y.definition?.bindings || []).every((k) => o.has(k.capability.capability_id))), h = t.payload.canonical_descriptor_configuration.guard_profile_id, p = (t.guardCapabilities && (t.stagedEditKeys || []).includes(`guard_profile\0${h}`) ? d.find((y) => y.id === h) : d.length === 1 ? d[0] : null)?.id, f = this._edits, b = !1;
     if (!p) {
       let y = new Set(r.map((W) => W.id)), Q = `${s.scope === "room" ? s.room_id : s.scope === "zone" ? s.zone_id : "casa"}_guards`;
       p = Q;
@@ -3850,23 +3867,23 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       f = A(f, D("guard_profile", p, Se)), b = !0;
     }
     if (h && h !== p) {
-      let y = f.find((w) => w.object_kind === "guard_profile" && w.object_id === h && w.operation === "add");
-      y && !f.some((w) => w.object_kind === "reaction" && w.object_id !== t.id && w.payload?.canonical_descriptor_configuration?.guard_profile_id === h) && (f = ke(f, y));
+      let y = f.find((k) => k.object_kind === "guard_profile" && k.object_id === h && k.operation === "add");
+      y && !f.some((k) => k.object_kind === "reaction" && k.object_id !== t.id && k.payload?.canonical_descriptor_configuration?.guard_profile_id === h) && (f = ke(f, y));
     }
     let v = {
       ...t.payload.canonical_descriptor_configuration,
       guard_profile_id: p
-    }, g = S("guard_profile", this._items, f).find((y) => y.id === p)?.definition, m = t.conditionsProfile, x = m?.guard_profile_id === p ? structuredClone(m.bindings) : structuredClone(g?.bindings || []);
+    }, g = $("guard_profile", this._items, f).find((y) => y.id === p)?.definition, m = t.conditionsProfile, x = m?.guard_profile_id === p ? structuredClone(m.bindings) : structuredClone(g?.bindings || []);
     for (let y of i)
-      if (!x.some((w) => w.capability.capability_id === y.capability.capability_id)) {
-        let w = this._conditionVariants().find((Se) => Se.variant === y.capability.capability_id), Q = y.default_binding || w?.default;
+      if (!x.some((k) => k.capability.capability_id === y.capability.capability_id)) {
+        let k = this._conditionVariants().find((Se) => Se.variant === y.capability.capability_id), Q = y.default_binding || k?.default;
         Q && x.push(structuredClone(Q));
       }
-    x.sort((y, w) => y.capability.capability_id.localeCompare(w.capability.capability_id));
+    x.sort((y, k) => y.capability.capability_id.localeCompare(k.capability.capability_id));
     let O = [.../* @__PURE__ */ new Set([
       ...t.stagedEditKeys || [],
       ...b ? [`guard_profile\0${p}`] : []
-    ])].filter((y) => y !== `guard_profile\0${h}` || h === p || f.some((w) => this._goalEditKey(w) === y));
+    ])].filter((y) => y !== `guard_profile\0${h}` || h === p || f.some((k) => this._goalEditKey(k) === y));
     this._edits = f, this._draft = {
       ...t,
       payload: { ...t.payload, canonical_descriptor_configuration: v },
@@ -3976,13 +3993,13 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   _deviceTemplates() {
     if (!this._deviceFlow) return [];
-    if (this._deviceFlow.kind === "sensor") return Qe(
+    if (this._deviceFlow.kind === "sensor") return Je(
       this._needMatchesDraft(this._draftNeedBinding) ? this._draftNeed : null,
       this._suggestions,
       this._formSchemas.sensor?.templates
     ).templates;
     let { path: e, need: t } = this._deviceFlow, i = t ? this._goalNeedMember(t) : e.slice(1).split("/").reduce((a, o) => a?.[o], this._draft.payload);
-    return Ve(
+    return Qe(
       i,
       this._draft.payload.subject,
       this._draft.descriptor,
@@ -3996,7 +4013,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     let t = this.hass?.states?.[e.entity_id], i = e.device_class || t?.attributes?.device_class, a = this._deviceFlow;
     if (a.kind === "actuator") {
       let o = a.need ? this._goalNeedMember(a.need) : a.path.slice(1).split("/").reduce((s, r) => s?.[r], this._draft.payload);
-      return Ft(
+      return qt(
         o,
         this._draft.descriptor,
         this._formSchemas.actuator?.templates,
@@ -4075,7 +4092,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     return new Intl.ListFormat(this.hass?.locale?.language || "en", { type: "disjunction" }).format([...new Set((this._draft?.descriptor?.member_channel_pairs?.[e.action_intent] || []).map((t) => t.channel_kind))].map((t) => this._t(`choice.channel_kind.${t}`) || t));
   }
   _goalChannelChoices(e) {
-    return Ke(
+    return Ve(
       this._goalNeedMember(e),
       this._draft.payload.subject,
       this._draft.descriptor,
@@ -4085,7 +4102,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     );
   }
   _goalActuatorName(e) {
-    let t = S("actuator", this._items, this._edits).find((i) => i.id === e);
+    let t = $("actuator", this._items, this._edits).find((i) => i.id === e);
     return this._objectName("actuator", t?.definition, e);
   }
   _bindGoalNeedChoice(e, t) {
@@ -4098,7 +4115,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       controlled_channel: t.controlled_channel
     }, this._setDraftPayload(
       "/canonical_descriptor_configuration/bundle",
-      $(this._draft.payload, "/canonical_descriptor_configuration/bundle", s)
+      w(this._draft.payload, "/canonical_descriptor_configuration/bundle", s)
     );
   }
   _bindGoalNeedChoices(e, t, i = !0) {
@@ -4113,7 +4130,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     }), h = [...a];
     h.splice(s, o.length, ...d), this._setDraftPayload(
       "/canonical_descriptor_configuration/bundle",
-      $(this._draft.payload, "/canonical_descriptor_configuration/bundle", h)
+      w(this._draft.payload, "/canonical_descriptor_configuration/bundle", h)
     ), this._goalChangeStep = null, this._goalCheckedPairs = {}, i && (this._goalStep += 1);
   }
   _renderGoalGroupChoice() {
@@ -4190,14 +4207,14 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   _finishDeviceFlow(e) {
     let t = this._deviceFlow, i = t.consumer.payload;
     if (t.kind === "actuator")
-      if (t.goalNeed) i = qt(
+      if (t.goalNeed) i = Ot(
         i,
         t.consumer.descriptor,
         e
       );
       else {
         let a = oe(e, t.pairs);
-        a && (i = $(i, `${t.path}/actuator_id`, a.actuator_id), i = $(
+        a && (i = w(i, `${t.path}/actuator_id`, a.actuator_id), i = w(
           i,
           `${t.path}/controlled_channel`,
           a.controlled_channel
@@ -4249,7 +4266,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       this._errors = [{ object_kind: t, object_id: s, field_path: null, code: "required", params: {} }];
       return;
     }
-    let r = this._draft.current ? N(this._draft.current, "replace", a) : D(t, s, a), c = A(this._edits, r);
+    let r = this._draft.current ? z(this._draft.current, "replace", a) : D(t, s, a), c = A(this._edits, r);
     try {
       let d = await this.hass.callWS({
         type: "heima/v3/change_set/validate_edit",
@@ -4376,12 +4393,12 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     }, this._errors = [], this._revealDraft();
   }
   _finishProducerFlow(e) {
-    let { consumer: t, path: i } = this._producerFlow, a = t.goalLabel && i.startsWith("/bindings/"), o = $(
+    let { consumer: t, path: i } = this._producerFlow, a = t.goalLabel && i.startsWith("/bindings/"), o = w(
       a ? t.conditionsProfile : t.payload,
       i,
       e.produces
     );
-    o = $(o, i.replace(/\/fact_type$/, "/where"), e.where), this._producerFlow.requirement.value_contract?.kind === "numeric" && (o = $(o, i.replace(/\/fact_type$/, "/unit"), e.unit)), this._popNested(), this._producerFlow && this._popNested(), this._draft = a ? { ...t, conditionsProfile: o } : { ...t, payload: o }, t.goalLabel && !a && (this._goalStep += 1), a && (this._openGoalDraft = this._draft), this._addedToConsumer = this._t(
+    o = w(o, i.replace(/\/fact_type$/, "/where"), e.where), this._producerFlow.requirement.value_contract?.kind === "numeric" && (o = w(o, i.replace(/\/fact_type$/, "/unit"), e.unit)), this._popNested(), this._producerFlow && this._popNested(), this._draft = a ? { ...t, conditionsProfile: o } : { ...t, payload: o }, t.goalLabel && !a && (this._goalStep += 1), a && (this._openGoalDraft = this._draft), this._addedToConsumer = this._t(
       "added_to_consumer",
       { object: e.display_name || e.produces }
     ), this._errors = [], a || this._validateDraft();
@@ -4412,7 +4429,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       () => c,
       this.hass?.locale?.language || "en",
       (d, h) => this._objectName(d, h, c)
-    ), s = ii(
+    ), s = ai(
       e,
       t,
       this._takenSuggestionIds("reaction"),
@@ -4459,7 +4476,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   async _stageGroupRename(e) {
     let t = e.members.map((o) => (this._items.reaction || []).find((s) => s.object_id === o.reaction_id));
     if (t.some((o) => !o)) return;
-    let i = ti(t, this._groupLabels[e.key] ?? e.label), a = this._edits;
+    let i = ii(t, this._groupLabels[e.key] ?? e.label), a = this._edits;
     try {
       for (let o of i) {
         a = A(a, o);
@@ -4480,8 +4497,8 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   async _stageGroupField(e, t, i) {
     let a = e.members.map((r) => (this._items.reaction || []).find((c) => c.object_id === r.reaction_id));
-    if (a.some((r) => !r) || !ot(a, this._edits)?.some((r) => r.path === t && r.editableMemberIds.length)) return;
-    let o = ai(a, this._edits, t, i), s = this._edits;
+    if (a.some((r) => !r) || !st(a, this._edits)?.some((r) => r.path === t && r.editableMemberIds.length)) return;
+    let o = oi(a, this._edits, t, i), s = this._edits;
     this._validationUnavailable = !1;
     try {
       for (let r of o) {
@@ -4503,7 +4520,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   async _stageRemove(e = this._selected) {
     if (!e) return;
-    let t = N(e, "remove"), i = A(this._edits, t);
+    let t = z(e, "remove"), i = A(this._edits, t);
     this._validationUnavailable = !1;
     try {
       let a = await this.hass.callWS({
@@ -4572,7 +4589,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
         for (let i of t)
           this._edits = A(
             this._edits,
-            N(i.object, "replace", i.object.definition)
+            z(i.object, "replace", i.object.definition)
           );
         this._preview = null, this._operationId = null, this._busyChange = !1, await this._previewChanges();
       } catch {
@@ -4584,21 +4601,21 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   async _rebaseChanges() {
     try {
-      let e = [...new Set(this._edits.map((r) => r.object_kind))], t = await Promise.all(e.map((r) => this.hass.callWS({ type: "heima/v3/objects/list", object_kind: r }))), i = Ze(t), a = Object.fromEntries(e.map((r, c) => [r, t[c].objects])), { edits: o, conflicts: s } = Ht(this._edits, a);
+      let e = [...new Set(this._edits.map((r) => r.object_kind))], t = await Promise.all(e.map((r) => this.hass.callWS({ type: "heima/v3/objects/list", object_kind: r }))), i = Ye(t), a = Object.fromEntries(e.map((r, c) => [r, t[c].objects])), { edits: o, conflicts: s } = Mt(this._edits, a);
       this._edits = o, this._conflicts = s, this._baseGeneration = i, this._preview = null, this._operationId = null, s.length ? this._changeError = "resolve_conflicts" : (this._changeError = null, this._busyChange = !1, await this._previewChanges()), this.requestUpdate();
     } catch {
       this._changeError = "rebase_failed";
     }
   }
   async _applyChanges() {
-    if (!Xe(this._preview) || this._conflicts.length || this._busyChange) return;
-    this._busyChange = !0, this._changeError = null, this._operationId = Bt(this._operationId);
+    if (!et(this._preview) || this._conflicts.length || this._busyChange) return;
+    this._busyChange = !0, this._changeError = null, this._operationId = Ht(this._operationId);
     let e = !!this._openGoalDraft;
     try {
       await this.hass.callWS({
         type: "heima/v3/change_set/apply",
         change_set: C(this._baseGeneration, this._edits),
-        impact_fingerprint: Ut(this._preview),
+        impact_fingerprint: Bt(this._preview),
         operation_id: this._operationId
       }), this._edits = [], this._openGoalDraft = null, this._draft?.goalLabel && (this._draft = null), this._showChanges = !1, this._preview = null, this._conflicts = [], this._operationId = null, this._showToast(), e && (this._toast = this._t("goal_apply_draft_notice")), await this._loadSession(), await this._loadObjects(), await this._loadSetupProgress(), await this._loadPanelReads();
     } catch (t) {
@@ -4644,7 +4661,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
           </article>`)}</section>
         <section><h3>${this._t("house_effects")}</h3>
           ${e.impact?.entries.length ? l`${(() => {
-      let t = Mt(e.impact.entries, this._reactionItems);
+      let t = Wt(e.impact.entries, this._reactionItems);
       return l`${e.impact.entries.map((i) => {
         let a = t.includes(i.consumer_id);
         return l`<p>
@@ -4661,7 +4678,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
             ${t.params?.reference_kind === "household_consent_authority" ? l`${this._t("remove_consent_authority_first", { id: t.object_id })}
                 <ha-button @click=${() => this._navigate("people")}>${this._t("open_related")}</ha-button>` : l`${this._errorObject(t)} ${this._errorText(t)}`}
             ${t.field_path || ""}</p>`) : l`<p class="ok-item">${this._t("no_errors")}</p>`}</section>
-        <ha-button class="primary" ?disabled=${this._busyChange || !Xe(e)}
+        <ha-button class="primary" ?disabled=${this._busyChange || !et(e)}
           @click=${() => this._applyChanges()}>${this._t("apply_changes")}</ha-button>
       </div>` : ""}` : ""}
     </ha-card>`;
@@ -4682,11 +4699,11 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     return t.reference_kind && (t.reference_kind = this._t(`reference_kind.${t.reference_kind}`)), this._t(`staging_error.${e.code}`, t);
   }
   _visibleFieldErrors(e) {
-    return this._draft ? !this._draft.saveAttempted && !(this._draft.touchedPaths || []).some((t) => t === e || e.startsWith(`${t}/`) || t.startsWith(`${e}/`)) ? [] : Ye(this._errors, e, this._errorOwner()).map((t) => {
+    return this._draft ? !this._draft.saveAttempted && !(this._draft.touchedPaths || []).some((t) => t === e || e.startsWith(`${t}/`) || t.startsWith(`${e}/`)) ? [] : Xe(this._errors, e, this._errorOwner()).map((t) => {
       if (t.code !== "invalid_type") return t;
       let i = e.slice(1).split("/").reduce((a, o) => a?.[o], this._draft.payload);
       return i === null || i === "" || i === void 0 ? { ...t, code: "required" } : t;
-    }) : Ye(this._errors, e, this._errorOwner());
+    }) : Xe(this._errors, e, this._errorOwner());
   }
   _renderErrors(e) {
     return this._visibleFieldErrors(e).map((t) => this._renderError(t));
@@ -4723,11 +4740,11 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
         let d = o;
         for (let h of e.slice(1).split("/"))
           d = d?.[h.replaceAll("~1", "/").replaceAll("~0", "~")];
-        d === null && (s = $(s, e, {}));
+        d === null && (s = w(s, e, {}));
       }
       for (let [d, h] of Object.entries(c || {}))
-        s = $(s, `${e}${d}`, h);
-    } else i.widget === "number" ? s = $(o, e, t === "" ? null : Number(t)) : i.widget === "boolean" ? s = $(o, e, t === "" ? null : t === "true") : s = $(o, e, t);
+        s = w(s, `${e}${d}`, h);
+    } else i.widget === "number" ? s = w(o, e, t === "" ? null : Number(t)) : i.widget === "boolean" ? s = w(o, e, t === "" ? null : t === "true") : s = w(o, e, t);
     if (e.endsWith("/canonical_binding/fact_type") && e.startsWith("/bindings/")) {
       let r = e.replace(/\/fact_type$/, ""), c = e.slice(1).split("/");
       if (o?.bindings?.[Number(c[1])]?.canonical_binding?.kind === "reading") {
@@ -4735,7 +4752,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
           ...(this._items.sensor || []).map((u) => u.definition),
           ...this._edits.filter((u) => u.object_kind === "sensor" && u.operation === "add").map((u) => u.payload)
         ].find((u) => u?.fact_type === t && u?.where?.scope === "casa");
-        s = $(s, `${r}/unit`, _?.unit_contract?.canonical_unit || _?.unit || null);
+        s = w(s, `${r}/unit`, _?.unit_contract?.canonical_unit || _?.unit || null);
       }
     }
     a ? this._setConditionProfile(s) : this._setDraftPayload(e, s);
@@ -4771,6 +4788,12 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       s,
       r
     ))}</ha-expansion-panel>`];
+  }
+  _variantDefault(e, t) {
+    return e.startsWith("/bindings/") && t?.variant === "opening_security" ? {
+      ...structuredClone(t.default),
+      canonical_binding: Ke(this._items, this._edits)
+    } : t?.default ?? null;
   }
   _renderSchemaField(e, t, i, a = !1, o = "", s = !1, r = "") {
     let c = this._schemaPath(i, e.field_path), d = e.field_path === "" ? o : this._schemaFieldName(e, i), h = e.required_decision || pe(this._draft?.requiredDecisions || [], c), _ = e.field_path === "" ? t : t?.[d], u = `${this._t(`field.${d}`)}${h ? ` \xB7 ${this._t("required_field")}` : ""}`, p = this._readonlyPage || M(
@@ -4835,7 +4858,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
         <ha-select .label=${this._t(`field.${d}`)} .value=${f?.variant || ""} ?disabled=${p}
           @change=${(g) => this._replaceSchemaValue(
         c,
-        e.variants.find((m) => m.variant === g.target.value)?.default ?? null
+        this._variantDefault(c, e.variants.find((m) => m.variant === g.target.value))
       )}>
           <option value="">${this._t("choose_variant")}</option>${(e.variants || []).map((g) => l`
             <option value=${g.variant} ?selected=${f?.variant === g.variant}>
@@ -5015,13 +5038,13 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   _renderDeviceOffers() {
     let e = this._deviceFlow;
     if (!e || this._draft?.kind !== "reaction") return "";
-    let t = this._deviceTemplates(), i = e.kind === "sensor" ? Qe(
+    let t = this._deviceTemplates(), i = e.kind === "sensor" ? Je(
       this._needMatchesDraft(this._draftNeedBinding) ? this._draftNeed : null,
       this._suggestions,
       this._formSchemas.sensor?.templates
     ).suggestions : (() => {
       let o = e.need ? this._goalNeedMember(e.need) : e.path.slice(1).split("/").reduce((s, r) => s?.[r], this._draft.payload);
-      return Ve(
+      return Qe(
         o,
         this._draft.payload.subject,
         this._draft.descriptor,
@@ -5049,7 +5072,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     </div>`;
   }
   _renderMemberChannel(e) {
-    let t = e.split("/"), i = t.slice(0, -1).join("/"), a = t.slice(1, -1).reduce((c, d) => c?.[d], this._draft.payload), o = Ke(
+    let t = e.split("/"), i = t.slice(0, -1).join("/"), a = t.slice(1, -1).reduce((c, d) => c?.[d], this._draft.payload), o = Ve(
       a,
       this._draft.payload.subject,
       this._draft.descriptor,
@@ -5065,8 +5088,8 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       ?disabled=${r} @change=${(c) => {
       let d = o[Number(c.target.value)];
       if (!d) return;
-      let h = $(this._draft.payload, `${i}/actuator_id`, d.actuator_id);
-      h = $(h, `${i}/controlled_channel`, d.controlled_channel), this._setDraftPayload(i, h);
+      let h = w(this._draft.payload, `${i}/actuator_id`, d.actuator_id);
+      h = w(h, `${i}/controlled_channel`, d.controlled_channel), this._setDraftPayload(i, h);
     }}><option value="-1" ?selected=${s < 0}></option>${o.map((c, d) => l`
         <option value=${String(d)} ?selected=${s === d}>${c.label}</option>`)}</ha-select>
       ${this._renderErrors(e)}${this._renderErrors(`${i}/controlled_channel`)}
@@ -5088,7 +5111,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       ${this._deviceFlow?.path === t ? this._renderDeviceOffers() : ""}`;
   }
   _renderSensorBatch() {
-    let e = S("room", this._items, this._edits), t = this._draft.sensorBatch, i = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/where"), a = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_admission")?.choices || [], o = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_vacancy")?.choices || [], s = Te(t, this._takenSuggestionIds("sensor")), r = 0, c = (d, h) => this._errors.filter((_) => d.includes(_.object_id) && _.field_path === h).map((_) => l`<span class="field-error" role="alert">${this._errorText(_)}</span>`);
+    let e = $("room", this._items, this._edits), t = this._draft.sensorBatch, i = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/where"), a = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_admission")?.choices || [], o = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_vacancy")?.choices || [], s = Te(t, this._takenSuggestionIds("sensor")), r = 0, c = (d, h) => this._errors.filter((_) => d.includes(_.object_id) && _.field_path === h).map((_) => l`<span class="field-error" role="alert">${this._errorText(_)}</span>`);
     return l`<h2>${this._t("sensor_batch_title")}</h2>
       ${t.map((d, h) => {
       let _ = s.slice(r, r + d.rows.length);
@@ -5291,7 +5314,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     return Object.entries(e).filter(([i]) => !this._draft?.groupCreate || t || i !== "reaction_id" && i !== "display_name").map(([i, a]) => this._renderField(i, a, `${t}/${i}`));
   }
   _roomName(e) {
-    let t = S("room", this._items, this._edits).find((i) => i.id === e);
+    let t = $("room", this._items, this._edits).find((i) => i.id === e);
     return this._objectName("room", t?.definition, e);
   }
   _entityName(e) {
@@ -5349,8 +5372,8 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       ["home_assistant_version", e.home_assistant_version],
       ["python_version", e.python_version],
       ["served_panel_bundle", e.panel_bundle_id],
-      ["loaded_panel_bundle", st],
-      ["panel_bundle_match", e.panel_bundle_id === st],
+      ["loaded_panel_bundle", nt],
+      ["panel_bundle_match", e.panel_bundle_id === nt],
       ["process_start", i(e.process_start)],
       ["uptime_seconds", e.uptime_seconds == null ? null : new Intl.NumberFormat(t, { maximumFractionDigits: 0 }).format(e.uptime_seconds)],
       ["restart_required", e.restart_required],
@@ -5441,7 +5464,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     </ha-card>`;
   }
   _renderGoalStep() {
-    let e = this._activeGoalRooms().filter((d) => this._goalsByRoom?.[d.id]?.goals?.length > 0), t = S("zone", this._items, this._edits), i = [
+    let e = this._activeGoalRooms().filter((d) => this._goalsByRoom?.[d.id]?.goals?.length > 0), t = $("zone", this._items, this._edits), i = [
       ...e.map((d) => ({
         scope: "room",
         room_id: d.id,
@@ -5508,12 +5531,12 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   _goalConditionsDone(e = this._draft) {
     if (!e?.guardCapabilities) return !1;
     let t = e.conditionsProfile?.bindings || [], i = (a) => a?.some((o) => o.requirement || i(o.item_fields));
-    return e.guardCapabilities.required.every((a) => t.some((o) => o.capability?.capability_id === a.capability.capability_id)) && t.every((a) => a.canonical_binding?.fact_type && a.canonical_binding?.where?.scope && (!i(this._conditionVariants().find((o) => o.variant === a.capability.capability_id)?.item_fields) || this._conditionProducer(a)));
+    return e.guardCapabilities.required.every((a) => t.some((o) => o.capability?.capability_id === a.capability.capability_id)) && t.every((a) => a.capability?.capability_id === "opening_security" || a.canonical_binding?.fact_type && a.canonical_binding?.where?.scope && (!i(this._conditionVariants().find((o) => o.variant === a.capability.capability_id)?.item_fields) || this._conditionProducer(a)));
   }
   _goalConditionsChanged(e = this._draft) {
     let t = e?.conditionsProfile;
     if (!t) return !1;
-    let i = S("guard_profile", this._items, this._edits).find((a) => a.id === t.guard_profile_id)?.definition;
+    let i = $("guard_profile", this._items, this._edits).find((a) => a.id === t.guard_profile_id)?.definition;
     return JSON.stringify(i) !== JSON.stringify(t);
   }
   _toggleGoalCondition(e, t) {
@@ -5521,7 +5544,10 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     let i = structuredClone(this._draft.conditionsProfile);
     if (t) {
       let a = this._conditionVariants().find((o) => o.variant === e);
-      a && !i.bindings.some((o) => o.capability.capability_id === e) && i.bindings.push(structuredClone(a.default));
+      a && !i.bindings.some((o) => o.capability.capability_id === e) && i.bindings.push({
+        ...structuredClone(a.default),
+        ...e === "opening_security" ? { canonical_binding: Ke(this._items, this._edits) } : {}
+      });
     } else i.bindings = i.bindings.filter((a) => a.capability.capability_id !== e);
     i.bindings.sort((a, o) => a.capability.capability_id.localeCompare(o.capability.capability_id)), this._setConditionProfile(i);
   }
@@ -5529,7 +5555,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     if (!this._goalConditionsDone()) return;
     let e = this._draft.conditionsProfile, t = (this._items.guard_profile || []).find((o) => o.object_id === e.guard_profile_id), i = this._edits.find((o) => o.object_kind === "guard_profile" && o.object_id === e.guard_profile_id), a = this._goalConditionsChanged();
     if (a || i?.operation === "add") {
-      let o = i?.operation === "add" || !t ? D("guard_profile", e.guard_profile_id, e) : N(t, "replace", e), s = A(this._edits, o), r = /* @__PURE__ */ new Set([
+      let o = i?.operation === "add" || !t ? D("guard_profile", e.guard_profile_id, e) : z(t, "replace", e), s = A(this._edits, o), r = /* @__PURE__ */ new Set([
         ...this._draft.stagedEditKeys || [],
         this._goalEditKey(o)
       ]);
@@ -5538,7 +5564,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
           let c = await Promise.all(this._draft.guardUsers.map((d) => this.hass.callWS({ type: "heima/v3/objects/get", object_kind: "reaction", object_id: d })));
           if (c.some((d) => d.composed_generation_id !== this._baseGeneration || !d.object)) throw new Error("Stale Reaction");
           for (let d of c) {
-            let h = N(d.object, "replace", d.object.definition);
+            let h = z(d.object, "replace", d.object.definition);
             s = A(s, h), r.add(this._goalEditKey(h));
           }
         } catch {
@@ -5567,7 +5593,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     let t = e.canonical_binding?.fact_type, i = e.canonical_binding?.where;
     if (!t || !i) return null;
     for (let a of ["sensor", "fusion_rule"]) {
-      let o = S(a, this._items, this._edits).find((s) => (a === "sensor" ? s.definition?.fact_type : s.definition?.produces) === t && this._goalPlaceKey(s.definition?.where) === this._goalPlaceKey(i));
+      let o = $(a, this._items, this._edits).find((s) => (a === "sensor" ? s.definition?.fact_type : s.definition?.produces) === t && this._goalPlaceKey(s.definition?.where) === this._goalPlaceKey(i));
       if (o) return { ...o, kind: a };
     }
     return null;
@@ -5876,10 +5902,10 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       }}></ha-input></label>`
     ) : ""}
       ${this._draft.kind === "guard_profile" && !this._draft.payload.bindings.some((e) => e.capability.capability_id === "ambient_dark") ? l`<ha-button @click=${() => {
-      this._draft = { ...this._draft, payload: Ot(this._draft.payload) }, this._validateDraft();
+      this._draft = { ...this._draft, payload: It(this._draft.payload) }, this._validateDraft();
     }}>${this._t("add_ambient_dark")}</ha-button>` : ""}
       ${this._draft.kind === "guard_profile" && !this._draft.payload.bindings.some((e) => e.capability.capability_id === "occupancy") ? l`<ha-button @click=${() => {
-      this._draft = { ...this._draft, payload: It(this._draft.payload) }, this._validateDraft();
+      this._draft = { ...this._draft, payload: Gt(this._draft.payload) }, this._validateDraft();
     }}>${this._t("add_occupancy")}</ha-button>` : ""}
       <ha-button class="primary" ?disabled=${this._draft.templateLoading || !!(this._draft.templateChoice && !this._draft.suggestion)}
         @click=${() => this._stageDraft()}>${this._nestedFlow() ? this._nestedSaveLabel() : this._t(this._draft.current ? "stage_replace" : "stage_add")}</ha-button>
@@ -5888,7 +5914,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   }
   _renderAutomationCard(e, t) {
     return l`<ha-card class="auto">
-      <div class="hd"><span class="pill ${Qt(e.mode)}">${this._t(`mode.${e.mode}`)}</span>
+      <div class="hd"><span class="pill ${Jt(e.mode)}">${this._t(`mode.${e.mode}`)}</span>
         <strong>${e.display_name}</strong></div>
       <div>${this._t(`why.${e.mode}`)}</div>
       <div class="actions">
@@ -5903,7 +5929,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       </div></ha-card>`;
   }
   _renderGroupFields(e, t) {
-    let i = ot(t, this._edits);
+    let i = st(t, this._edits);
     if (!i) return "";
     let a = (this._descriptors || []).find((o) => o.reaction_descriptor_id === t[0].definition.reaction_descriptor_id && o.version === t[0].definition.reaction_descriptor_version);
     return l`<section class="group-fields"><ha-button @click=${() => {
@@ -5942,7 +5968,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
           >${this._t("group.revoke_all")}</ha-button>` : ""}
       </div>
       ${i && t.every(Boolean) ? l`${this._renderGroupFields(e, t)}
-        ${at(t) ? l`<ha-button @click=${() => this._startGroupMember(e)}
+        ${ot(t) ? l`<ha-button @click=${() => this._startGroupMember(e)}
           >${this._t("group.add_member")}</ha-button>` : ""}
         <label>${this._t("group.rename")}<ha-input
           .value=${this._groupLabels[e.key] ?? e.label}
@@ -5995,7 +6021,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
           <option value="retain_current_consent">${this._t("retain_current_consent")}</option>
           <option value="revoke_current_consent">${this._t("revoke_current_consent")}</option>
         </ha-select></label>`)}
-      <ha-button ?disabled=${!s || et(
+      <ha-button ?disabled=${!s || tt(
       e,
       t,
       this._dispositionChoices
@@ -6049,13 +6075,13 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
   _renderAvatar() {
     let e = this._overview?.avatar;
     if (!e) return "";
-    let t = Yt(e);
+    let t = Xt(e);
     return l`<picture class="avatar">
       <source srcset=${t.animated} media="(prefers-reduced-motion: no-preference)">
-      <img src=${t.still} width="96" height="96" alt=${Xt(e, this._t.bind(this))}></picture>`;
+      <img src=${t.still} width="96" height="96" alt=${ei(e, this._t.bind(this))}></picture>`;
   }
   render() {
-    let e = jt(this._session, this._reachable), t = this._session?.roles || [], i = t.includes("administrator"), a = t.includes("resident"), o = i ? this._address.section : a && ["overview", "todo", "automations"].includes(this._address.section) && this._address.type !== "goal" ? this._address.section : "overview", s = Le(this.hass), r = e === "unreachable" ? null : xt(s, t, st, this._session?.panel_bundle_id);
+    let e = xt(this._session, this._reachable), t = this._session?.roles || [], i = t.includes("administrator"), a = t.includes("resident"), o = i ? this._address.section : a && ["overview", "todo", "automations"].includes(this._address.section) && this._address.type !== "goal" ? this._address.section : "overview", s = Le(this.hass), r = e === "unreachable" ? null : Et(s, t, nt, this._session?.panel_bundle_id);
     if (e === "unreachable") return l`
       <main class="center" role="alert"><h1>${this._t("unreachable")}</h1>
         <ha-button @click=${() => this._loadSession()}>${this._t("retry")}</ha-button></main>`;
@@ -6073,7 +6099,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
       { count: h }
     )}</span>` : ""}</div></header>
       ${i || a ? l`<nav role="tablist" aria-label=${this._t("panel_title")}>
-        ${(i ? Ct : ["overview", "todo", "automations"]).concat(i && a ? ["todo"] : []).map((_) => l`<button
+        ${(i ? jt : ["overview", "todo", "automations"]).concat(i && a ? ["todo"] : []).map((_) => l`<button
           role="tab" class="tab" aria-selected=${o === _ ? "true" : "false"}
           @click=${() => this._navigate(_, _ === "system" ? "info" : void 0)}>${this._t(_)}</button>`)}</nav>` : ""}
       ${r ? l`<div class="banner" role="status">${this._t(r)}
@@ -6093,7 +6119,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     )}</p>` : ""}
         ${i && this._setupActive && this._setupStep === o ? l`<div class="banner" role="status">${this._t(
       "setup_current",
-      { step: this._t(o), order: it.indexOf(o) + 1 }
+      { step: this._t(o), order: at.indexOf(o) + 1 }
     )}</div>` : ""}
         ${o !== "system" && this._readError ? l`<p role="alert">${this._t("load_error")}
           <ha-button @click=${() => this._loadPanelReads()}>${this._t("retry")}</ha-button></p>` : ""}
@@ -6103,7 +6129,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
           ${this._address.type === "health" ? this._renderHealth() : this._renderInfo()}
           ${this._renderDiagnosticsDownload()}` : !i && e === "unconfigured" ? l`<div class="empty"><p>${this._t("unconfigured_public")}</p></div>` : o === "overview" ? l`
             ${i && this._setupStep ? l`<div class="empty"><p>${this._t("setup_intro")}</p>
-              <p>${it.map((_) => this._t(_)).join(" \u2192 ")}</p>
+              <p>${at.map((_) => this._t(_)).join(" \u2192 ")}</p>
               <ha-button @click=${() => this._startSetup()}>${this._t("continue_setup")}</ha-button></div>` : ""}
             ${this._renderAutomations(t)}` : o === "todo" ? this._renderTodo() : o === "automations" ? l`${this._renderAutomations(t)}
                 ${i ? this._renderAdmin(o) : ""}` : o === "people" ? l`${this._renderAdmin(o)}${this._renderAuthority()}` : this._renderAdmin(o)}
@@ -6192,7 +6218,7 @@ var xi = { en: ue, it: At }, st = "HEIMA_BUNDLE_ID:fd5cbf3ddca2fa98".slice(16), 
     @media(max-width:899px) { .preview { grid-template-columns:1fr; } }
   `;
 };
-customElements.define("heima-v3-panel", nt);
+customElements.define("heima-v3-panel", rt);
 /*! Bundled license information:
 
 @lit/reactive-element/css-tag.js:

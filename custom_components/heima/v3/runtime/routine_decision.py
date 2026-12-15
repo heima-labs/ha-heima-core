@@ -26,6 +26,7 @@ from .reaction_guard_capabilities import (
     OCCUPANCY_PASS_VALUE,
     ambient_dark_key,
     ambient_dark_passes,
+    opening_security_passes,
     quiet_hours_key,
     quiet_hours_passes,
     weather_key,
@@ -161,7 +162,9 @@ class RoutineMember:
 class ActionGuard:
     capability_id: str
     key: FactIdentityKey
-    passes: Callable[[HouseFact | None], bool]
+    passes: Callable[[HouseFact | None], bool] | None
+    alarm_key: FactIdentityKey | None = None
+    semantic_first: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,6 +266,21 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                                     ),
                                 )
                                 if capability_id in bindings
+                            )
+                            + (
+                                (
+                                    ActionGuard(
+                                        "opening_security",
+                                        state_identity_key("occupancy", Location("casa")),
+                                        None,
+                                        state_identity_key("security.alarm_mode", Location("casa"))
+                                        if bindings["opening_security"]["alarm_mode"] is not None
+                                        else None,
+                                        True,
+                                    ),
+                                )
+                                if "opening_security" in bindings
+                                else ()
                             )
                             + tuple(
                                 ActionGuard(
@@ -409,5 +427,16 @@ def failed_action_guards(plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple
     return tuple(
         guard.capability_id
         for guard in plan.action_guards
-        if not guard.passes(snapshot.current_layer2_facts.get(guard.key))
+        if not (
+            opening_security_passes(
+                snapshot.semantic_claims.get(guard.key),
+                snapshot.current_layer2_facts.get(guard.alarm_key)
+                if guard.alarm_key is not None
+                else None,
+                alarm_bound=guard.alarm_key is not None,
+            )
+            if guard.semantic_first
+            else guard.passes is not None
+            and guard.passes(snapshot.current_layer2_facts.get(guard.key))
+        )
     )

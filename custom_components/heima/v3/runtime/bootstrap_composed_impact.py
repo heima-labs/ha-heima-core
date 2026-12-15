@@ -1,6 +1,6 @@
 """Classify stored bootstrap consumers against the current staged producers."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import cast
 
 from ..contracts.location import Location, ScopeKind
@@ -14,8 +14,9 @@ from ..storage.read_composed_generation import StoredLayerDefinition, _decode
 from ..storage.sqlite_composed_generation import stage_layer_record
 from .composed_impact import ComposedImpactEntry, ImpactClassification
 from .core_formula_bootstrap import build_initial_core_unit_registry
+from .fact_consumer_impact import ProducerValueSignature
 from .light_state_translation import ROOM_VACANCY_RETURN_DELAY
-from .reaction_guard_capabilities import validate_weather_binding
+from .reaction_guard_capabilities import validate_opening_security_binding, validate_weather_binding
 from .registry_candidate import RegistryCandidate
 from .registry_producer_signatures import registry_producer_signatures
 from .routine_decision import load_routine_plans
@@ -61,6 +62,29 @@ def _old_layer2_fingerprints(
         if claim is not None:
             old[claim] = fingerprint
     return old
+
+
+def _opening_security_bootstrap_impact(
+    binding: dict[str, object],
+    registry: RegistryCandidate,
+    old_layer2: Mapping[tuple[str, Location], str],
+    new_layer2: Mapping[tuple[str, Location], ProducerValueSignature],
+    classify_semantic: Callable[[tuple[str, Location]], ImpactClassification | None],
+) -> ImpactClassification | None:
+    try:
+        validate_opening_security_binding(binding, "/bindings/0", registry)
+    except StagingFailure:
+        return "breaking"
+    result = classify_semantic(("occupancy", Location("casa")))
+    if binding["alarm_mode"] is None or result == "breaking":
+        return result
+    alarm_source = ("security.alarm_mode", Location("casa"))
+    alarm = new_layer2.get(alarm_source)
+    if alarm is None or alarm.value_contract.kind != "categorical":
+        return "breaking"
+    if old_layer2.get(alarm_source) != alarm.execution_fingerprint:
+        return "semantic_only"
+    return result
 
 
 def classify_bootstrap_impacts(
@@ -152,6 +176,10 @@ def classify_bootstrap_impacts(
             if binding["capability_id"] == "occupancy":
                 result = classify_semantic(
                     (cast(str, binding["fact_type"]), _location(binding["where"]))
+                )
+            elif binding["capability_id"] == "opening_security":
+                result = _opening_security_bootstrap_impact(
+                    binding, registry, old_layer2, new_layer2, classify_semantic
                 )
             else:
                 source = (cast(str, binding["fact_type"]), _location(binding["where"]))

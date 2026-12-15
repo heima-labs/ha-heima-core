@@ -75,6 +75,27 @@ def _archive_location(value: object, path: str) -> dict[str, object]:
 
 
 def _binding_from_archive(binding: dict[str, object]) -> dict[str, object]:
+    if binding["capability_id"] == "opening_security":
+        opening_binding = {
+            "occupancy": {
+                "fact_type": "occupancy",
+                "where": _public_location(cast(dict[str, object], binding["occupancy"])["where"]),
+            },
+            "alarm_mode": (
+                {
+                    "fact_type": "security.alarm_mode",
+                    "where": _public_location(
+                        cast(dict[str, object], binding["alarm_mode"])["where"]
+                    ),
+                }
+                if binding["alarm_mode"] is not None
+                else None
+            ),
+        }
+        return {
+            "capability": {"capability_id": "opening_security", "version": binding["version"]},
+            "canonical_binding": opening_binding,
+        }
     canonical: dict[str, object] = {
         "fact_type": binding["fact_type"],
         "where": _public_location(binding["where"]),
@@ -144,6 +165,27 @@ def decode_layer5_definition(
             )
             binding_kind = capability["capability_id"]
             canonical = entry["canonical_binding"]
+            if binding_kind == "opening_security":
+                fixed = _record(
+                    canonical, frozenset({"occupancy", "alarm_mode"}), path + "/canonical_binding"
+                )
+                refs: dict[str, object] = {}
+                for name in ("occupancy", "alarm_mode"):
+                    raw = fixed[name]
+                    if name == "alarm_mode" and raw is None:
+                        refs[name] = None
+                        continue
+                    ref = _record(
+                        raw, frozenset({"fact_type", "where"}), path + f"/canonical_binding/{name}"
+                    )
+                    refs[name] = {
+                        "fact_type": ref["fact_type"],
+                        "where": _archive_location(
+                            ref["where"], path + f"/canonical_binding/{name}/where"
+                        ),
+                    }
+                bindings.append({**capability, **refs})
+                continue
             weather = binding_kind in ("wind", "precipitation")
             extra = frozenset({"kind"}) if weather else frozenset()
             if weather:

@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-12
+## Verified state — 2026-12-15
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -144,31 +144,34 @@ HEAD changes.
   Sensor template, and panel producer flow.
 - GC-1b1: optional wind/precipitation reading and hazard guards, hazard producer
   registration, privacy rejection and panel source templates; see Current slice.
+- GC-1b2: casa `security.alarm_mode` Sensor rules, Layer-3 exclusion and fixed
+  `opening_security` guard across staging, admission, impacts and panel.
 
-## Current slice — GC-1b1-FIX, complete (2026-12-14)
+## Current slice — GC-1b2, complete (2026-12-15)
 
-Base `c03153bb`, planning `3ace0441`. Constrained boolean producer templates to
-fixed-fact requirements; renamed the fixed casa boolean validator with required
-`where`; added direct bootstrap wind guard impact coverage. Changed panel source,
-Node/Python tests, validator and callers, bundle/build record, and this handoff.
-`npm test`: 297 passed. `npm run build`: passed. Focused Python: 4 passed.
-Full gate: 6,511 passed, 2 skipped; Ruff, mypy, economy, diff and compound
-decisions passed. Coverage: S10/S14 await descriptors; S11-S13 are GC-1b2.
-C-08 exempt (panel presentation, rename, test); mutmut not run. `npm run e2e`
-not run as directed. No open spec question. Preserve unrelated untracked
-`audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`, and planning
-worktree `CHIAVI` and community document. Next: start GC-1b2 in a new chat at
-`v3-slice-start`.
+Base `04617c56`, planning `3ace0441`. Implemented the Layer-2 alarm Sensor
+contract and Fusion exclusion, Layer-3 FactSlot exclusion, fixed opening guard,
+admission evaluator, successor/bootstrap impact and Layer-8 pending binding.
+Changed runtime, panel source and bundle, locales, Python/Node tests and this
+handoff. Focused Python: 55 passed; Node: 298 passed; panel build passed.
+Final full gate: 6,574 passed, 2 skipped; Ruff, mypy, economy and diff checks
+passed. CA4-246 coverage: S10/S14 await descriptors. Scoped mutmut: 136 killed, 7 equivalent
+survivors; the targeted in-mutants test failure is recorded in
+`testing/GC1B2_MUTATION_LIMITS.md`; the same test passes outside mutants.
+`npm run e2e` not run as directed. No open spec question. Preserve unrelated
+untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/` and
+planning worktree `CHIAVI` and community document. Next: start GC-1c in a new
+chat with `v3-slice-start` after this slice's signed commit.
 
-Spec digest: L5 §3.2 reading is casa measurement Sensor of the matching slot,
-canonical unit and finite positive explicit limit; at/above, unavailable, stale
-or nonnumeric veto. Hazard is fixed casa boolean fact, boolean Sensor or above
-hysteresis over qualifying reading; only available exact False passes. Both
-use frozen admission snapshot and `action_guard_active`. Privacy is unbindable.
-L2 §3.4 rejects other hazard producers, contracts, locations, input shapes and
-competing producers. L5 §5.1 input change requests one open-activation
-reevaluation. L8 §6.6 offers nested shape variants and value-contract templates.
-CA4-246 S10/S14 and part of S16 have no descriptor; S11-S13 are GC-1b2.
+Spec digest: L2 §2.10 allows one casa `security.alarm_mode` state Sensor with
+Mapping outputs exactly the eight alarm modes; unmapped input is unavailable.
+Layer-3 FactSlots reject `security.alarm_mode` and `security.lock`; Layer-4
+inputs are already restricted. L5 §3.2 fixes `opening_security` to casa
+occupancy plus the optional alarm Sensor FactRef for each composed generation;
+sensor add/remove is breaking. Admission passes only for available `present`
+and absent alarm or available `disarmed`; other/stale inputs veto as
+`action_guard_active`. L8 §6.6 gives a fieldless variant with pending alarm
+edits resolved. CA4-246 S10/S14 await descriptors; S11-S13 belong to GC-1b2.
 
 ## Relevant decisions and limits
 

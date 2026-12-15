@@ -17,6 +17,7 @@ from .reaction_guard_capabilities import (
     ambient_dark_key,
     quiet_hours_key,
     validate_ambient_dark_binding,
+    validate_opening_security_binding,
     validate_quiet_hours_binding,
     validate_weather_binding,
     weather_key,
@@ -111,6 +112,53 @@ def _weather_impact(
     return None
 
 
+def _opening_security_impact(
+    binding: dict[str, object],
+    active_registry: RegistryCandidate,
+    candidate_registry: RegistryCandidate,
+    old_claims: dict[tuple[str, Location], ProducerValueSignature],
+    new_claims: dict[tuple[str, Location], ProducerValueSignature],
+    claim_owners: dict[tuple[str, Location], str],
+    impacted_layer4_ids: frozenset[str],
+) -> ImpactClassification | None:
+    try:
+        validate_opening_security_binding(binding, "/bindings/0", candidate_registry)
+    except StagingFailure:
+        return "breaking"
+    occupancy_key = ("occupancy", Location("casa"))
+    old_occupancy = old_claims.get(occupancy_key)
+    new_occupancy = new_claims.get(occupancy_key)
+    if (
+        old_occupancy is None
+        or new_occupancy is None
+        or new_occupancy.value_contract != old_occupancy.value_contract
+    ):
+        return "breaking"
+    result: ImpactClassification | None = None
+    if (
+        new_occupancy.execution_fingerprint != old_occupancy.execution_fingerprint
+        or claim_owners[occupancy_key] in impacted_layer4_ids
+    ):
+        result = "semantic_only"
+    if binding["alarm_mode"] is None:
+        return result
+    alarm_key = ("security.alarm_mode", Location("casa"))
+    old_alarm = registry_producer_signatures(active_registry).get(alarm_key)
+    new_alarm = registry_producer_signatures(candidate_registry).get(alarm_key)
+    if (
+        old_alarm is None
+        or new_alarm is None
+        or old_alarm.value_contract != new_alarm.value_contract
+    ):
+        return "breaking"
+    if (
+        new_alarm.execution_fingerprint != old_alarm.execution_fingerprint
+        or alarm_key in impacted_layer2_fact_sources(active_registry, candidate_registry)
+    ):
+        return "semantic_only"
+    return result
+
+
 def compare_reaction_consumer_impacts(
     active_layer5: StoredLayerDefinition | StagedLayerRecord,
     active_registry: RegistryCandidate,
@@ -158,6 +206,19 @@ def compare_reaction_consumer_impacts(
                 or claim_owners[guard_key] in impacted_layer4_ids
             ):
                 classification = "semantic_only"
+        opening = (
+            _opening_security_impact(
+                bindings["opening_security"],
+                active_registry,
+                candidate_registry,
+                old_claims,
+                new_claims,
+                claim_owners,
+                impacted_layer4_ids,
+            )
+            if "opening_security" in bindings
+            else None
+        )
         dark = (
             _ambient_dark_impact(
                 bindings["ambient_dark"],
@@ -184,11 +245,15 @@ def compare_reaction_consumer_impacts(
             if capability_id in bindings
         }
         changes = tuple(
-            item for item in (classification, dark, quiet, *weather.values()) if item is not None
+            item
+            for item in (classification, opening, dark, quiet, *weather.values())
+            if item is not None
         )
         if changes:
             cause = (
-                "occupancy"
+                "opening_security"
+                if opening is not None
+                else "occupancy"
                 if classification is not None
                 else "ambient_dark"
                 if dark is not None
@@ -206,7 +271,9 @@ def compare_reaction_consumer_impacts(
                     cause + " guard",
                 )
             )
-        guard_changes = tuple(item for item in (dark, quiet, *weather.values()) if item is not None)
+        guard_changes = tuple(
+            item for item in (opening, dark, quiet, *weather.values()) if item is not None
+        )
         guard_profiles[profile["guard_profile_id"]] = (
             "breaking"
             if "breaking" in guard_changes

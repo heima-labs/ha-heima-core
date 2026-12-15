@@ -42,6 +42,8 @@ def resolve_state_fact_slot(
 ) -> ResolvedFactSlot:
     """Check an exact state producer without admitting a learner."""
     FactSlot.__post_init__(slot)
+    if slot.fact_type in ("security.alarm_mode", "security.lock"):
+        raise ValueError("Security facts are reserved for Layer-5 policies")
     where = slot.where
     if where.scope == "room" and where.room_id not in room_ids:
         raise ValueError("FactSlot names an unknown room")
@@ -89,6 +91,8 @@ def resolve_event_fact_slot(
 ) -> ResolvedFactSlot:
     """Require an exact staged event producer before any historical event read."""
     FactSlot.__post_init__(slot)
+    if slot.fact_type in ("security.alarm_mode", "security.lock"):
+        raise ValueError("Security facts are reserved for Layer-5 policies")
     where = slot.where
     if where.scope == "room" and where.room_id not in room_ids:
         raise ValueError("FactSlot names an unknown room")

@@ -4,7 +4,7 @@ import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, reactionPresentationFields, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
-  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, candidateObjects, makeEdit, objectIdFor, putEdit, changeSet,
+  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, candidateObjects, openingSecurityBinding, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -2614,6 +2614,13 @@ class HeimaV3Panel extends LitElement {
         mapValue, variantLabel))}</ha-expansion-panel>`];
   }
 
+  _variantDefault(path, variant) {
+    if (path.startsWith('/bindings/') && variant?.variant === 'opening_security')
+      return {...structuredClone(variant.default),
+        canonical_binding: openingSecurityBinding(this._items, this._edits)};
+    return variant?.default ?? null;
+  }
+
   _renderSchemaField(field, parent, prefix, advancedMode = false, parentName = '', mapValue = false,
     variantLabel = '') {
     const path = this._schemaPath(prefix, field.field_path);
@@ -2679,7 +2686,7 @@ class HeimaV3Panel extends LitElement {
       return html`<fieldset>${mapValue ? '' : html`<legend>${label}</legend>`}
         <ha-select .label=${this._t(`field.${name}`)} .value=${selected?.variant || ''} ?disabled=${readonly}
           @change=${event => this._replaceSchemaValue(path,
-            field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
+            this._variantDefault(path, field.variants.find(item => item.variant === event.target.value)))}>
           <option value="">${this._t('choose_variant')}</option>${(field.variants || []).map(item => html`
             <option value=${item.variant} ?selected=${selected?.variant === item.variant}>
               ${this._t(variantKey(item.variant)) || this._t(`variant.${item.variant}`)}</option>`)}</ha-select>
@@ -3447,11 +3454,11 @@ class HeimaV3Panel extends LitElement {
       hasRequirement(field.item_fields));
     return draft.guardCapabilities.required.every(item => bindings.some(binding =>
       binding.capability?.capability_id === item.capability.capability_id)) &&
-      bindings.every(binding => binding.canonical_binding?.fact_type &&
-        binding.canonical_binding?.where?.scope &&
+      bindings.every(binding => binding.capability?.capability_id === 'opening_security' ||
+        (binding.canonical_binding?.fact_type && binding.canonical_binding?.where?.scope &&
         (!hasRequirement(this._conditionVariants().find(item =>
           item.variant === binding.capability.capability_id)?.item_fields) ||
-          this._conditionProducer(binding)));
+          this._conditionProducer(binding))));
   }
 
   _goalConditionsChanged(draft = this._draft) {
@@ -3470,7 +3477,9 @@ class HeimaV3Panel extends LitElement {
       const variant = this._conditionVariants().find(item => item.variant === capabilityId);
       if (variant && !profile.bindings.some(binding =>
         binding.capability.capability_id === capabilityId))
-        profile.bindings.push(structuredClone(variant.default));
+        profile.bindings.push({...structuredClone(variant.default),
+          ...(capabilityId === 'opening_security'
+            ? {canonical_binding: openingSecurityBinding(this._items, this._edits)} : {})});
     } else profile.bindings = profile.bindings.filter(binding =>
       binding.capability.capability_id !== capabilityId);
     profile.bindings.sort((a, b) => a.capability.capability_id.localeCompare(b.capability.capability_id));

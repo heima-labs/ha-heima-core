@@ -62,6 +62,7 @@ _SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))
 ROUTINE_PERMITTED_CAPABILITIES = (
     "ambient_dark",
     "occupancy",
+    "opening_security",
     "precipitation",
     "quiet_hours.v1",
     "wind",
@@ -98,6 +99,53 @@ def binding_location(value: object, path: str) -> Location:
     except (TypeError, ValueError) as error:
         raise StagingFailure("invalid_value", path, "Guard Location is invalid") from error
     raise StagingFailure("invalid_value", path, "Guard Location needs casa, a Room or a Zone")
+
+
+def fixed_opening_security_binding(registry: RegistryCandidate) -> dict[str, object]:
+    """Freeze the casa occupancy and optional alarm Sensor refs for this generation."""
+    alarm = next(
+        (
+            sensor
+            for sensor in registry.sensors.sensors
+            if sensor.fact_type == "security.alarm_mode"
+        ),
+        None,
+    )
+    return {
+        "occupancy": {"fact_type": "occupancy", "where": {"scope": "casa", "room_id": None}},
+        "alarm_mode": (
+            {"fact_type": "security.alarm_mode", "where": {"scope": "casa", "room_id": None}}
+            if alarm is not None
+            else None
+        ),
+    }
+
+
+def validate_opening_security_binding(
+    binding: Mapping[str, object], path: str, registry: RegistryCandidate
+) -> None:
+    if binding != {
+        "capability_id": "opening_security",
+        "version": "1",
+        **fixed_opening_security_binding(registry),
+    }:
+        raise StagingFailure(
+            "invalid_value", path, "Opening security needs the fixed composed binding"
+        )
+
+
+def opening_security_passes(
+    occupancy: HouseFact | None, alarm: HouseFact | None, *, alarm_bound: bool
+) -> bool:
+    return (
+        occupancy is not None
+        and occupancy.how.available
+        and occupancy.value == "present"
+        and (
+            not alarm_bound
+            or (alarm is not None and alarm.how.available and alarm.value == "disarmed")
+        )
+    )
 
 
 def validate_ambient_dark_binding(

@@ -179,6 +179,15 @@ export function candidateObjects(kind, items = {}, edits = []) {
   return [...candidates.values()];
 }
 
+export function openingSecurityBinding(items = {}, edits = []) {
+  const where = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+  const alarm = candidateObjects('sensor', items, edits).find(item =>
+    item.definition?.fact_type === 'security.alarm_mode' &&
+    item.definition?.where?.scope === 'casa');
+  return {occupancy: {fact_type: 'occupancy', where},
+    alarm_mode: alarm ? {fact_type: 'security.alarm_mode', where} : null};
+}
+
 export function subjectRoomIds(subject, items = {}, edits = []) {
   if (subject?.scope === 'room') return [subject.room_id];
   if (subject?.scope === 'zone') return candidateObjects('zone', items, edits)

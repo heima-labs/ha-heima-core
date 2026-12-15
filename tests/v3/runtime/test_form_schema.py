@@ -26,6 +26,7 @@ from custom_components.heima.v3.runtime.layer2_definition_json import (
     decode_layer2_definition,
     encode_layer2_definition,
 )
+from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.physical_evidence_formula import (
     PhysicalEvidenceBinding,
 )
@@ -34,11 +35,71 @@ from custom_components.heima.v3.runtime.reaction_guard_capabilities import (
     OCCUPANCY_BINDING,
     validate_ambient_dark_binding,
 )
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
 def _field(fields_: tuple[FieldPresentation, ...], path: str) -> FieldPresentation:
     return next(item for item in fields_ if item.field_path == path)
+
+
+@pytest.mark.spec("CA4-246/S12")
+@pytest.mark.parametrize("installed", [False, True])
+def test_opening_security_default_tracks_active_alarm_sensor(installed):
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("alarm", StateReadBinding("alarm_control_panel.house")),
+            stage_mapping_interpretation({"disarmed": "disarmed"}),
+        ),
+        Location("casa"),
+        "security.alarm_mode",
+    )
+    refs = SchemaReferences(sensor_producers=(sensor,) if installed else ())
+    binding = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
+    variant = next(item for item in binding.variants if item.variant == "opening_security")
+    assert variant.item_fields == ()
+    assert variant.default["canonical_binding"] == {
+        "occupancy": {
+            "fact_type": "occupancy",
+            "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
+        },
+        "alarm_mode": {
+            "fact_type": "security.alarm_mode",
+            "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
+        }
+        if installed
+        else None,
+    }
+
+
+@pytest.mark.spec("CA4-246/S12")
+@pytest.mark.parametrize(
+    ("fact_type", "where"),
+    [
+        ("security.alarm_mode", Location("room", room_id="test_room")),
+        ("other.mode", Location("casa")),
+    ],
+)
+def test_opening_security_default_ignores_nonmatching_sensor(fact_type, where):
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("other", StateReadBinding("sensor.other")),
+            stage_mapping_interpretation({"disarmed": "disarmed"}),
+        ),
+        where,
+        fact_type,
+    )
+    binding = _field(
+        form_schema("guard_profile", SchemaReferences(sensor_producers=(sensor,))).fields,
+        "/bindings",
+    ).item_fields[0]
+    variant = next(item for item in binding.variants if item.variant == "opening_security")
+    assert variant.default["canonical_binding"]["alarm_mode"] is None
 
 
 @pytest.mark.spec("CA4-213/S7")
@@ -660,6 +721,7 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatc
     assert [v.variant for v in binding.variants] == [
         "ambient_dark",
         "occupancy",
+        "opening_security",
         "precipitation",
         "quiet_hours.v1",
         "wind",

@@ -9,6 +9,7 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.learning_fact_slot import (
     FactSlot,
     ResolvedFactSlot,
+    resolve_event_fact_slot,
     resolve_state_fact_slot,
 )
 from custom_components.heima.v3.runtime.producer_staging import (
@@ -35,6 +36,18 @@ def inventory():
 
 def resolve(slot, *, room_ids=frozenset({"kitchen"}), zone_ids=frozenset({"downstairs"})):
     return resolve_state_fact_slot(slot, inventory(), room_ids=room_ids, zone_ids=zone_ids)
+
+
+@pytest.mark.parametrize("fact_type", ["security.alarm_mode", "security.lock"])
+@pytest.mark.parametrize("resolver", [resolve_state_fact_slot, resolve_event_fact_slot])
+def test_security_fact_slots_are_reserved_for_layer5(fact_type, resolver):
+    with pytest.raises(ValueError, match="reserved for Layer-5"):
+        resolver(
+            FactSlot(fact_type, Location("casa")),
+            inventory(),
+            room_ids=frozenset({"kitchen"}),
+            zone_ids=frozenset({"downstairs"}),
+        )
 
 
 def test_exact_state_slot_resolves_with_owner():

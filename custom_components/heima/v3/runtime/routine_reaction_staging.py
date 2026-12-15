@@ -27,6 +27,7 @@ from .reaction_guard_capabilities import (
     public_default_guard_binding,
     routine_required_capabilities,
     validate_ambient_dark_binding,
+    validate_opening_security_binding,
     validate_quiet_hours_binding,
     validate_weather_binding,
 )
@@ -151,6 +152,13 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         validate_quiet_hours_binding(
             cast(dict[str, object], bindings[index]), f"/bindings/{index}", registry
         )
+    if "opening_security" in ids:
+        index = ids.index("opening_security")
+        validate_opening_security_binding(
+            cast(dict[str, object], bindings[index]),
+            f"/bindings/{index}/canonical_binding",
+            registry,
+        )
     for capability_id in ("precipitation", "wind"):
         if capability_id in ids:
             index = ids.index(capability_id)
@@ -184,6 +192,8 @@ def _definition_failure(kind: str, failure: StagingFailure) -> StagingFailure:
                 "kind",
                 "unit",
                 "limit",
+                "occupancy",
+                "alarm_mode",
             ):
                 parts.insert(
                     3,
