@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `2916b3bb`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `08232be4`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -151,35 +151,36 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — NAV-4-FIX, complete (2026-12-15)
+## Current slice — NAV-4-FIX2, complete (2026-12-15)
 
-Base `fed0a9b8`, planning `2916b3bb`. Model: GPT-6 Luna High (developer choice).
-Files: panel/change-set source, generated frontend and build record, CA4-245 and
-affected group/preview Node tests, CA4 reconciliation and this handoff. Fixed
-shared-edit group membership after Discard, removed the duplicate preview changes
-block, named Reaction references, preserved edited goal drafts on Reopen, removed
-the unused `discardGroupEdits`, simplified Discard all and Reopen branches, reused
-Reaction object groups, made goal selection fields reactive, and returned Apply to
-its opening address or Overview. Node: `npm test` 318 passed; CA4-245 focused
-file 59 passed; `npm run build` passed. V3 gate: 6,600 passed, 2 skipped; Ruff,
-mypy, economy, diff and compound-decision checks passed. Coverage INFO: CA4-245
-S1–S18, S20–S38, S40, S42–S45 and S47–S48 are panel scenarios not counted by the
-Python collector; Node tests cover the changed panel behaviors. C-09 lists zero
-compound decisions. C-08 mutmut exempt: panel presentation only. E2E not run per
-prompt; launcher runs it separately. No open spec question. Next: start NAV-5 in a
-new session. Unrelated untracked `audit.json`, `audit_home.json` and
+Base `c0fece1c`, planning `08232be4`. Model: GPT-6 Luna High (developer choice).
+Fixed stale previews by restaging when edits change in flight; nested suggestions
+inherit their consumer group; successfully staged goals clear the nested consumer
+before navigation; Person and unnamed Reaction rows use effective names without
+duplicate kind labels or ids; grouped unchanged replacements state no field
+changes; each replaced Reaction states its return to trial in Effects; goal Review
+Apply returns to Automations. E2 waits for the page already opened by S31.
+Files: panel source, generated frontend and build record, e2e wait, CA4-245 and
+group Node tests, CA4 reconciliation and this handoff. `npm test`: 323 passed;
+`npm run build`: passed. V3 gate: 6,600 passed, 2 skipped; Ruff, mypy, economy,
+diff and compound-decision checks passed. Coverage INFO: the Python collector does
+not count panel scenarios for CA4-245/CA4-219; Node covers the changed behaviors.
+C-09 lists zero compound decisions. C-08 mutmut exempt: panel presentation only.
+E2E not run per prompt. No open spec question. Next: start NAV-5 in a new session.
+Unrelated untracked `audit.json`, `audit_home.json` and
 `docs/assets/heima-avatar-kit/` remain untouched.
 
-Spec digest: planning `2916b3bb`, Layer 8 §5.1 admin `/heima/changes`; §5.3
+Spec digest: planning `08232be4`, Layer 8 §5.1 admin `/heima/changes`; §5.3
 fixed mobile Review bar; §5.6 V5 flow groups, shared edit discard, Reopen,
 Effects/Blocking errors, Apply and Discard all. Amendment 14 §5.6 V5: S42 goal
 switch prompt, S43 Adoptions, S44 multi-row reopen, S45 Reaction group/remove.
-Amendment 15 §5.6 V5: S48 Apply returns to opening address or Overview. §5.6 V3:
-add-to-changes route, first start returns to goals, goal Reopen at first incomplete
-step or Review. §5.6 V5 Words of the house and §6.6 Labels: no ids or JSON;
-changed leaf fields; conflicts show current/edit leaf values. §6.3 all failing edits
-returns successful candidate `changes`; failed edits have errors
-without field diffs. No new websocket message or persisted state.
+Amendments 15–16 §5.6 V5: S48 returns to opening address or Overview; S49 goal
+Review returns to `/heima/automations`. §5.6 V3: add-to-changes route, first start
+returns to goals, goal Reopen at first incomplete step or Review. §5.6 V5 house
+words and §6.6 Labels: no ids or JSON; changed leaf fields; conflicts show current
+and edit leaf values. §6.3 all failing edits return successful candidate `changes`;
+failed edits have errors without field diffs. CA4-207 effects state per Reaction
+that adoption returns it to trial. No websocket message or persisted state changed.
 
 ## Relevant decisions and limits
 

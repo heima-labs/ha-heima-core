@@ -684,6 +684,120 @@ test('CA4-245/S31: goal Review add to changes opens the change set page', async 
   assert.equal(instance._address.type, undefined);
 });
 
+test('NAV-4-FIX2: goal Review returns to Automations after Apply', async () => {
+  const instance = goalDraftPanel();
+  instance._previewChanges = () => {};
+  instance._loadSession = async () => {};
+  instance._loadObjects = async () => {};
+  instance._loadSetupProgress = async () => {};
+  instance._loadPanelReads = async () => {};
+  instance._conflicts = [];
+  instance._busyChange = false;
+  instance.hass.callWS = async request => request.type === 'heima/v3/change_set/apply'
+    ? {} : {errors: []};
+  let path;
+  window.history.pushState = (_state, _title, value) => { path = value; };
+  await instance._stageDraft();
+  assert.deepEqual(instance._changesReturnAddress, parseAddress('/heima/automations'));
+  instance._preview = {impact: {entries: []}, errors: []};
+  await instance._applyChanges();
+  assert.equal(path, '/heima/automations');
+});
+
+test('NAV-4-FIX2: preview restages edits added while the request is pending', async () => {
+  const instance = panel();
+  instance._address = {section: 'changes'};
+  instance._baseGeneration = 'g1';
+  instance._items = {reaction: []};
+  instance._edits = [{owner_layer: 'layer2', object_kind: 'room', object_id: 'r1',
+    operation: 'add', payload: {room_id: 'r1'}}];
+  instance._conflicts = [];
+  instance._busyChange = false;
+  instance._loadSession = async () => {};
+  instance._loadObjects = async () => {};
+  instance._loadSetupProgress = async () => {};
+  instance._loadPanelReads = async () => {};
+  instance.requestUpdate = () => {};
+  const requests = [];
+  let releaseFirst;
+  instance.hass.callWS = request => {
+    requests.push(request);
+    if (request.type === 'heima/v3/change_set/preview') {
+      if (requests.filter(item => item.type === request.type).length === 1)
+        return new Promise(resolve => { releaseFirst = resolve; });
+      return Promise.resolve({impact: {entries: [{consumer_id: 'r1'}]},
+        impact_fingerprint: 'fingerprint-current',
+        errors: [], changes: []});
+    }
+    if (request.type === 'heima/v3/objects/list')
+      return Promise.resolve({composed_generation_id: 'g1', objects: []});
+    if (request.type === 'heima/v3/change_set/apply') return Promise.resolve({});
+    throw new Error(`Unexpected request: ${request.type}`);
+  };
+
+  const previewing = instance._previewChanges();
+  await new Promise(resolve => setImmediate(resolve));
+  instance._edits = [...instance._edits, {owner_layer: 'layer2', object_kind: 'room',
+    object_id: 'r2', operation: 'add', payload: {room_id: 'r2'}}];
+  releaseFirst({impact: {entries: [{consumer_id: 'r1'}]}, impact_fingerprint: 'fingerprint-stale',
+    errors: [], changes: []});
+  await previewing;
+  await instance._applyChanges();
+
+  assert.equal(requests.filter(item => item.type === 'heima/v3/change_set/preview').length, 2);
+  const apply = requests.find(item => item.type === 'heima/v3/change_set/apply');
+  assert.equal(apply.change_set.edits.length, 2);
+  assert.equal(apply.impact_fingerprint, 'fingerprint-current');
+});
+
+test('NAV-4-FIX2: nested suggestions inherit their consumer group', () => {
+  const instance = panel();
+  const consumer = {kind: 'reaction', changeGroupId: 'goal-group'};
+  instance._nestedStack = [{type: 'device', consumer}];
+  instance._newChangeGroup = () => { throw new Error('must reuse consumer group'); };
+  const suggestion = {operation: 'add', object_kind: 'sensor', definition: {sensor_id: 's1'},
+    key: {source: 'discovery_entity', source_id: 's1'}};
+  instance._startSuggestion(suggestion);
+  assert.equal(instance._draft.changeGroupId, 'goal-group');
+});
+
+test('NAV-4-FIX2: staging a goal does not restore its open draft during navigation', async () => {
+  const instance = goalDraftPanel();
+  const consumer = instance._draft;
+  instance._nestedStack = [{type: 'device', consumer}];
+  instance._syncNestedFlows();
+  await instance._stageDraft();
+  assert.equal(instance._openGoalDraft, null);
+});
+
+test('NAV-4-FIX2: Person and unnamed Reaction rows use effective names only', () => {
+  const instance = panel();
+  instance._haPersons = [{id: 'person-1', name: 'Ada Lovelace'}];
+  instance._descriptors = [{reaction_descriptor_id: 'lights',
+    label_key: 'reaction_descriptor.routine.actuation_bundle.label'}];
+  instance._items.room = [{object_id: 'kitchen', definition: {display_name: 'Kitchen'}}];
+  const person = {object_kind: 'person', object_id: 'p1', operation: 'add',
+    payload: {person_id: 'p1', ha_person_id: 'person-1'}};
+  const reaction = {object_kind: 'reaction', object_id: 'r1', operation: 'replace',
+    payload: {reaction_id: 'r1', display_name: null, reaction_descriptor_id: 'lights',
+      subject: {scope: 'room', room_id: 'kitchen'}}};
+  assert.equal(instance._effectiveEditName(person), 'Ada Lovelace');
+  assert.match(instance._effectiveEditName(reaction), /Turn on lights.*Kitchen/);
+  const condition = {object_kind: 'guard_profile', object_id: 'opaque-id', operation: 'add',
+    payload: {}};
+  assert.equal(instance._effectiveEditName(condition), '');
+  instance._edits = [person, reaction, condition];
+  instance._conflicts = [];
+  instance._preview = {errors: [], impact: {entries: []}, changes: []};
+  instance._changeGroups = [{id: 'rows', type: 'object',
+    editKeys: instance._edits.map(changeEditKey)}];
+  const view = markup(instance._renderChangeSetPage());
+  assert.match(view, /New Person Ada Lovelace/);
+  assert.match(view, /Change Reaction Turn on lights when someone enters · Kitchen/);
+  assert.match(view, /New Conditions/);
+  assert.doesNotMatch(view, /New Person Person|New Conditions Conditions|opaque-id/);
+});
+
 test('CA4-245/S31 first start: goal Review returns to the goals step', async () => {
   const instance = goalDraftPanel();
   instance._setupActive = true;
@@ -713,6 +827,7 @@ test('CA4-245/S31 grouped goal also opens changes after Add to changes', async (
   assert.equal(instance._openGoalDraft, null);
   assert.equal(instance._draft, null);
   assert.equal(instance._address.section, 'changes');
+  assert.deepEqual(instance._changesReturnAddress, parseAddress('/heima/automations'));
   assert.equal(instance._edits.filter(edit => edit.object_kind === 'reaction').length, 2);
 });
 

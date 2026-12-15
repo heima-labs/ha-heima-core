@@ -487,7 +487,7 @@ test('CA4-219/S2 group form field input routes to group staging', async () => {
     [180, 180]);
 });
 
-test('CA4-219/S2 change set keeps Effects and Blocking errors without repeated preview rows', () => {
+test('CA4-219/S2 change set states trial once for each replaced Reaction', () => {
   const panel = groupPanel([savedGroupMember('a'), savedGroupMember('b')]);
   panel._edits = ['a', 'b'].map(object_id => ({object_kind: 'reaction', object_id,
     operation: 'replace'}));
@@ -500,7 +500,9 @@ test('CA4-219/S2 change set keeps Effects and Blocking errors without repeated p
   const rendered = textOf(panel._renderChangeSetPage());
   assert.match(rendered, /Effects on the house/);
   assert.match(rendered, /Blocking errors/);
-  assert.doesNotMatch(rendered, /What changes|The Reaction returns to trial/);
+  assert.doesNotMatch(rendered, /What changes/);
+  assert.equal((rendered.match(/The Reaction returns to trial/g) || []).length, 2);
+  assert.equal((rendered.match(/No field changes/g) || []).length, 2);
 });
 
 test('CA4-219/S5 different delay values show a blank common input', () => {

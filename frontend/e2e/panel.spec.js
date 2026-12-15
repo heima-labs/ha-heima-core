@@ -146,7 +146,7 @@ test.describe('clean HA panel', () => {
     await page.getByLabel(label('field.reaction_id')).fill('kitchen_light_on');
     await page.getByLabel(label('field.display_name')).fill('Kitchen light on');
     await button(page, 'stage_add').click();
-    await page.getByRole('button', {name: label('review_changes').replace('{count}', '4')}).click();
+    await expect(page.getByRole('heading', {name: label('changes')})).toBeVisible();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
     await expect(page.getByText(label('mode.notification_only'), {exact: true})).toBeVisible();

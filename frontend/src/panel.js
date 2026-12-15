@@ -316,8 +316,7 @@ class HeimaV3Panel extends LitElement {
 
   _draftGroupId(draft = this._draft) {
     if (draft?.changeGroupId) return draft.changeGroupId;
-    const nestedConsumer = this._nestedStack?.[0]?.consumer;
-    const inherited = draft?.goalLabel ? draft.changeGroupId : nestedConsumer?.changeGroupId;
+    const inherited = draft?.goalLabel ? draft.changeGroupId : this._consumerChangeGroupId();
     if (inherited) return inherited;
     const type = draft?.goalLabel ? 'goal' : draft?.suggestionBatch || draft?.sensorBatch
       ? 'batch' : draft?.suggestion ? 'suggestion' : 'object';
@@ -327,9 +326,15 @@ class HeimaV3Panel extends LitElement {
     return groupId;
   }
 
-  _openChanges() {
-    this._changesReturnAddress = this._address.section === 'changes' ? null :
-      structuredClone(this._address);
+  _consumerChangeGroupId() {
+    const consumer = this._nestedStack?.[0]?.consumer || this._deviceFlow?.consumer ||
+      this._producerFlow?.consumer;
+    return consumer?.changeGroupId;
+  }
+
+  _openChanges(returnAddress = null) {
+    this._changesReturnAddress = returnAddress ? structuredClone(returnAddress) :
+      this._address.section === 'changes' ? null : structuredClone(this._address);
     this._navigate('changes');
   }
 
@@ -514,7 +519,8 @@ class HeimaV3Panel extends LitElement {
     if (this._draft?.goalLabel) this._openGoalDraft = this._draft;
     else if (this._nestedStack?.length) {
       const root = this._nestedStack[0].consumer;
-      if (root?.goalLabel) this._openGoalDraft = root;
+      const group = this._changeGroups?.find(item => item.id === root?.changeGroupId);
+      if (root?.goalLabel && !group?.addedToChanges) this._openGoalDraft = root;
     }
   }
 
@@ -1033,7 +1039,7 @@ class HeimaV3Panel extends LitElement {
     const schema = this._formSchemas[kind];
     const payload = schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant);
     if (!payload) return;
-    const parentGroupId = this._nestedStack?.[0]?.consumer?.changeGroupId;
+    const parentGroupId = this._consumerChangeGroupId();
     const changeGroupId = parentGroupId || this._newChangeGroup('object', {
       objectKind: kind, section: this._sectionForKind(kind)});
     this._draft = {kind, id: '', payload, descriptor, schema, changeGroupId,
@@ -1116,8 +1122,8 @@ class HeimaV3Panel extends LitElement {
       if (!listed) return;
       current = {...listed, fingerprint: suggestion.expected_fingerprint};
     }
-    const changeGroupId = this._newChangeGroup('suggestion', {objectKind: suggestion.object_kind,
-      section: this._sectionForKind(suggestion.object_kind)});
+    const changeGroupId = this._consumerChangeGroupId() || this._newChangeGroup('suggestion', {
+      objectKind: suggestion.object_kind, section: this._sectionForKind(suggestion.object_kind)});
     this._draft = {kind: suggestion.object_kind, id: '', payload, current, changeGroupId,
       decisionBaseline: structuredClone(payload),
       requiredDecisions: suggestion.required_decisions || [], question: suggestion.question
@@ -2258,7 +2264,11 @@ class HeimaV3Panel extends LitElement {
       }
       this.requestUpdate();
       if (goalDraft && !next &&
-        !(this._setupActive && this._setupStep === 'automations')) this._openChanges();
+        !(this._setupActive && this._setupStep === 'automations')) {
+        this._nestedStack = [];
+        this._syncNestedFlows();
+        this._openChanges(parseAddress('/heima/automations'));
+      }
     } catch { this._validationUnavailable = true; }
   }
 
@@ -2446,8 +2456,11 @@ class HeimaV3Panel extends LitElement {
       }
       this._errors = [];
       this.requestUpdate();
-      if (goalDraft && !(this._setupActive && this._setupStep === 'automations'))
-        this._openChanges();
+      if (goalDraft && !(this._setupActive && this._setupStep === 'automations')) {
+        this._nestedStack = [];
+        this._syncNestedFlows();
+        this._openChanges(parseAddress('/heima/automations'));
+      }
     } catch { this._validationUnavailable = true; }
   }
 
@@ -2604,14 +2617,20 @@ class HeimaV3Panel extends LitElement {
     this._changeError = null;
     this._preview = null;
     try {
-      const preview = await this.hass.callWS({type: 'heima/v3/change_set/preview',
-        change_set: changeSet(this._baseGeneration, this._edits)});
-      const reactions = await this.hass.callWS({type: 'heima/v3/objects/list', object_kind: 'reaction'});
-      if (reactions.composed_generation_id !== this._baseGeneration) {
-        throw Object.assign(new Error('Reaction list changed since the preview'), {code: 'conflict'});
+      while (this._edits.length) {
+        const stagedEdits = structuredClone(this._edits);
+        const stagedFingerprint = JSON.stringify(stagedEdits);
+        const preview = await this.hass.callWS({type: 'heima/v3/change_set/preview',
+          change_set: changeSet(this._baseGeneration, stagedEdits)});
+        const reactions = await this.hass.callWS({type: 'heima/v3/objects/list', object_kind: 'reaction'});
+        if (reactions.composed_generation_id !== this._baseGeneration) {
+          throw Object.assign(new Error('Reaction list changed since the preview'), {code: 'conflict'});
+        }
+        this._reactionItems = reactions.objects;
+        if (JSON.stringify(this._edits) !== stagedFingerprint) continue;
+        this._preview = preview;
+        break;
       }
-      this._reactionItems = reactions.objects;
-      this._preview = preview;
     } catch (error) {
       this._changeError = error.code === 'conflict' ? 'base_changed' : 'preview_failed';
       if (error.code === 'conflict') await this._rebaseChanges();
@@ -2722,16 +2741,11 @@ class HeimaV3Panel extends LitElement {
       item.object_id === edit.object_id);
     const name = this._objectName(edit.object_kind, edit.payload || saved?.definition, '');
     if (name) return name;
-    if (edit.object_kind === 'reaction') {
-      const descriptor = (this._descriptors || []).find(item =>
-        item.reaction_descriptor_id === edit.payload?.reaction_descriptor_id);
-      if (descriptor?.label_key) return this._t(descriptor.label_key);
-    }
-    return this._t(`kind.${edit.object_kind}`);
+    return '';
   }
 
   _schemaFieldFor(kind, path) {
-    const fields = this._formSchemas[kind]?.fields || [];
+    const fields = this._formSchemas?.[kind]?.fields || [];
     const parts = path.split('/').filter(Boolean);
     let name = parts.at(-1);
     const arrayItem = /^\d+$/.test(name || '');
@@ -2844,12 +2858,14 @@ class HeimaV3Panel extends LitElement {
           const change = (preview?.changes || []).find(item =>
             item.object_kind === edit.object_kind && item.object_id === edit.object_id);
           return html`<li class="row">
-          <span class="nm">${this._changeVerb(edit.operation)} ${this._t(`kind.${edit.object_kind}`)}
-            ${this._effectiveEditName(edit)}</span>
+          <span class="nm">${this._changeVerb(edit.operation)} ${this._t(`kind.${edit.object_kind}`)}${
+            this._effectiveEditName(edit) ? ` ${this._effectiveEditName(edit)}` : ''}</span>
           ${edit.operation === 'replace' ? html`<ul class="change-fields">${(change?.fields || [])
             .map(field => html`<li>${this._changeFieldLabel(field.field_path)}:
               ${this._changeValue(edit.object_kind, field.field_path, field.old)} →
-              ${this._changeValue(edit.object_kind, field.field_path, field.new)}</li>`)}</ul>` : ''}
+              ${this._changeValue(edit.object_kind, field.field_path, field.new)}</li>`)}</ul>
+            ${group.edits.length > 1 && !change?.fields?.length
+              ? html`<p class="hint">${this._t('preview_no_field_change')}</p>` : ''}` : ''}
           ${group.type === 'batch' || group.type === 'adoptions' ? html`<ha-button
             @click=${() => this._reopenChangeGroup({...group, editKeys: [changeEditKey(edit)]})}
             >${this._t('reopen_change')}</ha-button>` : ''}
@@ -2872,6 +2888,9 @@ class HeimaV3Panel extends LitElement {
         <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_change')}</ha-button></section>`)}
       ${preview ? html`<div class="preview">
         <section><h3>${this._t('house_effects')}</h3>
+          ${this._edits.filter(edit => edit.object_kind === 'reaction' &&
+            ['replace', 'adopt'].includes(edit.operation)).map(() => html`<p>${
+              this._t('reaction_adopted_trial')}</p>`)}
           ${preview.impact?.entries.length ? html`${(() => {
             const adoptable = adoptableReactionIds(preview.impact.entries, this._reactionItems);
             return html`${preview.impact.entries.map(entry => {
@@ -3600,6 +3619,16 @@ class HeimaV3Panel extends LitElement {
 
   _objectName(kind, definition, id) {
     if (definition?.display_name) return definition.display_name;
+    if (kind === 'person') return this._haPersons?.find(person =>
+      person.id === definition?.ha_person_id)?.name || '';
+    if (kind === 'reaction') {
+      const descriptor = this._descriptors?.find(item => item.reaction_descriptor_id ===
+        definition?.reaction_descriptor_id);
+      const descriptorName = descriptor?.label_key ? this._t(descriptor.label_key) : '';
+      const subjectName = definition?.subject
+        ? this._changeValue('reaction', '/subject', definition.subject) : '';
+      return [descriptorName, subjectName].filter(Boolean).join(' · ');
+    }
     if (kind === 'room') return this._haAreas?.find(area =>
       area.area_id === definition?.ha_area_id)?.name || id;
     if (kind === 'sensor' || kind === 'actuator')
