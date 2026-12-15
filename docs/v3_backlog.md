@@ -6363,6 +6363,8 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Amendment 15 (2026-12-15, NAV-4 e2e).** §5.6 V5: after a successful apply the panel returns to the address from which the change set page was opened, or to the Overview when it was opened directly, and confirms the apply there. Scenario S48. No V3 runtime test ran.
 
+**Amendment 16 (2026-12-15, NAV-4-FIX e2e).** §5.6 V5: when the goal flow's Review opened the change set page, the flow is closed, so after Apply the panel returns to `/heima/automations`. Scenario S49. No V3 runtime test ran.
+
 #### CA4-244 — Goal flow: channel need steps and group choice
 
 **Status:** DONE (2026-12-11; specification readiness). **Severity:** P2 (a met need read "Done" while the Reaction member stayed empty; the step was named by an engine intent; the group checkbox read as a confirmation). **Origin:** developer, 2026-12-11, home panel check (prod `4bcabe41`). **References:** [Layer 8 §5.6, §6.1, §13](specs/v3/layer8_administration_spec.md). **Review:** [CA4-244](specs/v3/reviews/CA4-244.md).

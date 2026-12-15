@@ -415,7 +415,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - **Effects** and **Blocking errors** are the §6.3 blocks; "Apply changes" is the primary action
     and "Discard all" an outlined one. After a successful apply the panel returns to the address from
     which the change set page was opened, or to the Overview when the page was opened directly, and
-    confirms the apply there (CA4-245 amendment 15).
+    confirms the apply there (CA4-245 amendment 15). When the goal flow's Review opened it, the flow is
+    closed (V3), so the panel returns to `/heima/automations`, the flow bar's link back (CA4-245
+    amendment 16).
 
 ## 6. Editing configuration (L8-C4)
 
