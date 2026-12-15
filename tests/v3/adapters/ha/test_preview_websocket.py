@@ -97,6 +97,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     await api.handler(hass, admin, {"id": 1, "change_set": _room_change_set()})
     result = admin.results[0][1]
     assert result["errors"] == []
+    assert result["warnings"] == []
     assert result["base_composed_generation_id"] is None
     assert len(result["impact"]["candidate_layers"]) == 5
     assert len(result["impact_fingerprint"]) == 64
@@ -109,6 +110,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
         3,
         {
             "changes": [],
+            "warnings": [],
             "errors": [
                 {
                     "owner_layer": "layer2",
@@ -137,6 +139,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     await api.handler(hass, admin, {"id": 6, "change_set": two_rooms})
     assert admin.results[3][1] == {
         "changes": [],
+        "warnings": [],
         "errors": [
             {
                 "owner_layer": "layer2",
@@ -266,7 +269,7 @@ async def test_preview_omits_reference_error_caused_by_failed_edit(
     assert admin.results == [
         (
             11,
-            {"changes": [], "errors": expected_errors},
+            {"changes": [], "errors": expected_errors, "warnings": []},
         )
     ]
 

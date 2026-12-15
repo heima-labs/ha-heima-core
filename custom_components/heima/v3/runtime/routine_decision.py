@@ -438,8 +438,9 @@ def evaluate_routine(
             )
         elif any(
             fact.value is not axis.selected_bucket
-            for axis, fact in zip(plan.optional_direct_axes, axis_facts)
-            if fact is not None
+            for axis, fact in zip(
+                plan.optional_direct_axes, cast(tuple[HouseFact, ...], axis_facts)
+            )
         ):
             outcome, reasons, suppressions, failed = (
                 "guards_unsatisfied",

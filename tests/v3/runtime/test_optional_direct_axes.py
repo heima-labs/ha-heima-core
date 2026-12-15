@@ -13,7 +13,10 @@ pytestmark = pytest.mark.usefixtures("fast_room_exit")
 
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
+from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
+from custom_components.heima.v3.runtime.fact_consumer_impact import ProducerValueSignature
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -22,7 +25,9 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionIdentity,
     freeze_reaction_authority,
 )
+from custom_components.heima.v3.runtime.reaction_consumer_impact import _optional_axis_impact
 from custom_components.heima.v3.runtime.routine_decision import load_routine_plans
+from custom_components.heima.v3.runtime.staging_error import StagingError, StagingWarning
 from tests.v3.support.active_cycle_writer import drain, run_cycle
 from tests.v3.support.first_start_builders import (
     routine_change_set,
@@ -82,6 +87,125 @@ def _stage(change_set, states):
     decoded = decode_change_set(change_set)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
+
+
+def _sibling_case(*, first_axis=True, second_bucket=None, different_trigger=False):
+    change_set, states = _case("quiet_hours", False)
+    first = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    first["payload"]["display_name"] = "Main lights"
+    if not first_axis:
+        first["payload"]["canonical_descriptor_configuration"]["canonical_envelope"] = {
+            "axes": [],
+            "supported_cells": [{"axis_values": [], "support": None, "calibrated": None}],
+        }
+    second = copy.deepcopy(first)
+    second["object_id"] = "sibling"
+    second["payload"]["reaction_id"] = "sibling"
+    second["payload"]["display_name"] = "Other lights"
+    if second_bucket is not None:
+        second["payload"]["canonical_descriptor_configuration"]["canonical_envelope"] = (
+            copy.deepcopy(
+                next(edit for edit in _case()[0]["edits"] if edit["object_kind"] == "reaction")[
+                    "payload"
+                ]["canonical_descriptor_configuration"]["canonical_envelope"]
+            )
+        )
+        second["payload"]["canonical_descriptor_configuration"]["canonical_envelope"][
+            "supported_cells"
+        ][0]["axis_values"][0]["value"] = second_bucket
+    if different_trigger:
+        trigger = second["payload"]["canonical_descriptor_configuration"]["trigger"]
+        trigger["from_value"], trigger["to_value"] = "present", "absent"
+    change_set["edits"].append(second)
+    change_set["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    return change_set, states
+
+
+@pytest.mark.spec("CA4-247/S9")
+@pytest.mark.spec("CA4-247/S27")
+def test_sibling_without_axis_warns_each_edited_reaction():
+    change_set, states = _sibling_case(first_axis=False, second_bucket=False)
+    warnings = _stage(change_set, states).warnings
+    assert [warning.as_dict() for warning in warnings] == [
+        {
+            "owner_layer": "layer5",
+            "object_kind": "reaction",
+            "object_id": owner,
+            "field_path": "/canonical_envelope",
+            "code": "overlap",
+            "params": {"reference_kind": "reaction", "reference_id": other},
+        }
+        for owner, other in [("living_lights", "sibling"), ("sibling", "living_lights")]
+    ]
+
+
+@pytest.mark.spec("CA4-247/S27")
+@pytest.mark.asyncio
+async def test_overlap_warning_does_not_block_commit(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "overlap.sqlite3")
+    change_set, states = _sibling_case(first_axis=False, second_bucket=False)
+    preview = _stage(change_set, states)
+    assert len(preview.warnings) == 2
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="overlap-install",
+        change_set_fingerprint="overlap-edits",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    assert {
+        plan.reaction_id for plan in load_routine_plans(runtime.active_composition.records[3])
+    } == {"living_lights", "sibling"}
+
+
+@pytest.mark.spec("CA4-247/S10")
+def test_different_trigger_has_no_overlap_warning():
+    change_set, states = _sibling_case(
+        first_axis=False, second_bucket=False, different_trigger=True
+    )
+    assert _stage(change_set, states).warnings == ()
+
+
+@pytest.mark.spec("CA4-247/S20")
+def test_variant_with_unchecked_bucket_stages_with_overlap_warning():
+    change_set, states = _sibling_case(first_axis=False, second_bucket=True)
+    assert len(_stage(change_set, states).warnings) == 2
+
+
+@pytest.mark.spec("CA4-247/S20")
+def test_complementary_bucket_variants_are_disjoint():
+    change_set, states = _sibling_case(second_bucket=True)
+    assert _stage(change_set, states).warnings == ()
+
+
+@pytest.mark.spec("CA4-247/S28")
+def test_warning_and_error_codes_are_disjoint():
+    with pytest.raises(ValueError, match="Overlap is a warning"):
+        StagingError("layer5", "reaction", "a", "/canonical_envelope", "overlap")
+    with pytest.raises(ValueError, match="Invalid staging warning"):
+        StagingWarning("layer5", "reaction", "a", "/canonical_envelope", "conflict", {})
+    with pytest.raises(ValueError, match="Invalid staging warning"):
+        StagingWarning("layer5", "reaction", "a", "/canonical_envelope", "overlap", {})
+
+
+@pytest.mark.spec("CA4-247/S12")
+@pytest.mark.parametrize(
+    ("included", "new_contract", "expected"),
+    [
+        (True, None, "breaking"),
+        (True, FactValueContract("categorical", ("no", "yes")), "breaking"),
+        (True, FactValueContract("boolean"), None),
+        (False, None, None),
+    ],
+)
+def test_bootstrap_optional_axis_producer_contract(included, new_contract, expected):
+    key = ("quiet_hours.active", Location("casa"))
+    old = {key: ProducerValueSignature(FactValueContract("boolean"), "same")}
+    new = {key: ProducerValueSignature(new_contract, "same")} if new_contract else {}
+    result = _optional_axis_impact(key, old, new, frozenset()) if included else None
+    assert result == expected
 
 
 @pytest.mark.spec("CA4-247/S16")

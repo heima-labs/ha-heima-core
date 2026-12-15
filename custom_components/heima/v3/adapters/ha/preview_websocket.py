@@ -76,6 +76,9 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     {
                         "changes": changes,
                         "errors": [failure.as_error().as_dict() for failure in failures],
+                        "warnings": []
+                        if staged is None
+                        else [warning.as_dict() for warning in staged[1].warnings],
                     },
                 )
                 return
@@ -96,6 +99,7 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 "impact": json.loads(canonical_json_bytes(candidate.impact)),
                 "impact_fingerprint": candidate.impact.fingerprint,
                 "errors": [],
+                "warnings": [warning.as_dict() for warning in candidate.warnings],
             },
         )
 

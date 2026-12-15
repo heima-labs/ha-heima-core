@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
   groupCommonFields, groupFieldEdits} from '../src/groups.js';
 import {setPayloadField} from '../src/forms.js';
+import {previewReady} from '../src/change-set.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations'}};
@@ -506,6 +507,23 @@ test('CA4-219/S2 change set names each replaced Reaction and shows per-row no-fi
   assert.equal((rendered.match(/Reaction [12] returns to trial/g) || []).length, 2);
   assert.doesNotMatch(rendered, /Adopted reaction returns to trial/);
   assert.equal((rendered.match(/No field changes/g) || []).length, 2);
+});
+
+test('CA4-247/S27 change set shows overlap and keeps Apply enabled', () => {
+  const panel = groupPanel([savedGroupMember('a'), savedGroupMember('b')]);
+  panel._edits = [{owner_layer: 'layer5', object_kind: 'reaction', object_id: 'a',
+    operation: 'replace', payload: {display_name: 'First'}}];
+  panel._conflicts = [];
+  panel._preview = {errors: [], warnings: [{owner_layer: 'layer5', object_kind: 'reaction',
+    object_id: 'a', field_path: '/canonical_envelope', code: 'overlap',
+    params: {reference_kind: 'reaction', reference_id: 'b'}}],
+  impact: {entries: []}, changes: []};
+  panel._showChanges = true;
+  const rendered = markupOf(panel._renderChangeSetPage());
+  assert.match(rendered, /First and kitchen can act on the same light at the same moment/);
+  assert.match(rendered, /Heima then blocks both/);
+  assert.match(rendered, /First<\/ha-button>[\s\S]*kitchen<\/ha-button>/);
+  assert.equal(previewReady(panel._preview), true);
 });
 
 test('NAV-4-FIX2: no-field status waits for a matching preview row and covers one edit', () => {

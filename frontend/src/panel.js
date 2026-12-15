@@ -2755,6 +2755,13 @@ class HeimaV3Panel extends LitElement {
     return '';
   }
 
+  _warningReactionName(id) {
+    const edit = this._edits.find(item => item.object_kind === 'reaction' && item.object_id === id);
+    if (edit) return this._effectiveEditName(edit) || id;
+    const saved = (this._items?.reaction || []).find(item => item.object_id === id);
+    return this._objectName('reaction', saved?.definition, '') || id;
+  }
+
   _schemaFieldFor(kind, path) {
     const fields = this._formSchemas?.[kind]?.fields || [];
     const parts = path.split('/').filter(Boolean);
@@ -2899,6 +2906,14 @@ class HeimaV3Panel extends LitElement {
         <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_change')}</ha-button></section>`)}
       ${preview ? html`<div class="preview">
         <section><h3>${this._t('house_effects')}</h3>
+          ${(preview.warnings || []).map(warning => html`<p class="banner">
+            ${this._t('reaction_overlap_warning', {
+              name: this._warningReactionName(warning.object_id),
+              other: this._warningReactionName(warning.params.reference_id)})}
+            <ha-button @click=${() => this._navigate('automations', 'reaction', warning.object_id)}
+              >${this._warningReactionName(warning.object_id)}</ha-button>
+            <ha-button @click=${() => this._navigate('automations', 'reaction', warning.params.reference_id)}
+              >${this._warningReactionName(warning.params.reference_id)}</ha-button></p>`)}
           ${this._edits.filter(edit => edit.object_kind === 'reaction' &&
           edit.operation === 'replace').map(edit => html`<p>${
               this._t('reaction_adopted_trial', {name: this._effectiveEditName(edit)})}</p>`)}
@@ -2914,7 +2929,7 @@ class HeimaV3Panel extends LitElement {
                   >${this._t('open_related')}</ha-button></p>`;
             })}${adoptable.length ? html`<ha-button ?disabled=${this._busyChange}
               @click=${() => this._adoptReactions(adoptable)}>${this._t('adopt_all')}</ha-button>` : ''}`;
-          })()}` : html`<p class="hint">${this._t('no_effects')}</p>`}</section>
+          })()}` : !(preview.warnings || []).length ? html`<p class="hint">${this._t('no_effects')}</p>` : ''}</section>
         <section><h3>${this._t('blocking_errors')}</h3>
           ${preview.errors.length ? preview.errors.map(error => html`<p role="alert">
             ${error.params?.reference_kind === 'household_consent_authority'

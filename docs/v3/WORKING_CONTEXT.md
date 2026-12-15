@@ -153,35 +153,31 @@ HEAD changes.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — VAR-1 (CA4-247), complete (2026-12-15)
+## Current slice — VAR-2 (CA4-247), complete (2026-12-15)
 
-Developer-approved backend split of CA4-247; base `d20d090a`, planning
-`7d5d3d18`. Model: GPT-6 Sol Medium (explicit developer choice). Descriptor,
-staging/restaging, Room privacy Sensor, routine evaluation, continuation and
-producer impacts implemented. Changed runtime files at those six points,
-`test_optional_direct_axes.py`, routine decision tests, privacy guard test,
-CA4 reconciliation and this handoff. Preserve unrelated untracked
-`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
+Developer-approved split: VAR-1 committed in `fb939134`; VAR-2 owns overlap
+preview warnings and change set display; VAR-3 owns form "When" and "Add variant".
+Base `fb939134`, planning `7d5d3d18`, GPT-6 Sol Medium (explicit choice).
+Unrelated untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`
+are preserved. Changed the warning boundary, candidate overlap check, preview
+responses, panel effects and locales, built asset, CA4 reconciliation, focused
+Python and Node tests, and the VAR-1 bootstrap follow-up. Full V3 gate:
+6,652 passed, two skipped; Ruff, mypy (350 files), economy, diff and compound
+decisions passed. `npm run build` passed. `npm test`: 327 passed, three known
+base failures (lab kind starters, empty replace row, Notifications section).
+C-08 exempts diagnostic overlap computation, panel and websocket adapter;
+C-09 lists no compound decisions after the final change. No spec gap or open
+decision. Next: VAR-3 panel "When" and "Add variant" in a new chat.
 
-`bash scripts/v3_gates.sh CA4-247 CA4-202`: pass; 6,642 passed, two skipped;
-Ruff format/check, mypy (350 files), economy and diff passed. C-09 has five
-listed compound decisions with parametrized condition rows. Mutmut generated
-432 selected mutants, above C-08's approximate 300 limit, and its baseline
-failed inside `mutants/` on stale avatar assets before any mutant ran;
-see `testing/VAR1_MUTATION_LIMITS.md`. No mutation result claimed. No spec gap.
-Next: VAR-2 (CA4-247 overlap preview warning) in a new chat.
-
-Spec digest: Layer 5 §3 Optional direct axes, §4.0, §4.2, §5.1–5.2;
-Layer 2 §3.4 Privacy state; Layer 3 §6.5 CanonicalEnvelope; CA4-247 S1–S31.
-`routine.actuation_bundle` declares optional `quiet_hours` (casa
-`quiet_hours.active`) and `privacy` (subject Room `privacy.active`) over
-`boolean.v1`. An included axis chooses a nonempty proper bucket subset;
-axes and cells use canonical order. Trigger then axes then semantic guards;
-missing axis input abstains, unselected bucket gives `guards_unsatisfied` /
-`scenario_not_selected` without availability notice. Included axis changes
-re-evaluate an open activation. Producer removal/contract change is breaking.
-Privacy comes only from a Room boolean Sensor; it is no guard capability.
-VAR-2 owns overlap warnings; VAR-3 owns panel and descriptor projection.
+Spec digest: Layer 0 §4.7: `overlap` warning only, params exactly
+`reference_kind` and `reference_id`; all other codes error only. Layer 8 §6.3:
+warnings of nonfailing edits in canonical order, no Apply block, effects row
+links both objects. Layer 5 §3 Optional direct axes: equal trigger, common
+`(actuator_id, controlled_channel)`, and no shared included axis with disjoint
+buckets produces one warning per edited direct Reaction; path
+`/canonical_envelope`, reference the other Reaction. CA4-247 S9, S10, S20,
+S27, S28. An included axis producer removed or no longer boolean invalidates
+the committed Reaction at bootstrap (S12); omitted axis does not.
 
 ## Relevant decisions and limits
 

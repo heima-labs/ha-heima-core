@@ -15,6 +15,7 @@ type StagingErrorCode = Literal[
     "duplicate",
     "conflict",
     "unsupported",
+    "overlap",
 ]
 
 
@@ -26,6 +27,36 @@ class StagingError:
     field_path: str | None
     code: StagingErrorCode
     params: dict[str, str | int | float | bool] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.code == "overlap":
+            raise ValueError("Overlap is a warning, not an error")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "owner_layer": self.owner_layer,
+            "object_kind": self.object_kind,
+            "object_id": self.object_id,
+            "field_path": self.field_path,
+            "code": self.code,
+            "params": self.params,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class StagingWarning:
+    owner_layer: Literal["layer2", "layer3", "layer4", "layer5", "layer6"]
+    object_kind: str
+    object_id: str
+    field_path: str | None
+    code: StagingErrorCode
+    params: dict[str, str | int | float | bool]
+
+    def __post_init__(self) -> None:
+        if self.code != "overlap":
+            raise ValueError("Invalid staging warning")
+        if self.params.keys() != {"reference_kind", "reference_id"}:
+            raise ValueError("Invalid staging warning")
 
     def as_dict(self) -> dict[str, object]:
         return {

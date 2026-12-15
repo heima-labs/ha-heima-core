@@ -1,10 +1,12 @@
 """Stage one complete composition candidate for change-set preview."""
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from types import MappingProxyType
+from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSourceFingerprint
@@ -52,6 +54,7 @@ from .semantic_static_candidate import (
     StagedSemanticStaticCandidate,
     stage_semantic_static_candidate,
 )
+from .staging_error import StagingWarning
 from .state_producers import (
     FixedStateProducerRegistration,
     PreparedStateProducerGeneration,
@@ -78,9 +81,74 @@ class ChangeSetPreview:
     removed_reaction_ids: frozenset[str]
     renamed_reaction_ids: frozenset[str]
     current_invalidated: frozenset[str]
+    warnings: tuple[StagingWarning, ...] = ()
 
 
 CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
+
+
+def _overlap_warnings(
+    layer5: StagedLayerRecord, edits: tuple[dict[str, object], ...]
+) -> tuple[StagingWarning, ...]:
+    """Report candidate direct Reactions that may claim one channel together."""
+    definitions = json.loads(layer5.definition_bytes)["definitions"]
+    by_id = {definition["reaction_id"]: definition for definition in definitions}
+    warnings: list[StagingWarning] = []
+    for edit in edits:
+        if edit["object_kind"] != "reaction":
+            continue
+        if edit["operation"] == "remove":
+            continue
+        reaction_id = cast(str, edit["object_id"])
+        current = by_id[reaction_id]
+        config = current["configuration"]
+        channels = {
+            (item["member"]["actuator_id"], item["member"]["controlled_channel"])
+            for item in current["compiled_bundle"]
+        }
+        envelope = config["canonical_envelope"]
+        selected = {
+            axis["slot_id"]: {
+                cell["axis_values"][index]["value"] for cell in envelope["supported_cells"]
+            }
+            for index, axis in enumerate(envelope["axes"])
+        }
+        for other_id, other in by_id.items():
+            if other_id == reaction_id:
+                continue
+            if other["configuration"]["trigger"] != config["trigger"]:
+                continue
+            other_channels = {
+                (item["member"]["actuator_id"], item["member"]["controlled_channel"])
+                for item in other["compiled_bundle"]
+            }
+            if not channels & other_channels:
+                continue
+            other_envelope = other["configuration"]["canonical_envelope"]
+            other_selected = {
+                axis["slot_id"]: {
+                    cell["axis_values"][index]["value"]
+                    for cell in other_envelope["supported_cells"]
+                }
+                for index, axis in enumerate(other_envelope["axes"])
+            }
+            if any(
+                not buckets & other_selected[slot]
+                for slot, buckets in selected.items()
+                if slot in other_selected
+            ):
+                continue
+            warnings.append(
+                StagingWarning(
+                    "layer5",
+                    "reaction",
+                    reaction_id,
+                    "/canonical_envelope",
+                    "overlap",
+                    {"reference_kind": "reaction", "reference_id": other_id},
+                )
+            )
+    return tuple(warnings)
 
 
 def core_occupancy_definitions(
@@ -366,4 +434,5 @@ def stage_change_set_preview(
         removed_reaction_ids,
         renamed_reaction_ids,
         invalidated,
+        _overlap_warnings(layer5, layer5_edits),
     )
