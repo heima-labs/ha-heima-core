@@ -413,7 +413,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     a conflicting edit lists each leaf field whose value differs between the current definition and
     the edit's payload, as field label, current value, edit value (CA4-245 amendment 14).
   - **Effects** and **Blocking errors** are the §6.3 blocks; "Apply changes" is the primary action
-    and "Discard all" an outlined one.
+    and "Discard all" an outlined one. After a successful apply the panel returns to the address from
+    which the change set page was opened, or to the Overview when the page was opened directly, and
+    confirms the apply there (CA4-245 amendment 15).
 
 ## 6. Editing configuration (L8-C4)
 
