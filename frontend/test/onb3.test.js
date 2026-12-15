@@ -216,7 +216,45 @@ test('CA4-245/S52-S53: applied devices advance to People and a Recipient is opti
   instance._items.recipient = [];
   instance._baseGeneration = 'g';
   instance._dataError = false;
-  assert.match(markup(instance._renderAdmin('people')), /Add Recipient/);
+  assert.doesNotMatch(markup(instance._renderAdmin('people')), /Add Recipient/);
+});
+
+test('CA4-245/S53: Recipient entry is limited to the active first-start People step', async () => {
+  const loadPeople = async (setupActive, setupStep) => {
+    const instance = panel('people');
+    instance._setupActive = setupActive;
+    instance._setupStep = setupStep;
+    const calls = [];
+    instance.hass.callWS = async request => {
+      calls.push(request);
+      if (request.type === 'heima/v3/objects/list') return {composed_generation_id: 'g', objects:
+        request.object_kind === 'recipient'
+          ? [{object_id: 'recipient-row', definition: {recipient_id: 'recipient-row'}}] : []};
+      if (request.type === 'heima/v3/forms/schema') return {object_kind: request.object_kind, fields: []};
+      if (request.type === 'heima/v3/suggestions/list')
+        return {composed_generation_id: 'g', suggestions: []};
+      if (request.type === 'person/list') return {storage: [], config: []};
+      return [];
+    };
+    await instance._loadObjects();
+    return {instance, calls};
+  };
+
+  const active = await loadPeople(true, 'people');
+  assert.ok(active.calls.some(call => call.type === 'heima/v3/forms/schema' &&
+    call.object_kind === 'recipient'));
+  assert.match(markup(active.instance._renderAdmin('people')), /Add Recipient/);
+
+  for (const [setupActive, setupStep] of [[false, 'people'], [true, 'goals']]) {
+    const inactive = await loadPeople(setupActive, setupStep);
+    assert.ok(!inactive.calls.some(call => call.type === 'heima/v3/forms/schema' &&
+      call.object_kind === 'recipient'));
+    inactive.instance._items.recipient = [{object_id: 'recipient-row',
+      definition: {recipient_id: 'recipient-row'}}];
+    const view = markup(inactive.instance._renderAdmin('people'));
+    assert.doesNotMatch(view, /Add Recipient/);
+    assert.doesNotMatch(view, /recipient-row/);
+  }
 });
 
 test('CA4-245/S54: recreated panel derives topology from applied objects', async () => {

@@ -978,6 +978,10 @@ class HeimaV3Panel extends LitElement {
     finally { this._busyAction = false; }
   }
 
+  _isFirstStartPeopleStep() {
+    return this._address.section === 'people' && this._setupActive && this._setupStep === 'people';
+  }
+
   async _loadObjects() {
     this._suggestionSelection = [];
     this._suggestions = [];
@@ -993,11 +997,12 @@ class HeimaV3Panel extends LitElement {
     this._dataError = false;
     this._loadingData = true;
     try {
-      const listedKinds = [...new Set([...kinds, 'room', 'zone', 'opening', 'sensor', 'fusion_rule',
+      const loadedKinds = this._isFirstStartPeopleStep() ? [...kinds, 'recipient'] : kinds;
+      const listedKinds = [...new Set([...loadedKinds, 'room', 'zone', 'opening', 'sensor', 'fusion_rule',
         'actuator', ...(this._address.section === 'devices' ? ['reaction'] : [])])];
       const responses = await Promise.all(listedKinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
-      const schemas = await Promise.all(kinds.filter(kind => kind !== 'reaction').map(object_kind =>
+      const schemas = await Promise.all(loadedKinds.filter(kind => kind !== 'reaction').map(object_kind =>
         this.hass.callWS({type: 'heima/v3/forms/schema', object_kind})));
       const suggestions = await this.hass.callWS({type: 'heima/v3/suggestions/list',
         show_dismissed: this._showDismissed,
@@ -2895,7 +2900,7 @@ class HeimaV3Panel extends LitElement {
       ${preview ? html`<div class="preview">
         <section><h3>${this._t('house_effects')}</h3>
           ${this._edits.filter(edit => edit.object_kind === 'reaction' &&
-      edit.operation === 'replace').map(edit => html`<p>${
+          edit.operation === 'replace').map(edit => html`<p>${
               this._t('reaction_adopted_trial', {name: this._effectiveEditName(edit)})}</p>`)}
           ${preview.impact?.entries.length ? html`${(() => {
             const adoptable = adoptableReactionIds(preview.impact.entries, this._reactionItems);
@@ -3779,6 +3784,7 @@ class HeimaV3Panel extends LitElement {
 
   _renderAdmin(section) {
     const kinds = formKinds[section];
+    const firstStartPeople = this._isFirstStartPeopleStep();
     const firstStartGoals = section === 'automations' && this._setupActive &&
       this._setupStep === 'goals';
     const firstStartTopology = section === 'house' && this._setupActive &&
@@ -3789,7 +3795,8 @@ class HeimaV3Panel extends LitElement {
     if (this._dataError) return html`<div role="alert">${this._t('load_error')}
       <ha-button @click=${() => this._loadObjects()}>${this._t('retry')}</ha-button></div>`;
     const visibleKinds = section === 'automations' ? kinds.filter(kind =>
-      kind === 'reaction' || kind === 'guard_profile') : kinds;
+      kind === 'reaction' || kind === 'guard_profile')
+      : firstStartPeople ? [...kinds, 'recipient'] : kinds;
     const configured = visibleKinds.flatMap(kind => (kind === 'reaction' ? []
       : this._items[kind] || []).map(item => ({kind, item})));
     const hasConfigured = configured.length > 0 || (section === 'automations' &&

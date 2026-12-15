@@ -1,11 +1,18 @@
 """One en/it label source drives Opening collision keys and live rendering."""
 
+import json
+from pathlib import Path
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.runtime.formula_topology_view import freeze_formula_topology
 from custom_components.heima.v3.runtime.opening_presentation import (
+    _EN_ORIENTATION,
+    _EN_TYPE,
+    _IT_ORIENTATION,
+    _IT_TYPE,
     SHIPPED_OPENING_LOCALES,
     opening_composed_collision_key,
     opening_translated_prefix,
@@ -13,6 +20,19 @@ from custom_components.heima.v3.runtime.opening_presentation import (
 )
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
+
+
+@pytest.mark.parametrize(
+    ("locale", "types", "orientations"),
+    [("en", _EN_TYPE, _EN_ORIENTATION), ("it", _IT_TYPE, _IT_ORIENTATION)],
+)
+def test_panel_opening_labels_match_staging_tables(locale, types, orientations):
+    locale_path = Path(__file__).resolve().parents[3] / "frontend" / "locales" / f"{locale}.json"
+    panel_labels = json.loads(locale_path.read_text(encoding="utf-8"))
+    for opening_type, label in types.items():
+        assert panel_labels[f"opening_type.{opening_type}"] == label
+    for orientation, label in orientations.items():
+        assert panel_labels[f"opening_orientation.{orientation}"] == label
 
 
 def _room(*, name=None, area_name="Kitchen"):

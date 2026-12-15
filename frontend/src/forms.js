@@ -3,7 +3,7 @@ import {suggestionStaged} from './suggestions.js';
 export const formKinds = Object.freeze({
   house: ['room', 'zone', 'opening'],
   devices: ['sensor', 'actuator', 'fusion_rule', 'actuator_defaults'],
-  people: ['person', 'recipient'],
+  people: ['person'],
   automations: ['reaction', 'guard_profile', 'sensor', 'fusion_rule'],
   notifications: ['recipient'],
 });

@@ -151,27 +151,22 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — NAV-5, complete (2026-12-15)
+## Current slice — NAV-5-FIX, complete (2026-12-15)
 
-Base `64300883`, planning `be90e467`. Model: GPT-6 Luna High (developer choice).
-Layer 8 §11 first start uses rooms → topology → goals → other devices → people and
-notifications. Progress follows applied Room, Opening, Reaction, Sensor/Actuator/
-Fusion rule and Person objects; goal Skip and device Continue are current-visit
-flags. Map stays out; proposal S25 moves to I9. House lists room-grouped Openings
-with names matching staging in en/it; People offers Recipient without requiring it.
-NAV-4-FIX2 nits: only replacements state trial return and name the Reaction;
-no-field status requires a matching preview row and applies to single edits; tests
-cite S49 and S26.
-Files: setup/panel/forms, en/it locales, Node tests (`onb3`, `governance`,
-`ca4-245`, `groups`, `change-set`), generated frontend/build record, CA4
-reconciliation and this handoff. Focused Node tests: 129 passed. `npm run build`:
-passed. `bash scripts/v3_gates.sh CA4-245`: passed; 6,600 passed, two skipped;
-Ruff format/check, mypy (350 files), economy, diff and compound-decisions passed.
-Coverage INFO: the Python collector does not count frontend scenarios; Node covers
-panel scenarios S26, S49–S54 and prior CA4-245 panel cases. S25 is deferred to I9
-because the Layer 5 proposal producer does not exist. C-08 mutmut exempt: panel
-presentation only. E2E not run per prompt. No open spec question. Next: start the next approved slice in a new session
-using `v3-slice-start`.
+Base `ae5f10a5`, planning `be90e467`. Model: GPT-6 Luna High (developer choice).
+People includes Recipient only while first-start setup is active at step `people`;
+its schema and rows load for that step, and Recipient stays optional. Python checks
+all shipped en/it Opening type and orientation labels against staging tables.
+Files: `frontend/src/forms.js`, `frontend/src/panel.js`, `frontend/test/onb3.test.js`,
+`tests/v3/runtime/test_opening_presentation.py`, generated frontend/build record,
+CA4 reconciliation and this handoff. Focused tests: Node `onb3.test.js`, 25 passed;
+Python Opening test, 15 passed. `npm run build`: passed. `bash scripts/v3_gates.sh
+CA4-245`: passed; 6,602 passed, two skipped; Ruff format/check, mypy (350 files),
+economy, diff and compound-decisions passed. Coverage INFO: 54 scenarios; the Python
+collector does not count frontend cases, and Node covers S53. C-08 mutmut exempt:
+panel presentation and test-only change. E2E not run per prompt. No open spec
+question. Next: commit this slice with DCO, then start the next approved slice in a
+new session using `v3-slice-start`.
 
 Spec digest: planning `be90e467`, Layer 8 §11, CA4-245 amendment 17 S50–S54:
 steps pass from applied objects (Room, Opening, Reaction, Sensor/Actuator/Fusion,
