@@ -10,6 +10,7 @@ from .form_schema import form_schema
 from .layer2_definition_json import encode_layer2_definition
 from .layer2_suggestion_prefill import (
     actuator_prefill,
+    attribute_prefill,
     boolean_state_prefill,
     device_sibling_prefill,
     empty_decisions,
@@ -141,6 +142,16 @@ def template_prefill(
         prefill = boolean_state_prefill(entity)
     elif template_id.startswith("layer2.environmental."):
         prefill = environmental_prefill(entity, room_id, sensor_ids)
+    elif template_id.startswith("layer2.attribute."):
+        state = next(
+            (state for state in snapshot.states if state.entity_id == entity.entity_id), None
+        )
+        prefill = attribute_prefill(
+            entity,
+            None if state is None else dict(state.attributes),
+            room_id,
+            sensor_ids,
+        )
     else:
         row = next(
             row

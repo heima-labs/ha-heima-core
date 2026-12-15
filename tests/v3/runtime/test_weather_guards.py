@@ -9,12 +9,16 @@ from sqlite3 import connect
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 pytestmark = pytest.mark.usefixtures("fast_room_exit")
 
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
+from custom_components.heima.v3.adapters.ha.sensor_reader import HASensorReader
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
+from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.bootstrap_composed_impact import (
     classify_bootstrap_impacts,
@@ -22,12 +26,14 @@ from custom_components.heima.v3.runtime.bootstrap_composed_impact import (
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
 )
+from custom_components.heima.v3.runtime.form_schema import SchemaReferences, form_schema
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
     FormulaStrategy,
     qualifying_hazard_fusion,
 )
+from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -41,10 +47,15 @@ from custom_components.heima.v3.runtime.reaction_guard_capabilities import (
     validate_weather_binding,
     weather_passes,
 )
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    AttributeReadBinding,
+    StagedSensorRead,
+)
 from custom_components.heima.v3.runtime.routine_decision import (
     failed_action_guards,
     load_routine_plans,
 )
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import qualifying_weather_sensor
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.storage.layer2_definition_archive import (
@@ -87,6 +98,21 @@ def _sensor(capability="wind", *, boolean=False, where=CASA):
         payload["unit_contract"] = None
         payload["expected_device_class"] = None
         payload["expected_state_class"] = None
+    return edit
+
+
+def _attribute_sensor(*, where=CASA, domain="weather"):
+    edit = _sensor(where=where)
+    payload = edit["payload"]
+    payload["binding"] = {
+        "kind": "attribute_read_binding",
+        "entity_id": f"{domain}.home",
+        "attribute": "wind_speed",
+        "source": "attribute",
+    }
+    payload["expected_device_class"] = None
+    payload["expected_state_class"] = None
+    payload["unit_contract"]["source_unit_authority"] = "declared_attribute_contract"
     return edit
 
 
@@ -160,12 +186,26 @@ def _states(capability="wind", *, boolean=False):
     return SimpleNamespace(get=lambda entity: state if entity == entity_id else prior.get(entity))
 
 
-def _stage(change_set, capability="wind", *, boolean=False):
+def _stage(change_set, capability="wind", *, boolean=False, states=None):
     decoded = decode_change_set(change_set)
     registry = stage_first_start_change_set(
-        change_set, area_names={}, states=_states(capability, boolean=boolean)
+        change_set,
+        area_names={},
+        states=_states(capability, boolean=boolean) if states is None else states,
     )
     return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
+
+
+def _attribute_states(*, present=True):
+    prior = sample_states()
+    weather = SimpleNamespace(
+        state="sunny",
+        attributes={"wind_speed_unit": "km/h", **({"wind_speed": 39} if present else {})},
+        last_reported=datetime.now(UTC),
+    )
+    return SimpleNamespace(
+        get=lambda entity: weather if entity == "weather.home" else prior.get(entity)
+    )
 
 
 def _failure(change_set, capability="wind", *, boolean=False):
@@ -214,8 +254,12 @@ def test_non_numeric_or_nonfinite_fact_vetoes(value):
 
 
 @pytest.mark.spec("CA4-246/S5")
-@pytest.mark.parametrize("change", ["room", "slot", "state_class"])
-def test_weather_sensor_qualification_requires_casa_slot_measurement(change):
+@pytest.mark.spec("CA4-248/S3")
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [("baseline", True), ("room", False), ("slot", False), ("state_class", False)],
+)
+def test_weather_sensor_qualification_requires_casa_slot_measurement(change, expected):
     registry = stage_first_start_change_set(_change_set(), area_names={}, states=_states())
     sensor = registry.sensors.by_id["wind_reading"]
     changed = (
@@ -224,9 +268,116 @@ def test_weather_sensor_qualification_requires_casa_slot_measurement(change):
         else replace(sensor, expected_device_class="precipitation")
         if change == "slot"
         else replace(sensor, expected_state_class="total_increasing")
+        if change == "state_class"
+        else sensor
     )
+    assert qualifying_weather_sensor(changed, "wind") is expected
+
+
+@pytest.mark.spec("CA4-248/S3")
+@pytest.mark.spec("CA4-209/S7")
+def test_weather_wind_attribute_stages_as_reading_and_hazard_input():
+    reading = _change_set(sensor=_attribute_sensor())
+    registry = _stage(reading, states=_attribute_states())
+    sensor = registry.registry.sensors.by_id["wind_reading"]
     assert qualifying_weather_sensor(sensor, "wind") is True
-    assert qualifying_weather_sensor(changed, "wind") is False
+    assert qualifying_weather_sensor(sensor, "precipitation") is False
+    bindings = next(
+        field
+        for field in form_schema(
+            "guard_profile", SchemaReferences(sensor_producers=(sensor,))
+        ).fields
+        if field.field_path == "/bindings"
+    )
+    wind = next(
+        variant for variant in bindings.item_fields[0].variants if variant.variant == "wind"
+    )
+    reading = next(
+        variant for variant in wind.item_fields[0].variants if variant.variant == "reading"
+    )
+    assert reading.item_fields[0].choices == ("environment.wind_reading",)
+
+    hazard = _hazard_fusion()
+    next(edit for edit in hazard["edits"] if edit["object_id"] == "wind_reading")["payload"] = (
+        _attribute_sensor()["payload"]
+    )
+    staged = _stage(hazard, states=_attribute_states())
+    rule = staged.registry.fusions.by_id["wind_hazard"]
+    assert qualifying_hazard_fusion(rule, staged.registry.sensors) is True
+
+
+@pytest.mark.spec("CA4-248/S3")
+def test_weather_wind_attribute_requires_numeric_interpretation():
+    staged = _stage(_change_set(sensor=_attribute_sensor()), states=_attribute_states())
+    sensor = staged.registry.sensors.by_id["wind_reading"]
+    mapped_input = stage_sensor_input(
+        sensor.sensor_input.read,
+        stage_mapping_interpretation({"39": True}),
+    )
+    assert qualifying_weather_sensor(replace(sensor, sensor_input=mapped_input), "wind") is False
+
+
+@pytest.mark.spec("CA4-248/S3")
+@settings(max_examples=25)
+@given(st.text(alphabet="abc012_", min_size=1, max_size=12))
+def test_weather_wind_row_depends_on_domain_not_entity_name(object_id):
+    staged = _stage(_change_set(sensor=_attribute_sensor()), states=_attribute_states())
+    sensor = staged.registry.sensors.by_id["wind_reading"]
+    for domain, expected in (("weather", True), ("climate", False)):
+        read = StagedSensorRead(
+            "wind_reading", AttributeReadBinding(f"{domain}.{object_id}", "wind_speed")
+        )
+        source = stage_sensor_input(
+            read,
+            sensor.sensor_input.interpretation,
+            unit_contract=sensor.sensor_input.unit_contract,
+            expected_unit="km/h",
+        )
+        assert qualifying_weather_sensor(replace(sensor, sensor_input=source), "wind") is expected
+
+
+@pytest.mark.spec("CA4-248/S3")
+@pytest.mark.parametrize("change", ["room", "domain", "precipitation"])
+def test_weather_wind_attribute_qualification_rejects_wrong_scope_or_row(change):
+    edit = _attribute_sensor(
+        where=ROOM if change == "room" else CASA,
+        domain="climate" if change == "domain" else "weather",
+    )
+    if change == "precipitation":
+        edit["payload"]["fact_type"] = "environment.precipitation_reading"
+    states = _attribute_states()
+    if change == "domain":
+        weather = states.get("weather.home")
+        prior = sample_states()
+        states = SimpleNamespace(
+            get=lambda entity: weather if entity == "climate.home" else prior.get(entity)
+        )
+    change_set = _change_set("precipitation" if change == "precipitation" else "wind", sensor=edit)
+    with pytest.raises(StagingFailure) as failure:
+        _stage(change_set, states=states)
+    assert failure.value.code == ("unknown_reference" if change == "room" else "invalid_value")
+
+
+@pytest.mark.spec("CA4-248/S8")
+def test_missing_weather_wind_attribute_is_unavailable_and_vetoes_reading():
+    change_set = _change_set(sensor=_attribute_sensor())
+    staged = _stage(change_set, states=_attribute_states())
+    sensor = staged.registry.sensors.by_id["wind_reading"]
+    assessed = HASensorReader(_attribute_states(present=False)).assess(
+        sensor, format_instant(datetime.now(UTC))
+    )
+    assert assessed.available is False
+    plan = load_routine_plans(staged.records[3])[0]
+    fact = SimpleNamespace(value=assessed.value, how=SimpleNamespace(available=assessed.available))
+    assert failed_action_guards(
+        plan,
+        SimpleNamespace(
+            current_layer2_facts={
+                state_identity_key("environment.wind_reading", Location("casa")): fact
+            },
+            semantic_claims={},
+        ),
+    ) == ("wind",)
 
 
 @pytest.mark.spec("CA4-246/S9")

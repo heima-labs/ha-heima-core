@@ -23,6 +23,7 @@ from .actuator_staging import (
     ActuatorChannel,
     ActuatorDefaults,
 )
+from .attribute_rows import ATTRIBUTE_ROWS
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
 from .formula_registry import RegisteredFormula
@@ -105,6 +106,7 @@ class PurposeTemplate:
     object_kind: str
     picker: HAPickerFilter
     question: str | None
+    slot: str | None
 
 
 @dataclass(frozen=True)
@@ -998,11 +1000,13 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
                 "sensor",
                 HAPickerFilter("entity", ("binary_sensor",), ("motion", "occupancy", "presence")),
                 None,
+                None,
             ),
             PurposeTemplate(
                 "layer2.boolean_state",
                 "sensor",
                 HAPickerFilter("entity", ("binary_sensor", "input_boolean", "schedule")),
+                None,
                 None,
             ),
             *(
@@ -1021,8 +1025,19 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
                         ),
                     ),
                     None,
+                    slot,
                 )
                 for slot in slots
+            ),
+            *(
+                PurposeTemplate(
+                    row.template_id,
+                    "sensor",
+                    HAPickerFilter("entity", (row.domain,)),
+                    None,
+                    row.slot,
+                )
+                for row in ATTRIBUTE_ROWS.values()
             ),
         )
     elif kind == "actuator":
@@ -1032,6 +1047,7 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
                 "actuator",
                 HAPickerFilter("entity", tuple(sorted(row.ha_domains))),
                 row.suggestion_question,
+                None,
             )
             for row in INITIAL_CORE_CHANNEL_BINDINGS
         )

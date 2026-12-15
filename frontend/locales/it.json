@@ -620,6 +620,7 @@
   "variant.subject.zone.help": "Applica a una zona.",
   "variant.value": "Valore",
   "variant.where.casa": "Casa",
+  "template.layer2.attribute.weather.wind_speed": "Velocità del vento meteo",
   "variant.where.casa.help": "Colloca questa definizione in tutta la casa.",
   "variant.where.room": "Stanza",
   "variant.where.room.help": "Colloca questa definizione in una stanza.",

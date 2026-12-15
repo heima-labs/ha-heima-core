@@ -40,6 +40,7 @@ from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
     EntitySnapshot,
     FloorSnapshot,
+    StateSnapshot,
     SuggestionHASnapshot,
 )
 from custom_components.heima.v3.runtime.zone_staging import Zone
@@ -541,6 +542,33 @@ def test_template_prefill_matches_suggestion_and_reports_inapplicable(monkeypatc
         "template_not_applicable.rule_mismatch",
         "template_not_applicable.entity_missing",
     ]
+
+
+@pytest.mark.spec("CA4-248/S7")
+def test_weather_attribute_template_requires_declared_unit(monkeypatch):
+    entity = EntitySnapshot("weather.home", "weather", None, None, None, None, None)
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        (entity,),
+        (StateSnapshot("weather.home", "sunny", {"wind_speed_unit": "km/h"}),),
+        (),
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+    request = {"template_id": "layer2.attribute.weather.wind_speed", "entity_id": "weather.home"}
+    commands["heima/v3/forms/template_prefill"](hass, admin, {"id": 1, **request})
+    assert admin.results[-1][1]["definition"]["binding"]["attribute"] == "wind_speed"
+    for index, attributes in enumerate(({}, {"wind_speed_unit": "unknown"}), start=2):
+        missing = SuggestionHASnapshot(
+            (), (), (), (), (entity,), (StateSnapshot("weather.home", "sunny", attributes),), ()
+        )
+        monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: missing)
+        commands["heima/v3/forms/template_prefill"](hass, admin, {"id": index, **request})
+        assert admin.errors[-1][1] == "template_not_applicable"
 
 
 @pytest.mark.spec("CA4-215/S8")

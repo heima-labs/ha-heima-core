@@ -149,7 +149,10 @@ def test_purpose_templates_match_layer2_rules_and_filters():
         "atmospheric_pressure",
         "pressure",
     )
-    assert len(sensors) == 12
+    assert len(sensors) == 13
+    assert sensors["layer2.attribute.weather.wind_speed"].picker.domains == ("weather",)
+    assert sensors["layer2.attribute.weather.wind_speed"].picker.device_classes == ()
+    assert sensors["layer2.attribute.weather.wind_speed"].slot == "wind"
     actuators = {item.template_id: item for item in form_schema("actuator").templates}
     assert actuators["layer2.channel.ha_light_v1"].picker.domains == ("light",)
     assert actuators["layer2.channel.ha_switch_v1"].picker.domains == ("switch",)
@@ -157,6 +160,17 @@ def test_purpose_templates_match_layer2_rules_and_filters():
         actuators["layer2.channel.ha_switch_v1"].question == "question.layer2.channel.ha_switch_v1"
     )
     assert form_schema("room").templates == ()
+
+
+@pytest.mark.spec("CA4-248/S4")
+@pytest.mark.spec("CA4-248/S5")
+def test_template_slots_are_explicit_only_for_slot_prefills():
+    sensors = {item.template_id: item for item in form_schema("sensor").templates}
+    assert sensors["layer2.environmental.wind"].slot == "wind"
+    assert sensors["layer2.attribute.weather.wind_speed"].slot == "wind"
+    assert sensors["layer2.occupancy_evidence"].slot is None
+    assert sensors["layer2.boolean_state"].slot is None
+    assert all(item.slot is None for item in form_schema("actuator").templates)
 
 
 @pytest.mark.spec("CA4-198/S4")

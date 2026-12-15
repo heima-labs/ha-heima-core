@@ -29,13 +29,15 @@ test('ONB-2b CA4-229/S10/S11: shared Room derives distinct environmental and evi
   {kind: 'evidence', where, rows: motion.map(suggestion => ({suggestion,
     payload: {...suggestion.definition, physical_evidence_admission: 'immediate',
       physical_evidence_vacancy: 'required'}}))}];
-  const edits = sensorBatchEdits(sections);
+  const templates = environmental.map(suggestion => ({template_id: suggestion.template_id,
+    slot: suggestion.template_id.split('.').at(-1)}));
+  const edits = sensorBatchEdits(sections, new Set(), templates);
   assert.deepEqual(edits.map(edit => edit.object_id), ['studio_temperature',
     'studio_relative_humidity', 'studio_motion', 'studio_motion_2']);
   assert.ok(edits.every(edit => edit.operation === 'add' && edit.payload.where.room_id === 'studio'));
   assert.equal(edits[3].payload.correlation_group, 'sensor:studio_motion_2');
   sections[0].where = {scope: 'room', room_id: 'cucina'};
-  assert.deepEqual(sensorBatchEdits(sections).slice(0, 2).map(edit => edit.object_id),
+  assert.deepEqual(sensorBatchEdits(sections, new Set(), templates).slice(0, 2).map(edit => edit.object_id),
     ['cucina_temperature', 'cucina_relative_humidity']);
 });
 
@@ -109,9 +111,20 @@ test('changed single suggestion Room re-derives untouched id and Sensor fact typ
   const sensor = {object_kind: 'sensor', template_id: 'layer2.environmental.illuminance',
     definition: {sensor_id: null, fact_type: null, where: null}};
   assert.deepEqual(rederiveSuggestionId(sensor,
-    {sensor_id: null, fact_type: null, where: {scope: 'room', room_id: 'kitchen'}}, new Set()),
+    {sensor_id: null, fact_type: null, where: {scope: 'room', room_id: 'kitchen'}}, new Set(),
+    false, false, undefined, 'illuminance'),
   {sensor_id: 'kitchen_illuminance', fact_type: 'room_signal.illuminance.kitchen_illuminance',
     where: {scope: 'room', room_id: 'kitchen'}});
+});
+
+test('CA4-248/S2: attribute template slot derives casa ids', () => {
+  const suggestion = {object_kind: 'sensor', template_id: 'layer2.attribute.weather.wind_speed',
+    definition: {sensor_id: null, fact_type: null, where: null}};
+  const result = rederiveSuggestionId(suggestion,
+    {...suggestion.definition, where: {scope: 'casa', room_id: null}},
+    new Set(), false, false, undefined, 'wind');
+  assert.equal(result.sensor_id, 'outdoor_wind');
+  assert.equal(result.fact_type, 'external.wind.outdoor_wind');
 });
 
 test('area Rooms form one selectable group, while Zones and People stay in their sections', () => {

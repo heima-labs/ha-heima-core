@@ -6,12 +6,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.runtime.attribute_rows import ATTRIBUTE_ROWS, _attribute_rows
 from custom_components.heima.v3.runtime.configuration_suggestions import (
     SuggestionGeneration,
     compute_configuration_suggestions,
     is_group_entity,
     template_prefill,
 )
+from custom_components.heima.v3.runtime.layer2_suggestion_prefill import attribute_prefill
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -71,6 +73,69 @@ def test_boolean_state_template_rejects_numeric_sensor():
     assert (
         template_prefill("layer2.boolean_state", entity, SuggestionGeneration(), snapshot) is None
     )
+
+
+@pytest.mark.spec("CA4-248/S1")
+@pytest.mark.spec("CA4-248/S6")
+@pytest.mark.parametrize("unit", ["km/h", None, "unknown"])
+def test_weather_wind_attribute_prefill_requires_declared_wind_unit(unit):
+    entity = EntitySnapshot("weather.home", "weather", None, None, None, None, None)
+    attributes = {} if unit is None else {"wind_speed_unit": unit, "wind_speed": 14}
+    snapshot = SuggestionHASnapshot(
+        (), (), (), (), (entity,), (StateSnapshot("weather.home", "sunny", attributes),), ()
+    )
+    assert _items(SuggestionGeneration(), snapshot) == {}
+    item = template_prefill(
+        "layer2.attribute.weather.wind_speed", entity, SuggestionGeneration(), snapshot
+    )
+    if unit != "km/h":
+        assert item is None
+        return
+    assert item is not None
+    assert item.definition["binding"] == {
+        "kind": "attribute_read_binding",
+        "entity_id": "weather.home",
+        "attribute": "wind_speed",
+        "source": "attribute",
+    }
+    assert item.definition["interpretation"] == {"kind": "numeric_interpretation"}
+    assert item.definition["unit_contract"] == {
+        "source_unit": "km/h",
+        "canonical_unit": "km/h",
+        "source_unit_authority": "declared_attribute_contract",
+        "conversion_ref": None,
+    }
+    assert item.definition["unit"] == "km/h"
+    assert item.definition["expected_device_class"] is None
+    assert item.definition["expected_state_class"] is None
+    assert item.definition["where"] is None
+    assert item.required_decisions == ("/where",)
+
+
+@pytest.mark.spec("CA4-248/S1")
+def test_attribute_row_identities_are_unique_and_closed():
+    row = ATTRIBUTE_ROWS[("weather", "wind_speed")]
+    with pytest.raises(ValueError, match="Duplicate attribute row"):
+        _attribute_rows((row, row))
+
+
+@pytest.mark.spec("CA4-248/S1")
+@pytest.mark.parametrize(
+    ("location", "taken", "expected_id", "expected_fact"),
+    [
+        ("casa", set(), "outdoor_wind", "external.wind.outdoor_wind"),
+        ("casa", {"outdoor_wind"}, "outdoor_wind_2", "external.wind.outdoor_wind_2"),
+        ("living", set(), "living_wind", "room_signal.wind.living_wind"),
+    ],
+)
+def test_weather_wind_attribute_uses_slot_location_ids(location, taken, expected_id, expected_fact):
+    entity = EntitySnapshot("weather.home", "weather", None, None, None, None, None)
+    item = attribute_prefill(entity, {"wind_speed_unit": "km/h"}, location, set(taken))
+    assert item is not None
+    assert item.definition["sensor_id"] == expected_id
+    assert item.definition["fact_type"] == expected_fact
+    assert item.definition["where"]["scope"] == ("casa" if location == "casa" else "room")
+    assert item.required_decisions == ()
 
 
 @pytest.mark.spec("CA4-215/S5")

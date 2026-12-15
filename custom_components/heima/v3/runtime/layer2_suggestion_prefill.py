@@ -256,6 +256,61 @@ def environmental_prefill(
     )
 
 
+def attribute_prefill(
+    entity: EntitySnapshot,
+    attributes: dict[str, object] | None,
+    chosen_location: str | None,
+    taken_sensor_ids: set[str],
+) -> EntityPrefill | None:
+    from .attribute_rows import ATTRIBUTE_ROWS
+
+    row = ATTRIBUTE_ROWS.get((entity.domain, "wind_speed"))
+    if row is None:
+        return None
+    if attributes is None:
+        return None
+    unit = attributes.get(row.unit_attribute)
+    if not isinstance(unit, str):
+        return None
+    if unit not in row.units:
+        return None
+    definition = _sensor_base(entity)
+    definition.update(
+        binding={
+            "kind": "attribute_read_binding",
+            "entity_id": entity.entity_id,
+            "attribute": row.attribute,
+            "source": "attribute",
+        },
+        interpretation={"kind": "numeric_interpretation"},
+        unit=unit,
+        unit_contract={
+            "source_unit": unit,
+            "canonical_unit": unit,
+            "source_unit_authority": "declared_attribute_contract",
+            "conversion_ref": None,
+        },
+    )
+    if chosen_location is not None:
+        room_id = None if chosen_location == "casa" else chosen_location
+        definition["where"] = (
+            {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
+            if room_id is None
+            else _where(room_id)
+        )
+        sensor_id = next_prefill_id(
+            f"outdoor_{row.slot}" if room_id is None else f"{room_id}_{row.slot}",
+            taken_sensor_ids,
+        )
+        definition["sensor_id"] = sensor_id
+        definition["fact_type"] = (
+            f"external.{row.slot}.{sensor_id}"
+            if room_id is None
+            else f"room_signal.{row.slot}.{sensor_id}"
+        )
+    return EntityPrefill("sensor", definition, ("/where",), row.template_id)
+
+
 def actuator_prefill(
     entity: EntitySnapshot,
     room_id: str | None,

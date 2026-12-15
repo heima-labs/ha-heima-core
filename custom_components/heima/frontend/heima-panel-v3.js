@@ -1107,6 +1107,7 @@ var ue = {
   "variant.subject.zone.help": "Apply to one zone.",
   "variant.value": "Value",
   "variant.where.casa": "House",
+  "template.layer2.attribute.weather.wind_speed": "Weather wind speed",
   "variant.where.casa.help": "Locate this definition in the whole house.",
   "variant.where.room": "Room",
   "variant.where.room.help": "Locate this definition in one room.",
@@ -1748,6 +1749,7 @@ var Ct = {
   "variant.subject.zone.help": "Applica a una zona.",
   "variant.value": "Valore",
   "variant.where.casa": "Casa",
+  "template.layer2.attribute.weather.wind_speed": "Velocit\xE0 del vento meteo",
   "variant.where.casa.help": "Colloca questa definizione in tutta la casa.",
   "variant.where.room": "Stanza",
   "variant.where.room.help": "Colloca questa definizione in una stanza.",
@@ -1876,22 +1878,22 @@ function F(n, e) {
   let i = `${n}_${t}`;
   return e.add(i), i;
 }
-function B(n, e, t, i = !1, a = !1, o = void 0) {
-  let s = e.where?.room_id, r = e.where?.scope;
+function B(n, e, t, i = !1, a = !1, o = void 0, s = null) {
+  let r = e.where?.room_id, c = e.where?.scope;
   if (i) return e;
-  let c = structuredClone(e);
-  if (n.object_kind === "actuator" && s) {
-    let d = n.definition.channels?.[0]?.channel_kind;
-    d && (c.actuator_id = F(`${s}_${d}`, t));
+  let d = structuredClone(e);
+  if (n.object_kind === "actuator" && r) {
+    let h = n.definition.channels?.[0]?.channel_kind;
+    h && (d.actuator_id = F(`${r}_${h}`, t));
   } else if (n.object_kind === "sensor") {
-    let d = n.template_id?.startsWith("layer2.environmental."), h = d ? n.template_id.split(".").at(-1) : o === void 0 ? n.definition.fact_type?.split(".")[2] : o;
-    if (!h) return c;
-    if (s || d && r === "casa") {
-      let _ = F(s ? `${s}_${h}` : `outdoor_${h}`, t);
-      c.sensor_id = _, a || (c.fact_type = d ? `${s ? "room_signal" : "external"}.${h}.${_}` : `occupancy.evidence.${h}.${_}`), !d && n.definition.correlation_group?.startsWith("sensor:") && (c.correlation_group = `sensor:${_}`);
+    let h = s !== null, _ = s || (o === void 0 ? n.definition.fact_type?.split(".")[2] : o);
+    if (!_) return d;
+    if (r || h && c === "casa") {
+      let u = F(r ? `${r}_${_}` : `outdoor_${_}`, t);
+      d.sensor_id = u, a || (d.fact_type = h ? `${r ? "room_signal" : "external"}.${_}.${u}` : `occupancy.evidence.${_}.${u}`), !h && n.definition.correlation_group?.startsWith("sensor:") && (d.correlation_group = `sensor:${u}`);
     }
   }
-  return c;
+  return d;
 }
 function Dt(n, e, t = /* @__PURE__ */ new Set()) {
   let i = new Set(t);
@@ -1911,24 +1913,25 @@ function Dt(n, e, t = /* @__PURE__ */ new Set()) {
     };
   });
 }
-function Te(n, e = /* @__PURE__ */ new Set()) {
-  let t = new Set(e);
-  return n.flatMap((i) => i.rows.map((a) => {
-    let o = B(
-      a.suggestion,
-      { ...structuredClone(a.payload), where: structuredClone(i.where) },
-      t,
+function Te(n, e = /* @__PURE__ */ new Set(), t = []) {
+  let i = new Set(e);
+  return n.flatMap((a) => a.rows.map((o) => {
+    let s = B(
+      o.suggestion,
+      { ...structuredClone(o.payload), where: structuredClone(a.where) },
+      i,
       !1,
       !1,
-      i.kind === "evidence" ? a.kind || a.suggestion.definition.fact_type?.split(".")[2] : void 0
+      a.kind === "evidence" ? o.kind || o.suggestion.definition.fact_type?.split(".")[2] : void 0,
+      t.find((r) => r.template_id === o.suggestion.template_id)?.slot ?? null
     );
     return {
       owner_layer: "layer2",
       object_kind: "sensor",
-      object_id: o.sensor_id,
+      object_id: s.sensor_id,
       operation: "add",
       expected_fingerprint: null,
-      payload: o
+      payload: s
     };
   }));
 }
@@ -2707,7 +2710,7 @@ function oi(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), si = {
+var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:9702f8d2c113c1b2".slice(16), si = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -3430,11 +3433,35 @@ var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), 
       });
       if (this._draft.templateChoice !== i || this._draft.templateEntityId !== e) return;
       let s = structuredClone(o.definition), r = q(t.kind, s);
-      if (a.has(r) && (s = B(o, s, a)), this._producerFlow?.step === "sensor") {
+      if (a.has(r) && (s = B(
+        o,
+        s,
+        a,
+        !1,
+        !1,
+        void 0,
+        this._suggestionSlot(o)
+      )), this._producerFlow?.step === "sensor") {
         let h = this._producerFlow.consumer.payload.subject;
-        this._producerFlow.requirement.location_kinds.includes(h?.scope) && (s.where = structuredClone(h), s = B(o, s, this._takenSuggestionIds("sensor"))), this._producerFlow.requirement.fact_type && (!this._producerFlow.requirement.fusion || this._draft.templateChoice === "layer2.boolean_state") && (s.fact_type = this._producerFlow.requirement.fact_type);
+        this._producerFlow.requirement.location_kinds.includes(h?.scope) && (s.where = structuredClone(h), s = B(
+          o,
+          s,
+          this._takenSuggestionIds("sensor"),
+          !1,
+          !1,
+          void 0,
+          this._suggestionSlot(o)
+        )), this._producerFlow.requirement.fact_type && (!this._producerFlow.requirement.fusion || this._draft.templateChoice === "layer2.boolean_state") && (s.fact_type = this._producerFlow.requirement.fact_type);
       }
-      this._draft.deviceFlow === !0 && this._deviceFlow?.kind === "sensor" && (s.where = structuredClone(this._deviceFlow.consumer.payload.subject), s = B(o, s, this._takenSuggestionIds("sensor")));
+      this._draft.deviceFlow === !0 && this._deviceFlow?.kind === "sensor" && (s.where = structuredClone(this._deviceFlow.consumer.payload.subject), s = B(
+        o,
+        s,
+        this._takenSuggestionIds("sensor"),
+        !1,
+        !1,
+        void 0,
+        this._suggestionSlot(o)
+      ));
       let c = (o.required_decisions || []).filter((h) => h !== "/where" && !(this._producerFlow?.step === "sensor" && !this._producerFlow.requirement.fusion && h === "/fact_type")), d = s.where?.scope === "room" && s.where.room_id || s.where?.scope === "casa" || s.where?.scope === "zone" && s.where.zone_id || s.where?.scope === "room_group" && s.where.room_ids?.length ? c : [...c, "/where"];
       this._draft = {
         ...this._draft,
@@ -3684,7 +3711,11 @@ var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), 
   }
   async _stageSensorBatch() {
     ++this._validateSerial;
-    let e = this._draft.sensorBatch, t = Te(e, this._takenSuggestionIds("sensor")), i = [], a = 0, o = (s, r) => i.push({
+    let e = this._draft.sensorBatch, t = Te(
+      e,
+      this._takenSuggestionIds("sensor"),
+      this._formSchemas.sensor?.templates || []
+    ), i = [], a = 0, o = (s, r) => i.push({
       object_kind: "sensor",
       object_id: s,
       field_path: r,
@@ -3807,7 +3838,9 @@ var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), 
       t,
       this._takenSuggestionIds(i.kind),
       a,
-      o
+      o,
+      void 0,
+      this._suggestionSlot(i.suggestion)
     )), this._draft = {
       ...i,
       payload: t,
@@ -4033,7 +4066,11 @@ var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), 
             ...this._draft.payload,
             where: structuredClone(t.consumer.payload.subject)
           },
-          this._takenSuggestionIds("sensor")
+          this._takenSuggestionIds("sensor"),
+          !1,
+          !1,
+          void 0,
+          this._suggestionSlot(e)
         );
         this._draft = {
           ...this._draft,
@@ -4315,16 +4352,25 @@ var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), 
       this._producerEntities = [];
     });
   }
+  _suggestionSlot(e) {
+    return (this._formSchemas.sensor?.templates || []).find((t) => t.template_id === e.template_id)?.slot ?? null;
+  }
   _producerTemplates() {
-    let e = this._producerFlow?.requirement, i = (e?.fusion?.input_slots || (e?.slot ? [e.slot] : [])).map((a) => `layer2.environmental.${a}`);
-    return e?.value_contract?.kind === "boolean" && e?.fact_type !== null && e?.fact_type !== void 0 && i.push("layer2.boolean_state"), (this._formSchemas.sensor?.templates || []).filter((a) => i.includes(a.template_id));
+    let e = this._producerFlow?.requirement, t = e?.fusion?.input_slots || (e?.slot ? [e.slot] : []);
+    return (this._formSchemas.sensor?.templates || []).filter((i) => t.includes(i.slot) || e?.value_contract?.kind === "boolean" && e?.fact_type != null && i.template_id === "layer2.boolean_state");
   }
   _producerInputs() {
-    let e = this._producerTemplates().filter((a) => a.template_id !== "layer2.boolean_state").flatMap((a) => a.picker?.device_classes || []), t = (this._items.sensor || []).map((a) => ({
+    let e = this._producerTemplates(), t = (this._items.sensor || []).map((a) => ({
       id: a.object_id,
       definition: a.definition
     })), i = this._edits.filter((a) => a.operation === "add" && a.object_kind === "sensor").map((a) => ({ id: a.object_id, definition: a.payload }));
-    return [...t, ...i].filter((a) => e.includes(a.definition?.expected_device_class));
+    return [...t, ...i].filter((a) => e.some((o) => {
+      if (o.template_id.startsWith("layer2.attribute.")) {
+        let s = a.definition?.binding;
+        return s?.kind === "attribute_read_binding" && o.picker?.domains?.includes(s.entity_id?.split(".")[0]) && s.attribute === o.template_id.split(".").at(-1);
+      }
+      return (o.picker?.device_classes || []).includes(a.definition?.expected_device_class);
+    }));
   }
   _producerTemplateFor(e) {
     let t = this.hass?.states?.[e.entity_id], i = e.device_class || t?.attributes?.device_class;
@@ -5111,7 +5157,11 @@ var Ei = { en: ue, it: Ct }, nt = "HEIMA_BUNDLE_ID:fcc238c72b34fe67".slice(16), 
       ${this._deviceFlow?.path === t ? this._renderDeviceOffers() : ""}`;
   }
   _renderSensorBatch() {
-    let e = $("room", this._items, this._edits), t = this._draft.sensorBatch, i = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/where"), a = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_admission")?.choices || [], o = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_vacancy")?.choices || [], s = Te(t, this._takenSuggestionIds("sensor")), r = 0, c = (d, h) => this._errors.filter((_) => d.includes(_.object_id) && _.field_path === h).map((_) => l`<span class="field-error" role="alert">${this._errorText(_)}</span>`);
+    let e = $("room", this._items, this._edits), t = this._draft.sensorBatch, i = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/where"), a = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_admission")?.choices || [], o = this._formSchemas.sensor?.fields?.find((d) => d.field_path === "/physical_evidence_vacancy")?.choices || [], s = Te(
+      t,
+      this._takenSuggestionIds("sensor"),
+      this._formSchemas.sensor?.templates || []
+    ), r = 0, c = (d, h) => this._errors.filter((_) => d.includes(_.object_id) && _.field_path === h).map((_) => l`<span class="field-error" role="alert">${this._errorText(_)}</span>`);
     return l`<h2>${this._t("sensor_batch_title")}</h2>
       ${t.map((d, h) => {
       let _ = s.slice(r, r + d.rows.length);

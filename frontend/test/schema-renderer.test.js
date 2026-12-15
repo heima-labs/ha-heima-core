@@ -853,7 +853,7 @@ test('CA4-198/S7, CA4-215/S2: Actuator question and inapplicable reason stay by 
 test('CA4-215/S9: location decision allocates around pending add ids', async () => {
   const panel = panelWith({});
   panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
-    template_id: 'layer2.environmental.temperature', picker: {domains: ['sensor']},
+    template_id: 'layer2.environmental.temperature', slot: 'temperature', picker: {domains: ['sensor']},
   }]}};
   panel._edits = [{object_kind: 'sensor', operation: 'add', object_id: 'cucina_temperature'}];
   panel._startDraft('sensor');
@@ -872,7 +872,8 @@ test('CA4-215/S9: location decision allocates around pending add ids', async () 
 
 test('CA4-208: environmental schema location derives ids and keeps manual fact type', () => {
   const panel = panelWith({});
-  panel._formSchemas = {sensor: {fields: [{field_path: '/where', widget: 'variant',
+  panel._formSchemas = {sensor: {templates: [{template_id: 'layer2.environmental.temperature',
+    slot: 'temperature'}], fields: [{field_path: '/where', widget: 'variant',
     variants: [{variant: 'room', default: {scope: 'room', room_id: null}},
       {variant: 'casa', default: {scope: 'casa', room_id: null}}]}]}};
   const suggestion = {object_kind: 'sensor', template_id: 'layer2.environmental.temperature',
@@ -913,6 +914,8 @@ test('CA4-221/S2: environmental Location labels casa as outdoor and derives its 
   panel._draft.kind = 'sensor';
   panel._draft.suggestion = {object_kind: 'sensor',
     template_id: 'layer2.environmental.temperature', definition: panel._draft.payload};
+  panel._formSchemas = {sensor: {templates: [{template_id: 'layer2.environmental.temperature',
+    slot: 'temperature'}]}};
   const field = {field_path: '/where', widget: 'variant', variants: [
     {variant: 'room', widget: 'object', default: {scope: 'room', room_id: null}},
     {variant: 'casa', widget: 'object', default: {scope: 'casa', room_id: null}},
@@ -943,6 +946,21 @@ test('CA4-221/S8: other Location forms keep the house label without outdoor help
     assert.ok(!values.includes('Outdoor (whole house)'));
     assert.ok(!values.includes('An outdoor reading. An indoor reading belongs to its room.'));
   }
+});
+
+test('CA4-248/S9: attribute draft keeps the house Location label', () => {
+  const panel = panelWith({where: {scope: 'casa'}});
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel.hass = {locale: {language: 'en'}};
+  panel._draft.kind = 'sensor';
+  panel._draft.suggestion = {template_id: 'layer2.attribute.weather.wind_speed'};
+  const field = {field_path: '/where', widget: 'variant', variants: [
+    {variant: 'casa', widget: 'object', default: {scope: 'casa'}},
+  ]};
+  const values = templates(panel._renderSchemaField(field, panel._draft.payload, ''))
+    .flatMap(item => item.values);
+  assert.ok(values.includes('House'));
+  assert.ok(!values.includes('Outdoor (whole house)'));
 });
 
 test('CA4-206/S5-S7: Info shows the loaded and served bundles with partial errors', () => {
@@ -1076,6 +1094,7 @@ function producerPanel() {
   panel._baseGeneration = 'g1';
   panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
     template_id: 'layer2.environmental.illuminance',
+    slot: 'illuminance',
     picker: {domains: ['sensor'], device_classes: ['illuminance']},
   }]}, fusion_rule: {object_kind: 'fusion_rule', fields: []}};
   panel._items = {sensor: [{object_id: 'kitchen_lux', definition: {fact_type: 'kitchen.lux',
@@ -1105,7 +1124,7 @@ const ambientPath = '/bindings/0/canonical_binding/fact_type';
 test('CA4-246/S16: producer templates follow the requirement value contract', () => {
   const panel = producerPanel();
   panel._formSchemas.sensor.templates.push(
-    {template_id: 'layer2.environmental.wind', picker: {domains: ['sensor'], device_classes: ['wind_speed']}},
+    {template_id: 'layer2.environmental.wind', slot: 'wind', picker: {domains: ['sensor'], device_classes: ['wind_speed']}},
     {template_id: 'layer2.boolean_state', picker: {domains: ['binary_sensor'], device_classes: []}},
   );
   panel._producerFlow = {step: 'input', requirement: {fact_type: null,
@@ -1125,6 +1144,36 @@ test('CA4-246/S16: producer templates follow the requirement value contract', ()
     value_contract: {kind: 'boolean'}, location_kinds: ['casa'], fusion: null};
   assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
     ['layer2.boolean_state']);
+});
+
+test('CA4-248/S1: wind offers weather attributes and precipitation offers no row', () => {
+  const panel = producerPanel();
+  panel._formSchemas.sensor.templates.push({template_id: 'layer2.attribute.weather.wind_speed',
+    slot: 'wind', picker: {domains: ['weather'], device_classes: []}});
+  panel._producerFlow = {step: 'input', requirement: {fact_type: null,
+    value_contract: {kind: 'numeric'}, slot: 'wind', location_kinds: ['casa'], fusion: null},
+    showAll: false};
+  panel._producerEntities = [{entity_id: 'weather.home', disabled_by: null, hidden_by: null,
+    entity_category: null}];
+  assert.deepEqual(panel._producerTemplates().map(item => item.template_id),
+    ['layer2.attribute.weather.wind_speed']);
+  assert.deepEqual(panel._producerEntityChoices().map(item => item.entity_id), ['weather.home']);
+  panel._producerFlow.requirement.slot = 'precipitation';
+  assert.deepEqual(panel._producerTemplates(), []);
+  assert.deepEqual(panel._producerEntityChoices(), []);
+});
+
+test('CA4-248/S3: existing weather attribute Sensor is a wind hazard input', () => {
+  const panel = producerPanel();
+  panel._formSchemas.sensor.templates.push({template_id: 'layer2.attribute.weather.wind_speed',
+    slot: 'wind', picker: {domains: ['weather'], device_classes: []}});
+  panel._producerFlow = {step: 'input', requirement: {fact_type: 'environment.wind_hazard',
+    value_contract: {kind: 'boolean'}, location_kinds: ['casa'],
+    fusion: {strategy_id: 'numeric.hysteresis_condition.v1', input_slots: ['wind']}}};
+  panel._items.sensor = [{object_id: 'outdoor_wind', definition: {
+    fact_type: 'external.wind.outdoor_wind', binding: {kind: 'attribute_read_binding',
+      entity_id: 'weather.home', attribute: 'wind_speed'}, expected_device_class: null}}];
+  assert.deepEqual(panel._producerInputs().map(item => item.id), ['outdoor_wind']);
 });
 
 test('CA4-246/S16: choosing a wind reading sets its canonical unit', () => {
@@ -1355,6 +1404,7 @@ test('new schema list items use item defaults and composite row choices', () => 
 test('CA4-209: producer inputs and entities cover every input slot', async () => {
   const panel = producerPanel();
   panel._formSchemas.sensor.templates.push({template_id: 'layer2.environmental.irradiance',
+    slot: 'irradiance',
     picker: {domains: ['sensor'], device_classes: ['irradiance']}});
   panel._items.sensor.push({object_id: 'roof_irradiance', definition: {fact_type: 'roof.irradiance',
     where: {scope: 'casa'}, unit: 'W/m²', expected_device_class: 'irradiance'}});

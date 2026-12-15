@@ -236,13 +236,24 @@ WEATHER_GUARD_SLOTS = {"wind": "wind_speed", "precipitation": "precipitation"}
 
 def qualifying_weather_sensor(sensor: SensorDefinition, capability_id: str) -> bool:
     """Whether one casa Sensor has the direct reading shape for a weather guard."""
+    from .attribute_rows import ATTRIBUTE_ROWS
+
     if sensor.where != Location("casa"):
         return False
-    if sensor.expected_device_class != WEATHER_GUARD_SLOTS[capability_id]:
+    if not isinstance(sensor.sensor_input.interpretation, NumericInterpretation):
         return False
-    if sensor.expected_state_class != "measurement":
+    if (
+        sensor.expected_device_class == WEATHER_GUARD_SLOTS[capability_id]
+        and sensor.expected_state_class == "measurement"
+    ):
+        return True
+    binding = sensor.sensor_input.read.binding
+    if not isinstance(binding, AttributeReadBinding):
         return False
-    return isinstance(sensor.sensor_input.interpretation, NumericInterpretation)
+    row = ATTRIBUTE_ROWS.get((binding.entity_id.partition(".")[0], binding.attribute))
+    if row is None:
+        return False
+    return row.slot == capability_id
 
 
 @dataclass(frozen=True, slots=True, init=False)

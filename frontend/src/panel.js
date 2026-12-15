@@ -973,12 +973,14 @@ class HeimaV3Panel extends LitElement {
       if (this._draft.templateChoice !== templateId || this._draft.templateEntityId !== entityId) return;
       let payload = structuredClone(prefill.definition);
       const id = objectIdFor(draft.kind, payload);
-      if (pendingIds.has(id)) payload = rederiveSuggestionId(prefill, payload, pendingIds);
+      if (pendingIds.has(id)) payload = rederiveSuggestionId(prefill, payload, pendingIds,
+        false, false, undefined, this._suggestionSlot(prefill));
       if (this._producerFlow?.step === 'sensor') {
         const subject = this._producerFlow.consumer.payload.subject;
         if (this._producerFlow.requirement.location_kinds.includes(subject?.scope)) {
           payload.where = structuredClone(subject);
-          payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
+          payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'),
+            false, false, undefined, this._suggestionSlot(prefill));
         }
         if (this._producerFlow.requirement.fact_type &&
           (!this._producerFlow.requirement.fusion || this._draft.templateChoice === 'layer2.boolean_state'))
@@ -986,7 +988,8 @@ class HeimaV3Panel extends LitElement {
       }
       if (this._draft.deviceFlow === true && this._deviceFlow?.kind === 'sensor') {
         payload.where = structuredClone(this._deviceFlow.consumer.payload.subject);
-        payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
+        payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'),
+          false, false, undefined, this._suggestionSlot(prefill));
       }
       const decisions = (prefill.required_decisions || []).filter(path => path !== '/where' &&
         !(this._producerFlow?.step === 'sensor' && !this._producerFlow.requirement.fusion &&
@@ -1292,7 +1295,8 @@ class HeimaV3Panel extends LitElement {
   async _stageSensorBatch() {
     ++this._validateSerial;
     const sections = this._draft.sensorBatch;
-    const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'));
+    const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'),
+      this._formSchemas.sensor?.templates || []);
     const missing = [];
     let editIndex = 0;
     const required = (objectId, fieldPath) => missing.push({object_kind: 'sensor',
@@ -1422,7 +1426,8 @@ class HeimaV3Panel extends LitElement {
       (path === '/where' || path.startsWith('/where/')) &&
       JSON.stringify(payload.where) !== JSON.stringify(draft.payload.where)) {
       payload = rederiveSuggestionId(draft.suggestion, payload,
-        this._takenSuggestionIds(draft.kind), idEdited, factTypeEdited);
+        this._takenSuggestionIds(draft.kind), idEdited, factTypeEdited,
+        undefined, this._suggestionSlot(draft.suggestion));
     }
     this._draft = {...draft, payload, idEdited, factTypeEdited,
       touchedPaths: [...new Set([...(draft.touchedPaths || []), path])]};
@@ -1695,7 +1700,8 @@ class HeimaV3Panel extends LitElement {
       if (flow.kind === 'sensor' && flow.consumer.payload.subject?.scope === 'room') {
         const payload = rederiveSuggestionId(suggestion, {...this._draft.payload,
           where: structuredClone(flow.consumer.payload.subject)},
-        this._takenSuggestionIds('sensor'));
+        this._takenSuggestionIds('sensor'), false, false, undefined,
+        this._suggestionSlot(suggestion));
         this._draft = {...this._draft, payload, decisionBaseline: structuredClone(payload),
           requiredDecisions: this._draft.requiredDecisions.filter(path => path !== '/where')};
       }
@@ -2045,24 +2051,35 @@ class HeimaV3Panel extends LitElement {
     }).catch(() => { this._producerEntities = []; });
   }
 
+  _suggestionSlot(suggestion) {
+    return (this._formSchemas.sensor?.templates || [])
+      .find(template => template.template_id === suggestion.template_id)?.slot ?? null;
+  }
+
   _producerTemplates() {
     const requirement = this._producerFlow?.requirement;
     const slots = requirement?.fusion?.input_slots || (requirement?.slot ? [requirement.slot] : []);
-    const ids = slots.map(slot => `layer2.environmental.${slot}`);
-    if (requirement?.value_contract?.kind === 'boolean' && requirement?.fact_type !== null &&
-        requirement?.fact_type !== undefined) ids.push('layer2.boolean_state');
     return (this._formSchemas.sensor?.templates || []).filter(template =>
-      ids.includes(template.template_id));
+      slots.includes(template.slot) ||
+      (requirement?.value_contract?.kind === 'boolean' && requirement?.fact_type != null &&
+        template.template_id === 'layer2.boolean_state'));
   }
 
   _producerInputs() {
-    const classes = this._producerTemplates().filter(template =>
-      template.template_id !== 'layer2.boolean_state').flatMap(template => template.picker?.device_classes || []);
+    const templates = this._producerTemplates();
     const active = (this._items.sensor || []).map(item => ({id: item.object_id,
       definition: item.definition}));
     const pending = this._edits.filter(edit => edit.operation === 'add' &&
       edit.object_kind === 'sensor').map(edit => ({id: edit.object_id, definition: edit.payload}));
-    return [...active, ...pending].filter(item => classes.includes(item.definition?.expected_device_class));
+    return [...active, ...pending].filter(item => templates.some(template => {
+      if (template.template_id.startsWith('layer2.attribute.')) {
+        const binding = item.definition?.binding;
+        return binding?.kind === 'attribute_read_binding' &&
+          template.picker?.domains?.includes(binding.entity_id?.split('.')[0]) &&
+          binding.attribute === template.template_id.split('.').at(-1);
+      }
+      return (template.picker?.device_classes || []).includes(item.definition?.expected_device_class);
+    }));
   }
 
   _producerTemplateFor(row) {
@@ -2961,7 +2978,8 @@ class HeimaV3Panel extends LitElement {
       field.field_path === '/physical_evidence_admission')?.choices || [];
     const vacancyChoices = this._formSchemas.sensor?.fields?.find(field =>
       field.field_path === '/physical_evidence_vacancy')?.choices || [];
-    const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'));
+    const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'),
+      this._formSchemas.sensor?.templates || []);
     let editIndex = 0;
     const errorAt = (ids, path) => this._errors.filter(error =>
       ids.includes(error.object_id) && error.field_path === path)

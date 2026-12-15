@@ -66,7 +66,7 @@ export function nextId(base, taken) {
 }
 
 export function rederiveSuggestionId(suggestion, payload, takenIds, idEdited = false,
-  factTypeEdited = false, evidenceKind = undefined) {
+  factTypeEdited = false, evidenceKind = undefined, templateSlot = null) {
   const room = payload.where?.room_id;
   const scope = payload.where?.scope;
   if (idEdited) return payload;
@@ -75,9 +75,9 @@ export function rederiveSuggestionId(suggestion, payload, takenIds, idEdited = f
     const kind = suggestion.definition.channels?.[0]?.channel_kind;
     if (kind) result.actuator_id = nextId(`${room}_${kind}`, takenIds);
   } else if (suggestion.object_kind === 'sensor') {
-    const environmental = suggestion.template_id?.startsWith('layer2.environmental.');
-    const slot = environmental ? suggestion.template_id.split('.').at(-1)
-      : (evidenceKind === undefined ? suggestion.definition.fact_type?.split('.')[2] : evidenceKind);
+    const environmental = templateSlot !== null;
+    const slot = templateSlot ||
+      (evidenceKind === undefined ? suggestion.definition.fact_type?.split('.')[2] : evidenceKind);
     if (!slot) return result;
     if (room || (environmental && scope === 'casa')) {
       const sensorId = nextId(room ? `${room}_${slot}` : `outdoor_${slot}`, takenIds);
@@ -109,13 +109,14 @@ export function actuatorBatchEdits(suggestions, sharedPayload, takenIds = new Se
   });
 }
 
-export function sensorBatchEdits(sections, takenIds = new Set()) {
+export function sensorBatchEdits(sections, takenIds = new Set(), templates = []) {
   const taken = new Set(takenIds);
   return sections.flatMap(section => section.rows.map(row => {
     const payload = rederiveSuggestionId(row.suggestion,
       {...structuredClone(row.payload), where: structuredClone(section.where)}, taken,
       false, false, section.kind === 'evidence'
-        ? row.kind || row.suggestion.definition.fact_type?.split('.')[2] : undefined);
+        ? row.kind || row.suggestion.definition.fact_type?.split('.')[2] : undefined,
+      templates.find(template => template.template_id === row.suggestion.template_id)?.slot ?? null);
     return {owner_layer: 'layer2', object_kind: 'sensor', object_id: payload.sensor_id,
       operation: 'add', expected_fingerprint: null, payload};
   }));

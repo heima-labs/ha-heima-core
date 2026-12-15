@@ -146,31 +146,30 @@ HEAD changes.
   registration, privacy rejection and panel source templates; see Current slice.
 - GC-1b2: casa `security.alarm_mode` Sensor rules, Layer-3 exclusion and fixed
   `opening_security` guard across staging, admission, impacts and panel.
+- GC-1b2-FIX: `ActionGuard` inputs drive admission and continuation signatures;
+  alarm changes re-evaluate an open veto. Full gate: 6,582 passed, two skipped.
+- GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
+  purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — GC-1b2-FIX, complete (2026-12-15)
+## Current slice — GC-1c, complete (2026-12-15)
 
-Base `4cbe214b`, planning `3ace0441`. `ActionGuard` now declares ordered typed
-inputs and a tuple evaluator; admission, delay and continuation signatures read
-those same inputs. Alarm change releases an open veto once with the same
-activation ID. Shared duplicate successor and staging-failure test builders
-are in `tests/v3/support/successor_builders.py`. Focused guard suites: 169
-passed. Full gates: 6,582 passed, 2 skipped; Ruff, mypy, economy and diff
-checks passed. Scoped mutation: routine decision 14 killed; builder 126 killed,
-4 equivalent survivors; delay signature 15 killed plus 4 survivors killed by
-the added signature test; 54 unchanged-line survivors excluded. No compound
-decisions were listed. Coverage gaps: CA4-246 S10/S14 await safety/weather and
-shading descriptors; CA4-202 S13 is an occurrence-trigger veto consumed without
-continuation by contract. No open spec question. Preserve unrelated
-untracked `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
-Next: start GC-1c in a new chat with `v3-slice-start` after the signed commit.
+Base `ba98904e`, planning `cb767495`. Changed runtime row, prefill, schema,
+qualifier, suggestion dispatch, panel flow, locales and bundle; Python and Node
+contract tests cover the row. Full gate: 6,599 passed, two skipped; Ruff, mypy,
+economy and diff checks passed. Node: 302 passed; build passed. C-08: 25 selected,
+23 killed in run, one killed by focused follow-up, one equivalent for valid HA
+entity ids. C-09 MC/DC pairs: `test_weather_sensor_qualification_requires_casa_slot_measurement`.
+CA4-246 S10/S14 await descriptors; CA4-248 S2/S9 have Node tests, not counted by
+Python spec coverage. No open spec question or unresolved implementation decision.
+E2e not run per GC-1c instruction. Preserve unrelated untracked paths. Next:
+commit this slice with DCO, end session; start the next slice in a new chat.
 
-Spec digest: L5 §3.2 evaluates guards from frozen current DecisionSnapshot
-inputs at admission; `opening_security` binds semantic casa occupancy and an
-optional Layer-2 casa alarm Sensor, passing only available `present` plus no
-alarm or available `disarmed`. CA4-202 §5.1 requires one fresh evaluation when
-any bound guard input changes while activation is open. Generic mechanisms
-share their declared input list for evaluation and continuation signatures;
-inputs retain declaration order and signature contribution `(value, available)`.
+Spec digest: L2 §3.4 attribute rows use `AttributeReadBinding`, declared attribute
+unit and slot prefill ids. CA4-248: `layer2.attribute.<domain>.<attribute>` and
+`PurposeTemplate.slot`; no row entity suggestion. L5 §3.2 and L2 §3.4 accept
+casa weather.wind_speed for wind reading and above wind hazard. L8 §6.6:
+inapplicable prefill fails `template_not_applicable`; CA4-221 casa outdoor label
+applies only to environmental drafts. No open spec question.
 
 ## Relevant decisions and limits
 
