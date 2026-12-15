@@ -60,6 +60,7 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
 
             staged, failures = await stage_without_failing_edits(change_set, stage)
             if failures:
+                changes = [] if staged is None else list(staged[0].changes)
                 order = {
                     (edit.get("owner_layer"), edit.get("object_kind"), edit.get("object_id")): i
                     for i, edit in enumerate(cast(list[object], change_set.get("edits", [])))
@@ -72,7 +73,10 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 )
                 connection.send_result(
                     message["id"],
-                    {"errors": [failure.as_error().as_dict() for failure in failures]},
+                    {
+                        "changes": changes,
+                        "errors": [failure.as_error().as_dict() for failure in failures],
+                    },
                 )
                 return
             decoded, candidate = cast(tuple[DecodedChangeSet, ChangeSetPreview], staged)

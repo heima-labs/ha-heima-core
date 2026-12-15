@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {parseAddress} from '../src/addresses.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
+import {changeEditKey, editsForGroup, discardGroupEdits} from '../src/change-set.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations', pathname: '/heima/automations',
@@ -213,7 +214,7 @@ test('CA4-245/S24: Apply clears an open draft and names staged-device consequenc
   instance._loadObjects = async () => {};
   instance._loadSetupProgress = async () => {};
   instance._loadPanelReads = async () => {};
-  assert.match(markup(instance._renderChanges()), /Applying discards the open goal draft/);
+  assert.match(markup(instance._renderChangeSetPage()), /Applying discards the open goal draft/);
   await instance._applyChanges();
   assert.equal(instance._openGoalDraft, null);
   assert.equal(instance._draft, null);
@@ -672,14 +673,14 @@ test('CA4-245/S32: nested edits remain owned by the goal through two stack level
   assert.deepEqual(instance._openGoalDraft.stagedEditKeys, ['fusion_rule\0f1']);
 });
 
-test('CA4-245/S31: goal Review add to changes leaves the goal address', async () => {
+test('CA4-245/S31: goal Review add to changes opens the change set page', async () => {
   const instance = goalDraftPanel();
   let path;
   window.history.pushState = (_state, _title, value) => { path = value; };
   await instance._stageDraft();
-  assert.equal(path, '/heima/automations');
+  assert.equal(path, '/heima/changes');
   assert.equal(instance._draft, null);
-  assert.equal(instance._address.section, 'automations');
+  assert.equal(instance._address.section, 'changes');
   assert.equal(instance._address.type, undefined);
 });
 
@@ -695,7 +696,7 @@ test('CA4-245/S31 first start: goal Review returns to the goals step', async () 
   assert.equal(instance._address.type, 'goal');
 });
 
-test('CA4-245/S31 grouped goal also closes its draft after Add to changes', async () => {
+test('CA4-245/S31 grouped goal also opens changes after Add to changes', async () => {
   const instance = goalDraftPanel();
   instance._openGoalDraft = instance._draft;
   instance._draft.groupCreate = true;
@@ -711,7 +712,7 @@ test('CA4-245/S31 grouped goal also closes its draft after Add to changes', asyn
   await instance._stageDraft();
   assert.equal(instance._openGoalDraft, null);
   assert.equal(instance._draft, null);
-  assert.equal(instance._address.type, undefined);
+  assert.equal(instance._address.section, 'changes');
   assert.equal(instance._edits.filter(edit => edit.object_kind === 'reaction').length, 2);
 });
 
@@ -866,4 +867,147 @@ test('CA4-245 goal draft step updates the page address', () => {
   instance._goalStep = 3;
   instance._setGoalAddress();
   assert.equal(path, '/heima/automations/goal?room=kitchen&step=review');
+});
+
+test('CA4-245/S21: Review changes opens the administrator changes address and stages preview', () => {
+  const instance = panel();
+  instance._edits = [{owner_layer: 'layer2', object_kind: 'room', object_id: 'r1',
+    operation: 'add', payload: {room_id: 'r1'}}];
+  let path;
+  let previewed = false;
+  window.history.pushState = (_state, _title, value) => { path = value; };
+  instance._previewChanges = () => { previewed = true; };
+  instance._openChanges();
+  assert.equal(path, '/heima/changes');
+  assert.equal(instance._address.section, 'changes');
+  assert.equal(previewed, true);
+});
+
+test('CA4-245/S22: group membership is view state and shared edits appear in both groups', () => {
+  const edit = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion'};
+  const key = changeEditKey(edit);
+  const groups = [{id: 'goal', editKeys: [key]}, {id: 'other-flow', editKeys: [key]}];
+  assert.deepEqual(editsForGroup([edit], groups[0]), [edit]);
+  assert.deepEqual(editsForGroup([edit], groups[1]), [edit]);
+  assert.deepEqual(discardGroupEdits([edit], groups[0], groups), [edit]);
+  assert.deepEqual(edit, {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion'});
+});
+
+test('CA4-245/S23: changes use house names and localized field values', () => {
+  const instance = panel();
+  const edit = {owner_layer: 'layer2', object_kind: 'room', object_id: 'opaque-room',
+    operation: 'replace', payload: {room_id: 'opaque-room', display_name: 'Kitchen'}};
+  instance._edits = [edit];
+  instance._changeGroups = [{id: 'object', type: 'object', editKeys: [changeEditKey(edit)],
+    objectKind: 'room'}];
+  instance._preview = {changes: [{object_kind: 'room', object_id: 'opaque-room',
+    operation: 'replace', fields: [{field_path: '/display_name', old: 'Old kitchen',
+      new: 'Kitchen'}]}], impact: {entries: []}, errors: []};
+  const view = markup(instance._renderChangeSetPage());
+  assert.match(view, /Change Room\s+Kitchen/);
+  assert.match(view, /Name:\s+Old kitchen\s+→\s+Kitchen/);
+  assert.doesNotMatch(view, /opaque-room|\{"/);
+});
+
+test('CA4-245/S28: discarding one group keeps its edit in another group', async () => {
+  const instance = panel();
+  instance._address = {section: 'devices'};
+  instance.requestUpdate = () => {};
+  const edit = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'motion',
+    operation: 'add', payload: {sensor_id: 'motion'}};
+  const key = changeEditKey(edit);
+  instance._edits = [edit];
+  instance._changeGroups = [{id: 'first', type: 'object', editKeys: [key]},
+    {id: 'second', type: 'goal', editKeys: [key]}];
+  await instance._discardChangeGroup(instance._changeGroups[0]);
+  assert.deepEqual(instance._edits, [edit]);
+  assert.deepEqual(instance._changeGroups.map(group => group.id), ['second']);
+});
+
+test('CA4-245/S42: reopening an added goal asks before replacing another open goal', async () => {
+  const instance = panel();
+  const open = {...goalDraftPanel()._draft, changeGroupId: 'open'};
+  const added = {...goalDraftPanel()._draft, changeGroupId: 'added'};
+  const edit = {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'added',
+    operation: 'add', payload: {reaction_id: 'added', display_name: 'Added goal'}};
+  instance._openGoalDraft = open;
+  instance._draft = open;
+  instance._changeGroups = [{id: 'added', type: 'goal', addedToChanges: true,
+    draft: added, editKeys: [changeEditKey(edit)]}];
+  instance._edits = [edit];
+  instance._navigate = () => {};
+  instance._setGoalAddress = () => {};
+  instance._goalStepTokens = () => ['goal', 'review'];
+  await instance._reopenChangeGroup(instance._changeGroups[0]);
+  assert.equal(instance._openGoalDraft, open);
+  assert.match(markup(instance._renderGoalPrompt()), /Reopen the current goal draft or discard it/);
+  assert.match(markup(instance._renderChangeSetPage()), /Reopen the current goal draft or discard it/);
+  instance._changeGroups.push({id: 'open', type: 'goal', editKeys: []});
+  await instance._confirmGoalPrompt();
+  assert.equal(instance._openGoalDraft.changeGroupId, 'added');
+  assert.equal(instance._goalStep, 1);
+});
+
+test('CA4-245/S43: Adoptions form one group and discard drops its revalidations', async () => {
+  const instance = panel();
+  instance._address = {section: 'changes'};
+  instance._baseGeneration = 'g1';
+  instance._previewChanges = async () => {};
+  instance.requestUpdate = () => {};
+  const edit = {owner_layer: 'layer5', object_kind: 'reaction', object_id: 'r1',
+    operation: 'replace', payload: {reaction_id: 'r1', display_name: 'First reaction'}};
+  instance._edits = [edit];
+  instance._changeGroups = [{id: 'adoptions', type: 'adoptions',
+    editKeys: [changeEditKey(edit)]}];
+  instance.hass.callWS = async () => ({errors: []});
+  await instance._discardChangeGroup(instance._changeGroups[0]);
+  assert.deepEqual(instance._edits, []);
+});
+
+test('CA4-245/S44: a multi-object suggestion group offers Reopen for each row', () => {
+  const instance = panel();
+  const edits = ['a', 'b'].map(id => ({owner_layer: 'layer2', object_kind: 'actuator',
+    object_id: id, operation: 'add', payload: {actuator_id: id, display_name: id}}));
+  instance._edits = edits;
+  instance._changeGroups = [{id: 'batch', type: 'batch', section: 'devices',
+    editKeys: edits.map(changeEditKey), rowEdits: edits.map(changeEditKey)}];
+  instance._preview = {changes: [], impact: {entries: []}, errors: []};
+  const view = markup(instance._renderChangeSetPage());
+  assert.equal((view.match(/>Reopen<\/ha-button>/g) || []).length, 2);
+  assert.match(view, />Discard<\/ha-button>/);
+});
+
+test('CA4-245/S45: Reaction group reopens its group page and remove reopens its object page', async () => {
+  const instance = panel();
+  instance._navigate = section => { instance._address = {section}; };
+  instance._items.reaction = [{object_id: 'r1', object_kind: 'reaction',
+    definition: {display_name: 'First reaction'}}];
+  const group = {id: 'reaction-group', type: 'reaction_group', groupKey: 'kitchen lights',
+    objectKind: 'reaction', objectId: 'r1', editKeys: []};
+  await instance._reopenChangeGroup(group);
+  assert.equal(instance._groupPageKey, 'kitchen lights');
+  instance._edits = [{owner_layer: 'layer5', object_kind: 'reaction', object_id: 'r1',
+    operation: 'remove', payload: {reaction_id: 'r1'}}];
+  await instance._reopenChangeGroup({id: 'remove', type: 'remove', section: 'automations',
+    objectKind: 'reaction', objectId: 'r1', editKeys: [changeEditKey(instance._edits[0])]});
+  assert.equal(instance._draft, null);
+  assert.equal(instance._selected.object_id, 'r1');
+});
+
+test('CA4-245/S47: rebase conflicts show leaf values and no JSON or ids', () => {
+  const instance = panel();
+  const edit = {owner_layer: 'layer2', object_kind: 'room', object_id: 'opaque-room',
+    operation: 'replace', payload: {room_id: 'opaque-room', display_name: 'Kitchen'}};
+  instance._edits = [edit];
+  instance._changeGroups = [{id: 'object', type: 'object', editKeys: [changeEditKey(edit)]}];
+  instance._conflicts = [{edit, current: {definition: {room_id: 'opaque-room',
+    display_name: 'Pantry'}}}];
+  instance._preview = {changes: [], impact: {entries: []}, errors: []};
+  const view = markup(instance._renderChangeSetPage());
+  assert.match(view, /Name: Current: Pantry\s*·\s*Edit: Kitchen/);
+  assert.doesNotMatch(view, /opaque-room|\{"/);
+  instance._formSchemas.guard_profile = {fields: [{field_path: '/room_ids', widget: 'list',
+    item_fields: [{field_path: '', widget: 'choice', reference: 'room'}]}]};
+  assert.equal(instance._changeFieldLabel('/room_ids/0'), 'Room IDs');
+  assert.equal(instance._changeValue('guard_profile', '/room_ids', ['kitchen']), 'Kitchen');
 });

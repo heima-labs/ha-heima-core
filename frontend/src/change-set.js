@@ -41,6 +41,22 @@ export function discardEdit(edits, edit) {
     item.object_kind === edit.object_kind && item.object_id === edit.object_id));
 }
 
+export function changeEditKey(edit) {
+  return `${edit.owner_layer}\0${edit.object_kind}\0${edit.object_id}`;
+}
+
+export function editsForGroup(edits, group) {
+  const keys = new Set(group?.editKeys || []);
+  return edits.filter(edit => keys.has(changeEditKey(edit)));
+}
+
+export function discardGroupEdits(edits, group, groups) {
+  const keys = new Set(group?.editKeys || []);
+  const needed = new Set((groups || []).filter(item => item.id !== group?.id)
+    .flatMap(item => item.editKeys || []));
+  return edits.filter(edit => !keys.has(changeEditKey(edit)) || needed.has(changeEditKey(edit)));
+}
+
 export function replaceEdit(edits, edit) {
   return putEdit(edits, edit);
 }

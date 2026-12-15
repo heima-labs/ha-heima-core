@@ -12,7 +12,8 @@ import {memberChannelChoices, memberChannelOffers, memberPickerTemplateFor, firs
   bindGoalNeedChannel,
   generatedProducerOffers} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
-  discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
+  discardEdit, retryOperationId, adoptableReactionIds, changeEditKey,
+  editsForGroup} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canDisable, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
@@ -75,7 +76,7 @@ class HeimaV3Panel extends LitElement {
     _changeError: {state: true},
     _conflicts: {state: true},
     _busyChange: {state: true},
-    _showChanges: {state: true},
+    _changeGroups: {state: true},
     _goalStep: {state: true},
     _goalChangeStep: {state: true},
     _goalCheckedPairs: {state: true},
@@ -161,7 +162,10 @@ class HeimaV3Panel extends LitElement {
     this._changeError = null;
     this._conflicts = [];
     this._busyChange = false;
-    this._showChanges = false;
+    this._changeGroups = [];
+    this._changeGroupSerial = 0;
+    this._changeKeptEdits = [];
+    this._discardingAll = false;
     this._goalStep = 0;
     this._goalCheckedPairs = {};
     this._operationId = null;
@@ -289,6 +293,176 @@ class HeimaV3Panel extends LitElement {
     this._toastTimer = setTimeout(() => { this._toast = null; }, 2800);
   }
 
+  _newChangeGroup(type, values = {}) {
+    this._changeGroups ||= [];
+    this._changeGroupSerial ||= 0;
+    const group = {id: `changes-${++this._changeGroupSerial}`, type, editKeys: [], ...values};
+    this._changeGroups = [...this._changeGroups, group];
+    return group.id;
+  }
+
+  _recordChangeGroup(groupId, edits, values = {}) {
+    this._changeGroups ||= [];
+    if (!groupId) return;
+    const group = this._changeGroups.find(item => item.id === groupId);
+    if (!group) return;
+    const editKeys = [...new Set([...(group.editKeys || []), ...edits.map(changeEditKey)])];
+    this._changeGroups = this._changeGroups.map(item => item.id === groupId
+      ? {...item, ...values, editKeys} : item);
+  }
+
+  _draftGroupId(draft = this._draft) {
+    if (draft?.changeGroupId) return draft.changeGroupId;
+    const nestedConsumer = this._nestedStack?.[0]?.consumer;
+    const inherited = draft?.goalLabel ? draft.changeGroupId : nestedConsumer?.changeGroupId;
+    if (inherited) return inherited;
+    const type = draft?.goalLabel ? 'goal' : draft?.suggestionBatch || draft?.sensorBatch
+      ? 'batch' : draft?.suggestion ? 'suggestion' : 'object';
+    const groupId = this._newChangeGroup(type, {draft: draft ? structuredClone(draft) : null,
+      rowEdits: []});
+    if (draft) this._draft = {...draft, changeGroupId: groupId};
+    return groupId;
+  }
+
+  _openChanges() {
+    this._navigate('changes');
+  }
+
+  async _reopenChangeGroup(group) {
+    if (group.type === 'goal') {
+      const draft = structuredClone(group.draft);
+      if (!draft) return;
+      if (this._openGoalDraft && this._openGoalDraft.changeGroupId !== group.id) {
+        this._goalPrompt = {kind: 'reopen_group', group};
+        return;
+      }
+      this._openGoalDraft = draft;
+      this._navigate('automations', 'goal');
+      this._goalStep = group.addedToChanges ? this._goalStepTokens(draft).length - 1
+        : this._firstIncompleteGoalStep();
+      this._setGoalAddress();
+      return;
+    }
+    if (group.type === 'reaction_group') {
+      this._draft = null;
+      this._navigate('automations');
+      this._groupPageKey = group.groupKey;
+      return;
+    }
+    const edits = editsForGroup(this._edits, group);
+    const edit = edits.find(item => item.object_kind === group.objectKind &&
+      item.object_id === group.objectId) || edits[0];
+    if (!edit) return;
+    if (group.type === 'adoptions' || group.type === 'remove') {
+      this._draft = null;
+      this._navigate(group.section || this._sectionForKind(edit.object_kind),
+        edit.object_kind, edit.object_id);
+      this._selected = (this._items[edit.object_kind] || []).find(item =>
+        item.object_id === edit.object_id) || null;
+      return;
+    }
+    if (group.type === 'batch' && group.rowEdits?.length > 1) {
+      this._reopenBatchRow(group, edit);
+      return;
+    }
+    if (edit.operation === 'remove' || edit.operation === 'replace' || edit.operation === 'add') {
+      const schema = edit.object_kind === 'reaction' ? null : this._formSchemas[edit.object_kind];
+      const draft = {kind: edit.object_kind, id: edit.operation === 'add' ? '' : edit.object_id,
+        payload: structuredClone(edit.payload), current: edit.operation === 'add' ? null :
+          (this._items[edit.object_kind] || []).find(item => item.object_id === edit.object_id),
+        schema, descriptor: this._descriptors.find(item => item.reaction_descriptor_id ===
+          edit.payload?.reaction_descriptor_id) || null, changeGroupId: group.id};
+      if (group.type === 'remove') this._navigate(group.section || this._sectionForKind(edit.object_kind),
+        edit.object_kind, edit.object_id);
+      else if (group.type === 'reaction_group') this._navigate('automations', 'reaction', edit.object_id);
+      else this._navigate(group.section || this._sectionForKind(edit.object_kind),
+        edit.operation === 'add' ? undefined : edit.object_kind,
+        edit.operation === 'add' ? undefined : edit.object_id);
+      this._draft = draft;
+      this._selected = draft.current || null;
+      this._revealDraft();
+    }
+  }
+
+  _sectionForKind(kind) {
+    return ({room: 'house', opening: 'house', zone: 'house', sensor: 'devices',
+      actuator: 'devices', fusion_rule: 'devices', person: 'people',
+      reaction: 'automations', guard_profile: 'automations'})[kind] || 'overview';
+  }
+
+  _reopenBatchRow(group, edit) {
+    const draft = {kind: edit.object_kind, id: '', payload: structuredClone(edit.payload),
+      schema: this._formSchemas[edit.object_kind], changeGroupId: group.id,
+      batchRow: true};
+    this._selected = null;
+    this._navigate(group.section || this._sectionForKind(edit.object_kind));
+    this._draft = draft;
+    this._revealDraft();
+  }
+
+  async _discardChangeGroup(group) {
+    this._changeGroups ||= [];
+    this._conflicts ||= [];
+    const keys = new Set(group.editKeys || []);
+    const shared = new Set(this._changeGroups.filter(item => item.id !== group.id)
+      .flatMap(item => item.editKeys || []));
+    let edits = this._edits;
+    let changed;
+    try {
+      do {
+        changed = false;
+        for (const edit of edits.filter(item => keys.has(changeEditKey(item)) &&
+          !shared.has(changeEditKey(item)))) {
+          const without = discardEdit(edits, edit);
+          let needed = false;
+          for (const other of without) {
+            const before = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+              edit: other, change_set: changeSet(this._baseGeneration, edits)});
+            const after = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+              edit: other, change_set: changeSet(this._baseGeneration, without)});
+            if (!before.errors.length && after.errors.length) { needed = true; break; }
+          }
+          if (!needed) { edits = without; changed = true; }
+        }
+      } while (changed);
+    } catch { this._validationUnavailable = true; return; }
+    const keptEdits = edits.filter(edit => keys.has(changeEditKey(edit)));
+    this._goalKeptEdits = keptEdits.map(edit => this._objectName(edit.object_kind,
+      edit.payload, edit.object_id));
+    this._changeKeptEdits = [...new Set([...(this._changeKeptEdits || []),
+      ...keptEdits.map(edit => this._effectiveEditName(edit))])];
+    this._edits = edits;
+    this._changeGroups = this._changeGroups.filter(item => item.id !== group.id);
+    this._conflicts = this._conflicts.filter(item => !keys.has(changeEditKey(item.edit)));
+    this._preview = null;
+    this._operationId = null;
+    if (!this._conflicts.length) this._changeError = null;
+    if (group.type === 'goal' && this._openGoalDraft?.changeGroupId === group.id) {
+      this._openGoalDraft = null;
+      this._draft = null;
+      this._draftNeeds = [];
+      this._goalStep = 0;
+    }
+    this.requestUpdate();
+    if (!this._discardingAll && this._address.section === 'changes' && this._edits.length)
+      await this._previewChanges();
+  }
+
+  async _discardAllChanges() {
+    this._discardingAll = true;
+    for (const group of [...(this._changeGroups || [])]) await this._discardChangeGroup(group);
+    this._discardingAll = false;
+    this._edits = [];
+    this._changeGroups = [];
+    this._openGoalDraft = null;
+    this._draft = null;
+    this._preview = null;
+    this._conflicts = [];
+    this._operationId = null;
+    this._changeKeptEdits = [];
+    this.requestUpdate();
+  }
+
   _navigate(section, type, id) {
     this._saveOpenGoalDraft();
     const path = addressFor(section, type, id);
@@ -302,6 +476,7 @@ class HeimaV3Panel extends LitElement {
     this._errors = [];
     this._restoreGoalPage();
     if (section === 'overview' || section === 'todo' || section === 'automations') this._loadPanelReads();
+    if (section === 'changes' && this._edits.length) void this._previewChanges();
   }
 
   _handlePopState() {
@@ -312,6 +487,7 @@ class HeimaV3Panel extends LitElement {
     this._groupPageKey = null;
     this._address = parseAddress(window.location.href);
     this._restoreGoalPage();
+    if (this._address.section === 'changes' && this._edits.length) void this._previewChanges();
   }
 
   _saveOpenGoalDraft() {
@@ -517,6 +693,12 @@ class HeimaV3Panel extends LitElement {
     this._setDraftPayload('/subject', {...this._draft.payload, subject,
       canonical_descriptor_configuration: configuration});
     this._draft = {...this._draft, touchedPaths: []};
+    const changeGroupId = this._draft.changeGroupId;
+    this._changeGroups ||= [];
+    this._changeGroups = this._changeGroups.map(group => group.id === changeGroupId
+      ? {...group, type: 'goal', section: 'automations'} : group);
+    this._recordChangeGroup(changeGroupId, this._edits.filter(edit =>
+      this._draft.stagedEditKeys.includes(this._goalEditKey(edit))), {draft: structuredClone(this._draft)});
     this._openGoalDraft = this._draft;
     this._setGoalAddress();
   }
@@ -602,6 +784,10 @@ class HeimaV3Panel extends LitElement {
         goalLabel: this._t(choice.descriptor.label_key) || this._t('kind.reaction'),
         goalKey: choice.key, otherAutomation: true, stagedEditKeys: [],
         touchedPaths: ['/subject']};
+      const changeGroupId = this._draft.changeGroupId;
+      this._changeGroups ||= [];
+      this._changeGroups = this._changeGroups.map(group => group.id === changeGroupId
+        ? {...group, type: 'goal', section: 'automations'} : group);
       this._goalStep = 1;
       this._openGoalDraft = this._draft;
       this._setGoalAddress();
@@ -631,6 +817,7 @@ class HeimaV3Panel extends LitElement {
     if (!root) return;
     const stagedEditKeys = [...new Set([...(root.stagedEditKeys || []), this._goalEditKey(edit)])];
     const updatedRoot = {...root, stagedEditKeys};
+    this._recordChangeGroup(updatedRoot.changeGroupId, [edit], {draft: structuredClone(updatedRoot)});
     if (root === this._draft) this._draft = updatedRoot;
     if (this._nestedStack?.length) {
       this._nestedStack = this._nestedStack.map(level => level.consumer === root
@@ -641,37 +828,20 @@ class HeimaV3Panel extends LitElement {
   }
 
   async _discardOpenGoal() {
-    const keys = new Set(this._openGoalDraft?.stagedEditKeys || []);
-    let edits = this._edits;
-    let changed;
-    do {
-      changed = false;
-      for (const edit of edits.filter(item => keys.has(this._goalEditKey(item)))) {
-        const without = discardEdit(edits, edit);
-        let needed = false;
-        for (const other of without) {
-          const before = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
-            edit: other, change_set: changeSet(this._baseGeneration, edits)});
-          const after = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
-            edit: other, change_set: changeSet(this._baseGeneration, without)});
-          if (!before.errors.length && after.errors.length) { needed = true; break; }
-        }
-        if (!needed) {
-          edits = without;
-          changed = true;
-        }
-      }
-    } while (changed);
-    const kept = edits.filter(edit => keys.has(this._goalEditKey(edit)))
-      .map(edit => this._objectName(edit.object_kind, edit.payload, edit.object_id));
-    this._edits = edits;
-    this._goalKeptEdits = kept;
+    const goal = this._openGoalDraft;
+    if (!goal) return;
+    this._changeGroups ||= [];
+    let group = this._changeGroups.find(item => item.id === goal.changeGroupId);
+    if (!group) {
+      const keys = new Set(goal.stagedEditKeys || []);
+      group = {id: 'open-goal', type: 'goal', editKeys: this._edits
+        .filter(edit => keys.has(this._goalEditKey(edit))).map(changeEditKey)};
+    }
+    await this._discardChangeGroup(group);
     this._openGoalDraft = null;
     this._draft = null;
     this._draftNeeds = [];
     this._goalStep = 0;
-    this._preview = null;
-    this._operationId = null;
   }
 
   async _confirmGoalPrompt() {
@@ -680,7 +850,9 @@ class HeimaV3Panel extends LitElement {
     try { await this._discardOpenGoal(); }
     catch { this._validationUnavailable = true; return; }
     this._goalPrompt = null;
-    if (prompt.choice) {
+    if (prompt.kind === 'reopen_group') {
+      await this._reopenChangeGroup(prompt.group);
+    } else if (prompt.choice) {
       this._goalPlace = prompt.choice.place || {scope: 'room', room_id: prompt.choice.roomId,
         zone_id: null, room_ids: null};
       this._goalSelection = prompt.choice;
@@ -841,7 +1013,10 @@ class HeimaV3Panel extends LitElement {
     const schema = this._formSchemas[kind];
     const payload = schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant);
     if (!payload) return;
-    this._draft = {kind, id: '', payload, descriptor, schema,
+    const parentGroupId = this._nestedStack?.[0]?.consumer?.changeGroupId;
+    const changeGroupId = parentGroupId || this._newChangeGroup('object', {
+      objectKind: kind, section: this._sectionForKind(kind)});
+    this._draft = {kind, id: '', payload, descriptor, schema, changeGroupId,
       templateChoice: schema?.templates?.length ? '' : null, touchedPaths: [], saveAttempted: false};
     this._errors = [];
     this._validationUnavailable = false;
@@ -858,7 +1033,9 @@ class HeimaV3Panel extends LitElement {
     if (!payload) return;
     const descriptor = this._descriptors.find(item => item.reaction_descriptor_id ===
       payload.reaction_descriptor_id && item.version === payload.reaction_descriptor_version);
-    this._draft = {kind: 'reaction', id: '', payload, descriptor, schema: null,
+    const changeGroupId = this._newChangeGroup('object', {objectKind: 'reaction',
+      section: 'automations'});
+    this._draft = {kind: 'reaction', id: '', payload, descriptor, schema: null, changeGroupId,
       touchedPaths: [], saveAttempted: false};
     this._errors = [];
     this._validationUnavailable = false;
@@ -919,7 +1096,9 @@ class HeimaV3Panel extends LitElement {
       if (!listed) return;
       current = {...listed, fingerprint: suggestion.expected_fingerprint};
     }
-    this._draft = {kind: suggestion.object_kind, id: '', payload, current,
+    const changeGroupId = this._newChangeGroup('suggestion', {objectKind: suggestion.object_kind,
+      section: this._sectionForKind(suggestion.object_kind)});
+    this._draft = {kind: suggestion.object_kind, id: '', payload, current, changeGroupId,
       decisionBaseline: structuredClone(payload),
       requiredDecisions: suggestion.required_decisions || [], question: suggestion.question
         ? suggestion.question : null,
@@ -1244,7 +1423,11 @@ class HeimaV3Panel extends LitElement {
   _startSuggestionBatch(suggestions) {
     const first = suggestions[0];
     this._startSuggestion(first);
-    if (this._draft) this._draft = {...this._draft, suggestionBatch: suggestions};
+    if (this._draft) {
+      this._draft = {...this._draft, suggestionBatch: suggestions};
+      this._changeGroups = this._changeGroups.map(group => group.id === this._draft.changeGroupId
+        ? {...group, type: 'batch'} : group);
+    }
   }
 
   _startSensorBatch(suggestions) {
@@ -1264,7 +1447,8 @@ class HeimaV3Panel extends LitElement {
             ? suggestion.definition.fact_type?.split('.')[2] || '' : null, confirmed: []};
         })};
     }).filter(Boolean);
-    this._draft = {kind: 'sensor', sensorBatch: sections, payload: {},
+    const changeGroupId = this._newChangeGroup('batch', {section: 'devices'});
+    this._draft = {kind: 'sensor', sensorBatch: sections, payload: {}, changeGroupId,
       schema: this._formSchemas.sensor};
     this._errors = [];
     this._validationUnavailable = false;
@@ -1294,6 +1478,7 @@ class HeimaV3Panel extends LitElement {
 
   async _stageSensorBatch() {
     ++this._validateSerial;
+    this._draftGroupId();
     const sections = this._draft.sensorBatch;
     const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'),
       this._formSchemas.sensor?.templates || []);
@@ -1340,6 +1525,8 @@ class HeimaV3Panel extends LitElement {
         if (response.errors.length) { this._errors = response.errors; return; }
       }
       this._edits = next;
+      this._recordChangeGroup(this._draft.changeGroupId, edits, {rowEdits: edits.map(changeEditKey),
+        section: 'devices'});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -1351,6 +1538,7 @@ class HeimaV3Panel extends LitElement {
 
   async _stageSuggestionBatch() {
     ++this._validateSerial;
+    this._draftGroupId();
     const {suggestionBatch, payload: shared} = this._draft;
     const missingDecision = this._missingSuggestionDecision();
     if (missingDecision) {
@@ -1369,6 +1557,8 @@ class HeimaV3Panel extends LitElement {
         if (response.errors.length) { this._errors = response.errors; return; }
       }
       this._edits = next;
+      this._recordChangeGroup(this._draft.changeGroupId, edits, {rowEdits: edits.map(changeEditKey),
+        section: this._sectionForKind('actuator')});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -1557,6 +1747,8 @@ class HeimaV3Panel extends LitElement {
       guardUsers: currentId === profileId ? draft.guardUsers : [],
       conditionsProfile: {...structuredClone(profile || {}), guard_profile_id: profileId,
         subject: structuredClone(subject), bindings}};
+    this._recordChangeGroup(draft.changeGroupId, nextEdits.filter(edit =>
+      stagedEditKeys.includes(this._goalEditKey(edit))), {draft: structuredClone(this._draft)});
     this._openGoalDraft = this._draft;
     if (!created && (this._items.guard_profile || []).some(item => item.object_id === profileId) &&
       !draft.guardUsersLoadedFor?.includes(profileId))
@@ -1975,6 +2167,7 @@ class HeimaV3Panel extends LitElement {
   async _stageDraft() {
     ++this._validateSerial;
     this._draft = {...this._draft, saveAttempted: true};
+    this._draftGroupId();
     if (this._draft.sensorBatch) return this._stageSensorBatch();
     if (this._draft.suggestionBatch) return this._stageSuggestionBatch();
     if (this._draft.groupCreate) return this._stageGroupCreate();
@@ -2006,7 +2199,9 @@ class HeimaV3Panel extends LitElement {
       this._errors = response.errors;
       if (response.errors.length) return;
       this._edits = edits;
+      const groupId = this._draft.changeGroupId;
       this._rememberGoalEdit(edit);
+      this._recordChangeGroup(groupId, [edit], {draft: structuredClone(this._draft)});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -2030,14 +2225,19 @@ class HeimaV3Panel extends LitElement {
       }
       const [next, ...queue] = this._draft.suggestionQueue || [];
       this._draft = null;
-      if (goalDraft) this._openGoalDraft = null;
+      if (goalDraft) {
+        const groupId = this._openGoalDraft?.changeGroupId || this._changeGroups.at(-1)?.id;
+        this._changeGroups = this._changeGroups.map(group => group.id === groupId
+          ? {...group, addedToChanges: true, draft: structuredClone(this._openGoalDraft || {})} : group);
+        this._openGoalDraft = null;
+      }
       if (next) {
         this._startSuggestion(next);
         this._draft = {...this._draft, suggestionQueue: queue};
       }
       this.requestUpdate();
       if (goalDraft && !next &&
-        !(this._setupActive && this._setupStep === 'automations')) this._navigate('automations');
+        !(this._setupActive && this._setupStep === 'automations')) this._openChanges();
     } catch { this._validationUnavailable = true; }
   }
 
@@ -2188,6 +2388,7 @@ class HeimaV3Panel extends LitElement {
   }
 
   async _stageGroupCreate() {
+    this._draftGroupId();
     const {payload, groupBaseId, memberNames} = this._draft;
     const goalDraft = Boolean(this._draft.goalLabel);
     if (!groupBaseId || !payload.group_label) {
@@ -2210,15 +2411,21 @@ class HeimaV3Panel extends LitElement {
         if (response.errors.length) { this._errors = response.errors; return; }
       }
       this._edits = edits;
+      this._recordChangeGroup(this._draft.changeGroupId, editsToStage, {section: 'automations'});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
       this._draft = null;
-      if (goalDraft) this._openGoalDraft = null;
+      if (goalDraft) {
+        const groupId = this._openGoalDraft?.changeGroupId || this._draft?.changeGroupId;
+        this._changeGroups = this._changeGroups.map(group => group.id === groupId
+          ? {...group, addedToChanges: true, draft: structuredClone(this._openGoalDraft || this._draft)} : group);
+        this._openGoalDraft = null;
+      }
       this._errors = [];
       this.requestUpdate();
       if (goalDraft && !(this._setupActive && this._setupStep === 'automations'))
-        this._navigate('automations');
+        this._openChanges();
     } catch { this._validationUnavailable = true; }
   }
 
@@ -2234,6 +2441,11 @@ class HeimaV3Panel extends LitElement {
       this._errors = response.errors;
       if (response.errors.length) return;
       this._edits = edits;
+      const group = this._changeGroups.find(item => item.type === 'reaction_group' &&
+        item.groupKey === `reaction:${this._selected.object_id}`) || this._newChangeGroup('object', {
+        objectKind: 'reaction', objectId: this._selected.object_id, section: 'automations'});
+      this._recordChangeGroup(typeof group === 'string' ? group : group.id, [edit], {
+        objectKind: 'reaction', objectId: this._selected.object_id, section: 'automations'});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -2255,6 +2467,13 @@ class HeimaV3Panel extends LitElement {
         if (response.errors.length) { this._errors = response.errors; return; }
       }
       this._edits = edits;
+      const groupId = this._changeGroups.find(item => item.type === 'reaction_group' &&
+        item.groupKey === group.key)?.id || this._newChangeGroup('reaction_group', {
+        groupKey: group.key, objectKind: 'reaction', objectId: group.members[0]?.reaction_id,
+        section: 'automations', label: group.label});
+      this._recordChangeGroup(groupId, editsToStage, {groupKey: group.key,
+        objectKind: 'reaction', objectId: group.members[0]?.reaction_id,
+        section: 'automations', label: group.label});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -2279,6 +2498,13 @@ class HeimaV3Panel extends LitElement {
         if (response.errors.length) { this._errors = response.errors; return; }
       }
       this._edits = edits;
+      const groupId = this._changeGroups.find(item => item.type === 'reaction_group' &&
+        item.groupKey === group.key)?.id || this._newChangeGroup('reaction_group', {
+        groupKey: group.key, objectKind: 'reaction', objectId: group.members[0]?.reaction_id,
+        section: 'automations', label: group.label});
+      this._recordChangeGroup(groupId, editsToStage, {groupKey: group.key,
+        objectKind: 'reaction', objectId: group.members[0]?.reaction_id,
+        section: 'automations', label: group.label});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -2298,6 +2524,9 @@ class HeimaV3Panel extends LitElement {
       this._errors = response.errors;
       if (response.errors.length) return;
       this._edits = edits;
+      const groupId = this._newChangeGroup('remove', {objectKind: edit.object_kind,
+        objectId: edit.object_id, section: this._address.section});
+      this._recordChangeGroup(groupId, [edit]);
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -2307,11 +2536,12 @@ class HeimaV3Panel extends LitElement {
 
   _discardEdit(edit) {
     this._edits = discardEdit(this._edits, edit);
-    this._conflicts = this._conflicts.filter(item => item.edit !== edit);
+    this._conflicts = (this._conflicts || []).filter(item => item.edit !== edit);
     if (!this._conflicts.length) this._changeError = null;
     this._preview = null;
     this._operationId = null;
     this.requestUpdate();
+    if (this._address?.section === 'changes' && this._edits.length) void this._previewChanges();
   }
 
   async _editStagedAdd(edit) {
@@ -2332,9 +2562,15 @@ class HeimaV3Panel extends LitElement {
     }
     const descriptor = this._descriptors.find(item =>
       item.reaction_descriptor_id === edit.payload?.reaction_descriptor_id) || null;
-    this._draft = {kind: edit.object_kind, id: edit.object_id,
+    const group = this._changeGroups?.find(item => (item.editKeys || []).includes(changeEditKey(edit)));
+    const draft = {kind: edit.object_kind, id: edit.object_id,
       payload: structuredClone(edit.payload), descriptor, schema};
+    if (group) draft.changeGroupId = group.id;
     this._discardEdit(edit);
+    if (this._address?.section === 'changes') {
+      this._navigate(group?.section || this._sectionForKind(edit.object_kind));
+    }
+    this._draft = draft;
     this._revealDraft();
     this._loadDraftNeed();
   }
@@ -2364,6 +2600,9 @@ class HeimaV3Panel extends LitElement {
     this._busyChange = true;
     this._changeError = null;
     try {
+      const groupId = this._changeGroups.find(item => item.type === 'adoptions')?.id ||
+        this._newChangeGroup('adoptions', {section: 'automations'});
+      const adoptedEdits = [];
       const objects = await Promise.all(reactionIds.map(object_id =>
         this.hass.callWS({type: 'heima/v3/objects/get', object_kind: 'reaction', object_id})));
       if (objects.some(result => result.composed_generation_id !== this._baseGeneration ||
@@ -2371,9 +2610,12 @@ class HeimaV3Panel extends LitElement {
         throw new Error('Reaction changed since the preview');
       }
       for (const result of objects) {
-        this._edits = putEdit(this._edits,
-          savedEdit(result.object, 'replace', result.object.definition));
+        const edit = savedEdit(result.object, 'replace', result.object.definition);
+        this._edits = putEdit(this._edits, edit);
+        adoptedEdits.push(edit);
       }
+      this._recordChangeGroup(groupId, adoptedEdits, {rowEdits: adoptedEdits.map(changeEditKey),
+        section: 'automations'});
       this._preview = null;
       this._operationId = null;
       this._busyChange = false;
@@ -2417,9 +2659,10 @@ class HeimaV3Panel extends LitElement {
         impact_fingerprint: reviewedFingerprint(this._preview),
         operation_id: this._operationId});
       this._edits = [];
+      this._changeGroups = [];
+      this._changeKeptEdits = [];
       this._openGoalDraft = null;
       if (this._draft?.goalLabel) this._draft = null;
-      this._showChanges = false;
       this._preview = null;
       this._conflicts = [];
       this._operationId = null;
@@ -2435,55 +2678,180 @@ class HeimaV3Panel extends LitElement {
     } finally { this._busyChange = false; this.requestUpdate(); }
   }
 
-  _renderChanges() {
+  _renderChangesLink() {
     if (!this._edits.length) return '';
+    return html`<ha-button class="change-summary" @click=${() => this._openChanges()}>
+      ${this._t('review_changes', {count: this._edits.length})}</ha-button>`;
+  }
+
+  _changeVerb(operation) {
+    return operation === 'add' ? this._t('new_change')
+      : operation === 'remove' ? this._t('remove_change') : this._t('change_change');
+  }
+
+  _effectiveEditName(edit) {
+    const saved = (this._items?.[edit.object_kind] || []).find(item =>
+      item.object_id === edit.object_id);
+    const name = this._objectName(edit.object_kind, edit.payload || saved?.definition, '');
+    if (name) return name;
+    if (edit.object_kind === 'reaction') {
+      const descriptor = (this._descriptors || []).find(item =>
+        item.reaction_descriptor_id === edit.payload?.reaction_descriptor_id);
+      if (descriptor?.label_key) return this._t(descriptor.label_key);
+    }
+    return this._t(`kind.${edit.object_kind}`);
+  }
+
+  _schemaFieldFor(kind, path) {
+    const fields = this._formSchemas[kind]?.fields || [];
+    const parts = path.split('/').filter(Boolean);
+    let name = parts.at(-1);
+    const arrayItem = /^\d+$/.test(name || '');
+    if (arrayItem) name = parts.at(-2);
+    const visit = rows => (rows || []).flatMap(field => [field,
+      ...visit(field.item_fields), ...visit(field.variants?.flatMap(item => item.fields || []))]);
+    const field = visit(fields).find(item =>
+      item.field_path?.split('/').filter(Boolean).at(-1) === name);
+    if (arrayItem && field?.widget === 'list') return field.item_fields?.find(item =>
+      item.field_path === '') || field.item_fields?.[0] || field;
+    return field;
+  }
+
+  _changeFieldLabel(path) {
+    const parts = path.split('/').filter(Boolean);
+    let name = parts.at(-1);
+    if (/^\d+$/.test(name || '')) name = parts.at(-2);
+    return this._t(`field.${name || ''}`);
+  }
+
+  _changeValue(kind, path, value) {
+    if (value === null || value === undefined) return this._t('empty_value');
+    const field = this._schemaFieldFor(kind, path);
+    if (field?.widget === 'location' || path.endsWith('/where') || path.endsWith('/subject'))
+      return locationLabel(value, (refKind, id) => this._objectName(refKind,
+        (this._items[refKind] || []).find(item => item.object_id === id)?.definition, id),
+      key => this._t(key), this.hass?.locale?.language || 'en');
+    if (Array.isArray(value)) return value.map((item, index) =>
+      this._changeValue(kind, `${path}/${index}`, item)).join(', ');
+    if (typeof value === 'object') {
+      const parts = Object.entries(value).map(([key, item]) =>
+        `${this._t(`field.${key}`)}: ${this._changeValue(kind, `${path}/${key}`, item)}`);
+      return parts.join(', ');
+    }
+    if (field?.widget === 'choice') {
+      if (field.reference) return referenceLabel(field, value,
+        path.split('/').filter(Boolean).at(-1), this._items, this._edits,
+        key => this._t(key), this.hass?.locale?.language || 'en',
+        (refKind, definition) => this._objectName(refKind, definition, ''));
+      const choices = field.choices || [];
+      const index = choices.findIndex((choice, i) => choice === value ||
+        field.choice_values?.[i]?.[''] === value);
+      if (index >= 0) return this._t(`choice.${path.split('/').filter(Boolean).at(-1)}.${value}`) ||
+        this._t(choices[index]) || String(value);
+    }
+    if (typeof value === 'boolean') return this._t(value ? 'yes' : 'no');
+    return String(value);
+  }
+
+  _leafValueRows(kind, value, prefix = '') {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return Object.entries(value).flatMap(([key, item]) =>
+        this._leafValueRows(kind, item, `${prefix}/${key}`));
+    if (Array.isArray(value)) return value.flatMap((item, index) =>
+      this._leafValueRows(kind, item, `${prefix}/${index}`));
+    return [{path: prefix, label: this._changeFieldLabel(prefix) || this._t(`kind.${kind}`),
+      value: this._changeValue(kind, prefix, value)}];
+  }
+
+  _conflictRows(edit, current) {
+    if (!current) return [];
+    const oldRows = new Map(this._leafValueRows(edit.object_kind, current.definition)
+      .map(row => [row.path, row]));
+    const newRows = new Map(this._leafValueRows(edit.object_kind, edit.payload)
+      .map(row => [row.path, row]));
+    return [...new Set([...oldRows.keys(), ...newRows.keys()])].filter(path =>
+      oldRows.get(path)?.value !== newRows.get(path)?.value).map(path => ({
+      label: this._changeFieldLabel(path),
+      current: oldRows.get(path)?.value ?? this._t('empty_value'),
+      edited: newRows.get(path)?.value ?? this._t('empty_value')}));
+  }
+
+  _renderChangeSetPage() {
+    if (!this._edits.length) return html`<div class="empty"><p>${this._t('no_staged_changes')}</p></div>`;
     const preview = this._preview;
-    return html`<ha-card class="change-set" aria-label=${this._t('change_set')}>
+    const groups = (this._changeGroups || []).map(group => ({...group,
+      edits: editsForGroup(this._edits, group)})).filter(group => group.edits.length);
+    return html`<section class="change-set" aria-label=${this._t('change_set')}>
+      ${this._goalPrompt ? this._renderGoalPrompt() : ''}
       ${this._openGoalDraft ? html`<p role="status">${this._t('goal_apply_draft_warning')}</p>` : ''}
-      <ha-button class="change-summary" aria-expanded=${String(this._showChanges)}
-        @click=${() => { this._showChanges = !this._showChanges; }}>
-        ${this._t('review_changes', {count: this._edits.length})}</ha-button>
-      ${this._showChanges ? html`
-      <ul class="rows">${this._edits.map(edit => html`<li class="row">
-        <span class="nm">${this._t(`operation.${edit.operation}`)} ${this._t(`kind.${edit.object_kind}`)}
-          <code>${edit.object_id}</code></span>
-        ${edit.operation === 'add' ? html`<ha-button @click=${() => this._editStagedAdd(edit)}>
-          ${this._t('edit_again')}</ha-button>` : ''}
-        <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</ha-button>
-      </li>`)}</ul>
-      <ha-button ?disabled=${this._busyChange || !!this._conflicts.length}
-        @click=${() => this._previewChanges()}>${this._t('preview_changes')}</ha-button>
+      ${this._changeKeptEdits?.length ? html`<p role="status">${this._t('change_kept_edits',
+        {names: this._changeKeptEdits.join(', ')})}</p>` : ''}
+      <div class="change-groups">${groups.map(group => {
+        const title = group.type === 'goal' ? this._t('change_group_goal', {name:
+          group.draft?.goalLabel || this._t('kind.reaction')})
+          : group.type === 'adoptions' ? this._t('change_group_adoptions')
+            : group.type === 'reaction_group' ? this._t('change_group_reaction', {name: group.label ||
+              this._effectiveEditName(group.edits[0])})
+              : group.type === 'remove' ? this._t('change_group_remove')
+                : group.type === 'batch' ? this._t('change_group_batch')
+                  : this._t('change_group_object', {name: this._effectiveEditName(group.edits[0])});
+        const rows = group.edits.map(edit => {
+          const change = (preview?.changes || []).find(item =>
+            item.object_kind === edit.object_kind && item.object_id === edit.object_id);
+          return html`<li class="row">
+          <span class="nm">${this._changeVerb(edit.operation)} ${this._t(`kind.${edit.object_kind}`)}
+            ${this._effectiveEditName(edit)}</span>
+          ${edit.operation === 'replace' ? html`<ul class="change-fields">${(change?.fields || [])
+            .map(field => html`<li>${this._changeFieldLabel(field.field_path)}:
+              ${this._changeValue(edit.object_kind, field.field_path, field.old)} →
+              ${this._changeValue(edit.object_kind, field.field_path, field.new)}</li>`)}</ul>` : ''}
+          ${group.type === 'batch' || group.type === 'adoptions' ? html`<ha-button
+            @click=${() => this._reopenChangeGroup({...group, editKeys: [changeEditKey(edit)]})}
+            >${this._t('reopen_change')}</ha-button>` : ''}
+        </li>`;});
+        return html`<article class="change-group"><h3>${title}</h3><ul class="rows">${rows}</ul>
+          <div class="actions">
+            ${group.type !== 'batch' && group.type !== 'adoptions' ? html`<ha-button
+              @click=${() => this._reopenChangeGroup(group)}>${this._t('reopen_change')}</ha-button>` : ''}
+            <ha-button @click=${() => this._discardChangeGroup(group)}>${this._t('discard_change')}</ha-button>
+          </div></article>`;
+      })}</div>
       ${this._changeError ? html`<p role="alert">${this._t(this._changeError)}</p>` : ''}
-      ${this._conflicts.map(({edit, current}) => html`<p role="alert">
-        ${this._t('edit_conflict', {kind: this._t(`kind.${edit.object_kind}`), id: edit.object_id})}
-        ${current ? this._t('current_definition', {value: JSON.stringify(current.definition)}) : this._t('object_removed')}
-        ${edit.operation === 'add' ? html`<ha-button @click=${() => this._editStagedAdd(edit)}>
-          ${this._t('edit_again')}</ha-button>` : ''}
-        <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</ha-button></p>`)}
+      ${(this._conflicts || []).map(({edit, current}) => html`<section class="change-conflict" role="alert">
+        <h3>${this._t('edit_conflict', {kind: this._t(`kind.${edit.object_kind}`),
+          name: this._effectiveEditName(edit)})}</h3>
+        ${current ? html`<ul>${this._conflictRows(edit, current).map(row => html`<li>
+          ${row.label}: ${this._t('current_value', {value: row.current})} ·
+          ${this._t('edited_value', {value: row.edited})}</li>`)}</ul>` : html`<p>${this._t('object_removed')}</p>`}
+        ${edit.operation === 'add' ? html`<ha-button @click=${() => this._editStagedAdd(edit)}>${this._t('reopen_change')}</ha-button>` : ''}
+        <ha-button @click=${() => this._discardEdit(edit)}>${this._t('discard_change')}</ha-button></section>`)}
       ${preview ? html`<div class="preview">
         <section><h3>${this._t('what_changes')}</h3>
-          ${(preview.changes || []).map(change => html`<article><strong>${this._t(`kind.${change.object_kind}`)} ${change.object_id}</strong>
-            <span>${this._t(`operation.${change.operation}`)}</span>
+          ${(preview.changes || []).map(change => {
+            const edit = this._edits.find(item => item.object_kind === change.object_kind &&
+              item.object_id === change.object_id);
+            return html`<article><strong>${this._changeVerb(change.operation)}
+            ${this._t(`kind.${change.object_kind}`)} ${this._effectiveEditName(edit || change)}</strong>
             ${change.operation === 'replace' && !change.fields.length
               ? html`<p>${this._t('preview_no_field_change')}</p>`
-              : html`<ul>${change.fields.map(field => html`<li>${field.field_path}:
-                ${JSON.stringify(field.old)} → ${JSON.stringify(field.new)}</li>`)}</ul>`}
+              : html`<ul>${change.fields.map(field => html`<li>${this._changeFieldLabel(field.field_path)}:
+                ${this._changeValue(change.object_kind, field.field_path, field.old)} →
+                ${this._changeValue(change.object_kind, field.field_path, field.new)}</li>`)}</ul>`}
             ${change.object_kind === 'reaction' && change.operation === 'replace'
-              ? html`<p>${this._t('reaction_adopted_trial', {id: change.object_id})}</p>` : ''}
-          </article>`)}</section>
+              ? html`<p>${this._t('reaction_adopted_trial')}</p>` : ''}
+          </article>`;})}</section>
         <section><h3>${this._t('house_effects')}</h3>
           ${preview.impact?.entries.length ? html`${(() => {
             const adoptable = adoptableReactionIds(preview.impact.entries, this._reactionItems);
             return html`${preview.impact.entries.map(entry => {
               const canAdopt = adoptable.includes(entry.consumer_id);
-              return html`<p>
-              ${this._t(canAdopt ? `impact.${entry.classification}_reaction`
+              return html`<p>${this._t(canAdopt ? `impact.${entry.classification}_reaction`
                 : `impact.${entry.classification}`, {id: entry.consumer_id})}
-              ${canAdopt ? html`<ha-button ?disabled=${this._busyChange}
-                @click=${() => this._adoptReactions([entry.consumer_id])}>${this._t('adopt_change')}</ha-button>` : ''}
-            <ha-button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}>
-              ${this._t('open_related')}</ha-button></p>`;
-            })}${adoptable.length > 0 ? html`<ha-button ?disabled=${this._busyChange}
+                ${canAdopt ? html`<ha-button ?disabled=${this._busyChange}
+                  @click=${() => this._adoptReactions([entry.consumer_id])}>${this._t('adopt_change')}</ha-button>` : ''}
+                <ha-button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}
+                  >${this._t('open_related')}</ha-button></p>`;
+            })}${adoptable.length ? html`<ha-button ?disabled=${this._busyChange}
               @click=${() => this._adoptReactions(adoptable)}>${this._t('adopt_all')}</ha-button>` : ''}`;
           })()}` : html`<p class="hint">${this._t('no_effects')}</p>`}</section>
         <section><h3>${this._t('blocking_errors')}</h3>
@@ -2491,12 +2859,14 @@ class HeimaV3Panel extends LitElement {
             ${error.params?.reference_kind === 'household_consent_authority'
               ? html`${this._t('remove_consent_authority_first', {id: error.object_id})}
                 <ha-button @click=${() => this._navigate('people')}>${this._t('open_related')}</ha-button>`
-              : html`${this._errorObject(error)} ${this._errorText(error)}`}
-            ${error.field_path || ''}</p>`) : html`<p class="ok-item">${this._t('no_errors')}</p>`}</section>
-        <ha-button class="primary" ?disabled=${this._busyChange || !previewReady(preview)}
-          @click=${() => this._applyChanges()}>${this._t('apply_changes')}</ha-button>
-      </div>` : ''}` : ''}
-    </ha-card>`;
+              : html`${this._errorObject(error)} ${this._errorText(error)}`}</p>`)
+            : html`<p class="ok-item">${this._t('no_errors')}</p>`}</section>
+        <div class="actions"><ha-button class="outlined" ?disabled=${this._busyChange}
+          @click=${() => this._discardAllChanges()}>${this._t('discard_all')}</ha-button>
+          <ha-button class="primary" ?disabled=${this._busyChange || !previewReady(preview) ||
+            !!(this._conflicts || []).length} @click=${() => this._applyChanges()}>${this._t('apply_changes')}</ha-button></div>
+      </div>` : html`<p class="hint">${this._t('loading')}</p>`}
+    </section>`;
   }
 
   // The object whose form shows the errors; others keep their own reference (Layer 8 §6.3).
@@ -3457,8 +3827,10 @@ class HeimaV3Panel extends LitElement {
   _renderGoalPrompt() {
     if (!this._goalPrompt) return '';
     return html`<section role="dialog" aria-modal="true"><p>${this._t(
-      this._goalPrompt.kind === 'reopen' ? 'goal_open_prompt' : 'goal_switch_prompt')}</p>
-      ${this._goalPrompt.kind === 'reopen' ? html`<ha-button class="primary"
+      this._goalPrompt.kind === 'reopen' ? 'goal_open_prompt'
+        : this._goalPrompt.kind === 'reopen_group' ? 'goal_reopen_group_prompt'
+          : 'goal_switch_prompt')}</p>
+      ${['reopen', 'reopen_group'].includes(this._goalPrompt.kind) ? html`<ha-button class="primary"
         @click=${() => this._reopenGoal()}>${this._t('goal_reopen')}</ha-button>` : ''}
       <ha-button @click=${() => this._confirmGoalPrompt()}>${this._t('goal_discard')}</ha-button>
       <ha-button @click=${() => { this._goalPrompt = null; }}>${this._t('goal_cancel')}</ha-button>
@@ -3540,6 +3912,8 @@ class HeimaV3Panel extends LitElement {
       } catch { this._validationUnavailable = true; return; }
       this._edits = edits;
       this._draft = {...this._draft, stagedEditKeys: [...stagedEditKeys]};
+      this._recordChangeGroup(this._draft.changeGroupId, edits.filter(edit =>
+        stagedEditKeys.has(this._goalEditKey(edit))), {draft: structuredClone(this._draft)});
       this._openGoalDraft = this._draft;
     }
     this._goalStep += 1;
@@ -4145,7 +4519,7 @@ class HeimaV3Panel extends LitElement {
           }}>${this._t('system_health')}</a>` : ''}
         ${banner === 'panel_outdated' ? html`<ha-button @click=${() => window.location.reload()}>
           ${this._t('reload_page')}</ha-button>` : ''}</div>` : ''}
-      ${isAdmin ? this._renderChanges() : ''}
+      ${isAdmin ? this._renderChangesLink() : ''}
       <div class="layout"><main>
         <h2>${this._t(section)}</h2>
         ${this._actionError && !this._pendingAction ? html`<p role="alert">${this._t('action_rejected',
@@ -4155,7 +4529,8 @@ class HeimaV3Panel extends LitElement {
             {step: this._t(section), order: setupSections.indexOf(section) + 1})}</div>` : ''}
         ${section !== 'system' && this._readError ? html`<p role="alert">${this._t('load_error')}
           <ha-button @click=${() => this._loadPanelReads()}>${this._t('retry')}</ha-button></p>` : ''}
-        ${this._hasPage(isAdmin) ? html`<ha-card class="form-card">${this._renderPage()}</ha-card>`
+        ${isAdmin && section === 'changes' ? this._renderChangeSetPage()
+          : this._hasPage(isAdmin) ? html`<ha-card class="form-card">${this._renderPage()}</ha-card>`
           : isAdmin && section === 'system' ? html`
           <nav><ha-button @click=${() => this._navigate('system', 'health')}>${this._t('system_health')}</ha-button>
             <ha-button @click=${() => this._navigate('system', 'info')}>${this._t('system_info')}</ha-button></nav>
@@ -4252,6 +4627,12 @@ class HeimaV3Panel extends LitElement {
     .action-dialog h2, .action-dialog p { margin:0; }
     .toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:11; max-width:calc(100% - 32px); padding:8px 14px; border-radius:8px; background:var(--primary-text-color); color:var(--card-background-color); font-size:.85rem; }
     .change-set .actions, .change-set > ha-button { margin-top:8px; }
+    .change-group, .change-conflict { border-bottom:1px solid var(--divider-color); padding:8px 0; }
+    .change-group h3, .change-conflict h3 { margin:.4em 0; }
+    .change-fields { width:100%; padding-left:22px; color:var(--secondary-text-color); }
+    @media(max-width:600px) { .change-summary { position:fixed; z-index:8; left:0; bottom:0;
+      width:100%; margin:0; padding:12px 16px; border-radius:0; box-shadow:0 -2px 10px rgba(0,0,0,.18); }
+      .app { padding-bottom:70px; } }
     .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
     .preview ul { padding-left:20px; }

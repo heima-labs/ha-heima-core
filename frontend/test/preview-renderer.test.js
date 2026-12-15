@@ -20,8 +20,9 @@ test('empty replace preview states that no field changes', () => {
   panel._preview = {changes: [{operation: 'replace', object_kind: 'sensor',
     object_id: 'presenza_cucina', fields: []}], impact: {entries: []}, errors: []};
   panel._showChanges = true;
-  const rendered = textOf(panel._renderChanges());
-  assert.match(rendered, /Sensor presenza_cucina.*Replace.*No field changes\./);
+  panel._changeGroups = [{id: 'object', type: 'object', editKeys: ['undefined\0sensor\0presenza_cucina']}];
+  const rendered = textOf(panel._renderChangeSetPage());
+  assert.match(rendered, /Change Sensor.*No field changes\./);
   panel.hass.locale.language = 'it';
-  assert.match(textOf(panel._renderChanges()), /Nessun campo cambia\./);
+  assert.match(textOf(panel._renderChangeSetPage()), /Nessun campo cambia\./);
 });

@@ -72,6 +72,7 @@ def _room_change_set():
 
 
 @pytest.mark.spec("CA4-239/S8")
+@pytest.mark.spec("CA4-245/S46")
 @pytest.mark.asyncio
 async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     monkeypatch,
@@ -107,6 +108,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     assert admin.results[1] == (
         3,
         {
+            "changes": [],
             "errors": [
                 {
                     "owner_layer": "layer2",
@@ -116,7 +118,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
                     "code": "invalid_type",
                     "params": {},
                 }
-            ]
+            ],
         },
     )
 
@@ -129,10 +131,12 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     two_rooms["edits"].append(other)
     await api.handler(hass, admin, {"id": 4, "change_set": two_rooms})
     assert admin.results[2][1]["errors"][0]["object_id"] == "study"
+    assert [change["object_id"] for change in admin.results[2][1]["changes"]] == ["living"]
 
     two_rooms["edits"][0]["payload"]["floor"] = True
     await api.handler(hass, admin, {"id": 6, "change_set": two_rooms})
     assert admin.results[3][1] == {
+        "changes": [],
         "errors": [
             {
                 "owner_layer": "layer2",
@@ -150,7 +154,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
                 "code": "invalid_type",
                 "params": {},
             },
-        ]
+        ],
     }
     two_rooms["edits"][0]["payload"]["floor"] = 0
 
@@ -168,6 +172,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
             "params": {"reference_kind": "ha_area"},
         }
     ]
+    assert [change["object_id"] for change in admin.results[4][1]["changes"]] == ["living"]
 
     user = _Connection(admin=False)
     await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
@@ -261,7 +266,7 @@ async def test_preview_omits_reference_error_caused_by_failed_edit(
     assert admin.results == [
         (
             11,
-            {"errors": expected_errors},
+            {"changes": [], "errors": expected_errors},
         )
     ]
 

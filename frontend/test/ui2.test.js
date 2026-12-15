@@ -53,18 +53,21 @@ test('CA4-243/V4: configured automation cards group by Room name', () => {
   assert.doesNotMatch(view, /<h4>kitchen<\/h4>/);
 });
 
-test('CA4-243/S5: two edits start as one review line and reveal list and Preview', () => {
+test('CA4-245/S21: two edits show one link to the change set page', () => {
   const instance = panel();
-  instance._edits = ['first', 'second'].map(object_id =>
-    ({object_kind: 'sensor', object_id, operation: 'add'}));
-  const closed = markup(instance._renderChanges());
+  instance._edits = ['First sensor', 'Second sensor'].map(display_name =>
+    ({owner_layer: 'layer2', object_kind: 'sensor', object_id: display_name,
+      operation: 'add', payload: {display_name}}));
+  const closed = markup(instance._renderChangesLink());
   assert.match(closed, /Review changes \(2\)/);
   assert.doesNotMatch(closed, /Preview|<li/);
-  instance._showChanges = true;
-  const open = markup(instance._renderChanges());
-  assert.match(open, /first/);
-  assert.match(open, /second/);
-  assert.match(open, /Preview/);
+  instance._changeGroups = [{id: 'batch', type: 'batch',
+    editKeys: instance._edits.map(edit => `${edit.owner_layer}\0${edit.object_kind}\0${edit.object_id}`)}];
+  instance._preview = {changes: [], impact: {entries: []}, errors: []};
+  const page = markup(instance._renderChangeSetPage());
+  assert.match(page, /First sensor/);
+  assert.match(page, /Second sensor/);
+  assert.doesNotMatch(page, /Preview changes/);
 });
 
 test('CA4-243/S7: no selection means no details column', () => {

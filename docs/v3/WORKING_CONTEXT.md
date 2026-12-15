@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `cb767495`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `e16923b3`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -151,24 +151,34 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — GC-1c-FIX, complete (2026-12-15)
+## Current slice — NAV-4, complete (2026-12-15)
 
-Base `c04fc78e`, planning `cb767495`. Moved slot and attribute tables to
-`layer2_source_tables.py`; prefill uses the row named by `template_id`; added the
-CA4-248 second-row regression and CA4-209/S9 precipitation rejection marker.
-Gate: 6,600 passed, 2 skipped; Ruff, mypy, economy and diff checks passed.
-Coverage INFO: CA4-248 S2/S9 and CA4-209 S2/S3/S5/S6/S8/S10/S12/S13/S14/S15/S17/S18
-remain uncovered outside this slice. Mutmut exempt per C-08: qualifier changes
-only its import; prefill is suggestion logic. No open spec question or decision.
-Unrelated untracked audit files and avatar assets remain untouched. Next: start
-the next slice in a new session with `v3-slice-start`.
+Base `868d9012`, planning `e16923b3`. Model: GPT-6 Luna High (developer choice).
+Files: panel/change-set modules, EN/IT locales, built frontend and record, preview
+adapter, Node/Python/e2e tests, CA4 reconciliation and this handoff. Replaced the
+inline card with admin `/heima/changes`, session-only flow groups, Reopen/Discard,
+house-word rows, automatic preview, mobile review bar and preview failure
+`changes`. Node: 311 passed; build passed; focused Python: 7 passed. V3 gate:
+6,600 passed, 2 skipped; Ruff, mypy, economy, diff and compound-decision checks
+passed. Coverage INFO: CA4-245 S1–S10, S12–S14, S16–S18, S20, S25–S27, S29–S30,
+S33–S38 and S40 are prior-slice/out-of-scope; S11, S15, S21–S24, S28, S31–S32
+and S42–S45/S47 have Node tests not included by the Python coverage collector.
+CA4-239 S5–S7/S10 are outside this preview field slice. C-09 lists zero compound
+decisions. C-08 mutmut exempt: presentation and preview adapter field only. E2E
+not run per prompt; launcher runs it separately. No open spec question. Next:
+commit this verified slice with DCO sign-off; start NAV-5 in a new session.
+Unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/` remain untouched.
 
-Spec digest: L2 §3.4 attribute rows use `AttributeReadBinding`, declared attribute
-unit and slot prefill ids. CA4-248: `layer2.attribute.<domain>.<attribute>` and
-`PurposeTemplate.slot`; no row entity suggestion. L5 §3.2 and L2 §3.4 accept
-casa weather.wind_speed for wind reading and above wind hazard. L8 §6.6:
-inapplicable prefill fails `template_not_applicable`; CA4-221 casa outdoor label
-applies only to environmental drafts. No open spec question.
+Spec digest: planning `e16923b3`, Layer 8 §5.1 admin `/heima/changes`; §5.3
+fixed mobile Review bar; §5.6 V5 flow groups, shared edit discard, Reopen,
+Effects/Blocking errors, Apply and Discard all. Amendment 14 §5.6 V5: S42 goal
+switch prompt, S43 Adoptions, S44 multi-row reopen, S45 Reaction group/remove.
+§5.6 V3: add-to-changes route, first start returns to goals, goal Reopen at first
+incomplete step or Review. §5.6 V5 Words of the house and §6.6 Labels: no ids or
+JSON; changed leaf fields; conflicts show current/edit leaf values. §6.3 all
+failing edits returns successful candidate `changes`; failed edits have errors
+without field diffs. No new websocket message or persisted state.
 
 ## Relevant decisions and limits
 

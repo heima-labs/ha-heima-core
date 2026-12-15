@@ -87,7 +87,6 @@ test.describe('clean HA panel', () => {
     await select(page, 'field.enclosure', label('choice.enclosure.interior'));
     await button(page, 'stage_add').click();
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
-    await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
     await expect(page.getByRole('button', {name: 'Kitchen', exact: true})).toBeVisible();
@@ -148,7 +147,6 @@ test.describe('clean HA panel', () => {
     await page.getByLabel(label('field.display_name')).fill('Kitchen light on');
     await button(page, 'stage_add').click();
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '4')}).click();
-    await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
     await expect(page.getByText(label('mode.notification_only'), {exact: true})).toBeVisible();
@@ -190,7 +188,6 @@ test.describe('clean HA panel', () => {
     await select(page, 'field.supports_actions', label('no'));
     await button(page, 'stage_add').click();
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
-    await button(page, 'preview_changes').click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
     await expect(page.getByRole('button', {name: 'e2e_resident'})).toBeVisible();
