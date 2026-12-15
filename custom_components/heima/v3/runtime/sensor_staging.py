@@ -15,6 +15,7 @@ from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
 from .calendar_interpretation import CalendarInterpretation
 from .cooking_heat_source_staging import validate_cooking_heat_source_contract
+from .layer2_source_tables import ATTRIBUTE_ROWS
 from .mapping_interpretation import NO_DEFAULT, MappingInterpretation
 from .numeric_interpretation import BucketInterpretation, NumericInterpretation
 from .person_state_interpretation import PersonStateInterpretation
@@ -236,8 +237,6 @@ WEATHER_GUARD_SLOTS = {"wind": "wind_speed", "precipitation": "precipitation"}
 
 def qualifying_weather_sensor(sensor: SensorDefinition, capability_id: str) -> bool:
     """Whether one casa Sensor has the direct reading shape for a weather guard."""
-    from .attribute_rows import ATTRIBUTE_ROWS
-
     if sensor.where != Location("casa"):
         return False
     if not isinstance(sensor.sensor_input.interpretation, NumericInterpretation):

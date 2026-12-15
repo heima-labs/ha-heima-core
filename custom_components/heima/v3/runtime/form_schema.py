@@ -23,13 +23,12 @@ from .actuator_staging import (
     ActuatorChannel,
     ActuatorDefaults,
 )
-from .attribute_rows import ATTRIBUTE_ROWS
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
 from .formula_registry import RegisteredFormula
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, WeightedQuorumStrategy
 from .layer2_definition_json import _KINDS, _kind
-from .layer2_suggestion_prefill import _ENVIRONMENTAL_SLOTS
+from .layer2_source_tables import ATTRIBUTE_ROWS, ENVIRONMENTAL_SLOTS
 from .layer6_recipient_staging import NotificationRecipient
 from .room_staging import Room
 from .sensor_staging import WEATHER_GUARD_SLOTS, SensorDefinition, qualifying_weather_sensor
@@ -993,7 +992,7 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
     cls = roots[kind]
     templates: tuple[PurposeTemplate, ...] = ()
     if kind == "sensor":
-        slots = sorted({slot for slot, _ in _ENVIRONMENTAL_SLOTS.values()})
+        slots = sorted({slot for slot, _ in ENVIRONMENTAL_SLOTS.values()})
         templates = (
             PurposeTemplate(
                 "layer2.occupancy_evidence",
@@ -1019,7 +1018,7 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
                         tuple(
                             sorted(
                                 cls
-                                for cls, (mapped, _) in _ENVIRONMENTAL_SLOTS.items()
+                                for cls, (mapped, _) in ENVIRONMENTAL_SLOTS.items()
                                 if mapped == slot
                             )
                         ),

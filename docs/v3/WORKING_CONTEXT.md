@@ -151,18 +151,17 @@ HEAD changes.
 - GC-1c: `weather.wind_speed` attribute row, declared-unit prefill and panel
   purpose template feed casa wind reading and hazard qualification.
 
-## Current slice — GC-1c, complete (2026-12-15)
+## Current slice — GC-1c-FIX, complete (2026-12-15)
 
-Base `ba98904e`, planning `cb767495`. Changed runtime row, prefill, schema,
-qualifier, suggestion dispatch, panel flow, locales and bundle; Python and Node
-contract tests cover the row. Full gate: 6,599 passed, two skipped; Ruff, mypy,
-economy and diff checks passed. Node: 302 passed; build passed. C-08: 25 selected,
-23 killed in run, one killed by focused follow-up, one equivalent for valid HA
-entity ids. C-09 MC/DC pairs: `test_weather_sensor_qualification_requires_casa_slot_measurement`.
-CA4-246 S10/S14 await descriptors; CA4-248 S2/S9 have Node tests, not counted by
-Python spec coverage. No open spec question or unresolved implementation decision.
-E2e not run per GC-1c instruction. Preserve unrelated untracked paths. Next:
-commit this slice with DCO, end session; start the next slice in a new chat.
+Base `c04fc78e`, planning `cb767495`. Moved slot and attribute tables to
+`layer2_source_tables.py`; prefill uses the row named by `template_id`; added the
+CA4-248 second-row regression and CA4-209/S9 precipitation rejection marker.
+Gate: 6,600 passed, 2 skipped; Ruff, mypy, economy and diff checks passed.
+Coverage INFO: CA4-248 S2/S9 and CA4-209 S2/S3/S5/S6/S8/S10/S12/S13/S14/S15/S17/S18
+remain uncovered outside this slice. Mutmut exempt per C-08: qualifier changes
+only its import; prefill is suggestion logic. No open spec question or decision.
+Unrelated untracked audit files and avatar assets remain untouched. Next: start
+the next slice in a new session with `v3-slice-start`.
 
 Spec digest: L2 §3.4 attribute rows use `AttributeReadBinding`, declared attribute
 unit and slot prefill ids. CA4-248: `layer2.attribute.<domain>.<attribute>` and

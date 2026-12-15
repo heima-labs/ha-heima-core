@@ -6,12 +6,17 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.runtime.attribute_rows import ATTRIBUTE_ROWS, _attribute_rows
 from custom_components.heima.v3.runtime.configuration_suggestions import (
     SuggestionGeneration,
     compute_configuration_suggestions,
     is_group_entity,
     template_prefill,
+)
+from custom_components.heima.v3.runtime.layer2_source_tables import (
+    ATTRIBUTE_ROWS,
+    ENVIRONMENTAL_SLOTS,
+    AttributeRow,
+    _attribute_rows,
 )
 from custom_components.heima.v3.runtime.layer2_suggestion_prefill import attribute_prefill
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
@@ -130,12 +135,34 @@ def test_attribute_row_identities_are_unique_and_closed():
 )
 def test_weather_wind_attribute_uses_slot_location_ids(location, taken, expected_id, expected_fact):
     entity = EntitySnapshot("weather.home", "weather", None, None, None, None, None)
-    item = attribute_prefill(entity, {"wind_speed_unit": "km/h"}, location, set(taken))
+    item = attribute_prefill(
+        entity,
+        ATTRIBUTE_ROWS[("weather", "wind_speed")],
+        {"wind_speed_unit": "km/h"},
+        location,
+        set(taken),
+    )
     assert item is not None
     assert item.definition["sensor_id"] == expected_id
     assert item.definition["fact_type"] == expected_fact
     assert item.definition["where"]["scope"] == ("casa" if location == "casa" else "room")
     assert item.required_decisions == ()
+
+
+@pytest.mark.spec("CA4-248/S1")
+def test_attribute_prefill_uses_the_template_row():
+    entity = EntitySnapshot("weather.home", "weather", None, None, None, None, None)
+    row = AttributeRow(
+        "weather",
+        "temperature",
+        "temperature",
+        "temperature_unit",
+        ENVIRONMENTAL_SLOTS["temperature"][1],
+    )
+    item = attribute_prefill(entity, row, {"temperature_unit": "°C"}, None, set())
+    assert item is not None
+    assert item.definition["binding"]["attribute"] == "temperature"
+    assert item.template_id == "layer2.attribute.weather.temperature"
 
 
 @pytest.mark.spec("CA4-215/S5")

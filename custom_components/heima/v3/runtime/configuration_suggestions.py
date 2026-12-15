@@ -8,6 +8,7 @@ from ..contracts.timing import Window
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorDefaults, ActuatorDefinition
 from .form_schema import form_schema
 from .layer2_definition_json import encode_layer2_definition
+from .layer2_source_tables import ATTRIBUTE_ROWS
 from .layer2_suggestion_prefill import (
     actuator_prefill,
     attribute_prefill,
@@ -143,11 +144,17 @@ def template_prefill(
     elif template_id.startswith("layer2.environmental."):
         prefill = environmental_prefill(entity, room_id, sensor_ids)
     elif template_id.startswith("layer2.attribute."):
+        attribute_row = next(
+            (row for row in ATTRIBUTE_ROWS.values() if row.template_id == template_id), None
+        )
+        if attribute_row is None:
+            return None
         state = next(
             (state for state in snapshot.states if state.entity_id == entity.entity_id), None
         )
         prefill = attribute_prefill(
             entity,
+            attribute_row,
             None if state is None else dict(state.attributes),
             room_id,
             sensor_ids,

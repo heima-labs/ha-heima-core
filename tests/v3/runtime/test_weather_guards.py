@@ -337,14 +337,12 @@ def test_weather_wind_row_depends_on_domain_not_entity_name(object_id):
 
 
 @pytest.mark.spec("CA4-248/S3")
-@pytest.mark.parametrize("change", ["room", "domain", "precipitation"])
+@pytest.mark.parametrize("change", ["room", "domain"])
 def test_weather_wind_attribute_qualification_rejects_wrong_scope_or_row(change):
     edit = _attribute_sensor(
         where=ROOM if change == "room" else CASA,
         domain="climate" if change == "domain" else "weather",
     )
-    if change == "precipitation":
-        edit["payload"]["fact_type"] = "environment.precipitation_reading"
     states = _attribute_states()
     if change == "domain":
         weather = states.get("weather.home")
@@ -352,10 +350,19 @@ def test_weather_wind_attribute_qualification_rejects_wrong_scope_or_row(change)
         states = SimpleNamespace(
             get=lambda entity: weather if entity == "climate.home" else prior.get(entity)
         )
-    change_set = _change_set("precipitation" if change == "precipitation" else "wind", sensor=edit)
+    change_set = _change_set("wind", sensor=edit)
     with pytest.raises(StagingFailure) as failure:
         _stage(change_set, states=states)
     assert failure.value.code == ("unknown_reference" if change == "room" else "invalid_value")
+
+
+@pytest.mark.spec("CA4-209/S9")
+def test_weather_wind_attribute_qualification_rejects_precipitation_row():
+    edit = _attribute_sensor(where=CASA, domain="weather")
+    edit["payload"]["fact_type"] = "environment.precipitation_reading"
+    with pytest.raises(StagingFailure) as failure:
+        _stage(_change_set("precipitation", sensor=edit), states=_attribute_states())
+    assert failure.value.code == "invalid_value"
 
 
 @pytest.mark.spec("CA4-248/S8")

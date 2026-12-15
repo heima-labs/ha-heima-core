@@ -5,6 +5,7 @@ from typing import Literal
 
 from ..contracts.timing import Window
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, CoreChannelBinding
+from .layer2_source_tables import ENVIRONMENTAL_SLOTS, AttributeRow
 from .suggestion_snapshot import EntitySnapshot
 
 
@@ -60,64 +61,8 @@ def next_prefill_id(base: str, taken: set[str]) -> str:
     return result
 
 
-# HA device class, slot and compatible source units. Identity units preserve the
-# HA reading; no conversion or indoor/outdoor meaning is inferred here.
-_ENVIRONMENTAL_SLOTS: dict[str, tuple[str, frozenset[str]]] = {
-    "temperature": ("temperature", frozenset({"°C", "°F", "K"})),
-    "humidity": ("relative_humidity", frozenset({"%"})),
-    "absolute_humidity": ("absolute_humidity", frozenset({"g/m³", "mg/m³"})),
-    "atmospheric_pressure": (
-        "pressure",
-        frozenset(
-            {
-                "Pa",
-                "hPa",
-                "kPa",
-                "mPa",
-                "cbar",
-                "mbar",
-                "bar",
-                "psi",
-                "inHg",
-                "inH₂O",
-                "mmHg",
-                "atm",
-            }
-        ),
-    ),
-    "pressure": (
-        "pressure",
-        frozenset(
-            {
-                "Pa",
-                "hPa",
-                "kPa",
-                "mPa",
-                "cbar",
-                "mbar",
-                "bar",
-                "psi",
-                "inHg",
-                "inH₂O",
-                "mmHg",
-                "atm",
-            }
-        ),
-    ),
-    "carbon_dioxide": ("carbon_dioxide", frozenset({"ppm"})),
-    "illuminance": ("illuminance", frozenset({"lx"})),
-    "irradiance": ("irradiance", frozenset({"W/m²", "BTU/(h⋅ft²)"})),
-    "pm25": ("pm25", frozenset({"μg/m³", "µg/m³"})),
-    "wind_speed": (
-        "wind",
-        frozenset({"mm/s", "in/s", "ft/s", "m/s", "m/min", "km/h", "mph", "kn", "Beaufort"}),
-    ),
-    "precipitation": ("precipitation", frozenset({"mm", "cm", "in"})),
-}
-
-
 def environmental_units() -> frozenset[str]:
-    return frozenset(unit for _, units in _ENVIRONMENTAL_SLOTS.values() for unit in units)
+    return frozenset(unit for _, units in ENVIRONMENTAL_SLOTS.values() for unit in units)
 
 
 def _where(room_id: str | None) -> dict[str, object] | None:
@@ -210,9 +155,9 @@ def boolean_state_prefill(entity: EntitySnapshot) -> EntityPrefill | None:
 def environmental_prefill(
     entity: EntitySnapshot, chosen_location: str | None, taken_sensor_ids: set[str]
 ) -> EntityPrefill | None:
-    if entity.domain != "sensor" or entity.device_class not in _ENVIRONMENTAL_SLOTS:
+    if entity.domain != "sensor" or entity.device_class not in ENVIRONMENTAL_SLOTS:
         return None
-    slot, units = _ENVIRONMENTAL_SLOTS[entity.device_class]
+    slot, units = ENVIRONMENTAL_SLOTS[entity.device_class]
     allowed_state_classes = (
         (None, "measurement", "total", "total_increasing")
         if entity.device_class == "precipitation"
@@ -258,15 +203,11 @@ def environmental_prefill(
 
 def attribute_prefill(
     entity: EntitySnapshot,
+    row: AttributeRow,
     attributes: dict[str, object] | None,
     chosen_location: str | None,
     taken_sensor_ids: set[str],
 ) -> EntityPrefill | None:
-    from .attribute_rows import ATTRIBUTE_ROWS
-
-    row = ATTRIBUTE_ROWS.get((entity.domain, "wind_speed"))
-    if row is None:
-        return None
     if attributes is None:
         return None
     unit = attributes.get(row.unit_attribute)
