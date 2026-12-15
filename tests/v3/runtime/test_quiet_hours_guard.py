@@ -110,11 +110,12 @@ def _change_set(
 )
 def test_quiet_hours_only_available_exact_false_passes(value, available, failed):
     plan = load_routine_plans(_stage(_change_set()).records[3])[0]
-    assert plan.action_guards[0].key.where == Location("casa")
+    key = state_identity_key("quiet_hours.active", Location("casa"))
+    assert key.where == Location("casa")
     fact = None if value == "MISSING" else _fact(value, available=available)
     assert (
         failed_action_guards(
-            plan, SimpleNamespace(current_layer2_facts={plan.action_guards[0].key: fact})
+            plan, SimpleNamespace(current_layer2_facts={key: fact}, semantic_claims={})
         )
         == failed
     )
@@ -163,8 +164,13 @@ def test_ambient_and_quiet_action_guards_share_ordered_evaluation():
         "ambient_dark",
         "quiet_hours.v1",
     )
-    facts = {plan.action_guards[0].key: _fact(False), plan.action_guards[1].key: _fact(True)}
-    assert failed_action_guards(plan, SimpleNamespace(current_layer2_facts=facts)) == (
+    facts = {
+        state_identity_key("room_signal.dark_living_dark", Location("casa")): _fact(False),
+        state_identity_key("quiet_hours.active", Location("casa")): _fact(True),
+    }
+    assert failed_action_guards(
+        plan, SimpleNamespace(current_layer2_facts=facts, semantic_claims={})
+    ) == (
         "ambient_dark",
         "quiet_hours.v1",
     )

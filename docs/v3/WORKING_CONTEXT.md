@@ -147,31 +147,30 @@ HEAD changes.
 - GC-1b2: casa `security.alarm_mode` Sensor rules, Layer-3 exclusion and fixed
   `opening_security` guard across staging, admission, impacts and panel.
 
-## Current slice — GC-1b2, complete (2026-12-15)
+## Current slice — GC-1b2-FIX, complete (2026-12-15)
 
-Base `04617c56`, planning `3ace0441`. Implemented the Layer-2 alarm Sensor
-contract and Fusion exclusion, Layer-3 FactSlot exclusion, fixed opening guard,
-admission evaluator, successor/bootstrap impact and Layer-8 pending binding.
-Changed runtime, panel source and bundle, locales, Python/Node tests and this
-handoff. Focused Python: 55 passed; Node: 298 passed; panel build passed.
-Final full gate: 6,574 passed, 2 skipped; Ruff, mypy, economy and diff checks
-passed. CA4-246 coverage: S10/S14 await descriptors. Scoped mutmut: 136 killed, 7 equivalent
-survivors; the targeted in-mutants test failure is recorded in
-`testing/GC1B2_MUTATION_LIMITS.md`; the same test passes outside mutants.
-`npm run e2e` not run as directed. No open spec question. Preserve unrelated
-untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/` and
-planning worktree `CHIAVI` and community document. Next: start GC-1c in a new
-chat with `v3-slice-start` after this slice's signed commit.
+Base `4cbe214b`, planning `3ace0441`. `ActionGuard` now declares ordered typed
+inputs and a tuple evaluator; admission, delay and continuation signatures read
+those same inputs. Alarm change releases an open veto once with the same
+activation ID. Shared duplicate successor and staging-failure test builders
+are in `tests/v3/support/successor_builders.py`. Focused guard suites: 169
+passed. Full gates: 6,582 passed, 2 skipped; Ruff, mypy, economy and diff
+checks passed. Scoped mutation: routine decision 14 killed; builder 126 killed,
+4 equivalent survivors; delay signature 15 killed plus 4 survivors killed by
+the added signature test; 54 unchanged-line survivors excluded. No compound
+decisions were listed. Coverage gaps: CA4-246 S10/S14 await safety/weather and
+shading descriptors; CA4-202 S13 is an occurrence-trigger veto consumed without
+continuation by contract. No open spec question. Preserve unrelated
+untracked `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
+Next: start GC-1c in a new chat with `v3-slice-start` after the signed commit.
 
-Spec digest: L2 §2.10 allows one casa `security.alarm_mode` state Sensor with
-Mapping outputs exactly the eight alarm modes; unmapped input is unavailable.
-Layer-3 FactSlots reject `security.alarm_mode` and `security.lock`; Layer-4
-inputs are already restricted. L5 §3.2 fixes `opening_security` to casa
-occupancy plus the optional alarm Sensor FactRef for each composed generation;
-sensor add/remove is breaking. Admission passes only for available `present`
-and absent alarm or available `disarmed`; other/stale inputs veto as
-`action_guard_active`. L8 §6.6 gives a fieldless variant with pending alarm
-edits resolved. CA4-246 S10/S14 await descriptors; S11-S13 belong to GC-1b2.
+Spec digest: L5 §3.2 evaluates guards from frozen current DecisionSnapshot
+inputs at admission; `opening_security` binds semantic casa occupancy and an
+optional Layer-2 casa alarm Sensor, passing only available `present` plus no
+alarm or available `disarmed`. CA4-202 §5.1 requires one fresh evaluation when
+any bound guard input changes while activation is open. Generic mechanisms
+share their declared input list for evaluation and continuation signatures;
+inputs retain declaration order and signature contribution `(value, available)`.
 
 ## Relevant decisions and limits
 

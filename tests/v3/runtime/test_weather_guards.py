@@ -7,29 +7,20 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from sqlite3 import connect
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
 pytestmark = pytest.mark.usefixtures("fast_room_exit")
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
-from custom_components.heima.v3.adapters.ha.reaction_resources import (
-    reaction_descriptor_labels,
-)
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.bootstrap_composed_impact import (
     classify_bootstrap_impacts,
 )
-from custom_components.heima.v3.runtime.change_set_preview import (
-    stage_change_set_preview,
-)
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
-    stage_change_set,
 )
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
@@ -56,9 +47,6 @@ from custom_components.heima.v3.runtime.routine_decision import (
 )
 from custom_components.heima.v3.runtime.sensor_staging import qualifying_weather_sensor
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
-from custom_components.heima.v3.runtime.successor_change_set import (
-    decode_successor_change_set,
-)
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -74,6 +62,7 @@ from tests.v3.support.first_start_builders import (
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress
 from tests.v3.support.occupancy_builders import hysteresis_edit, numeric_sensor_edit
+from tests.v3.support.successor_builders import staging_failure_tuple, successor_preview
 
 CASA = {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
 ROOM = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
@@ -180,50 +169,30 @@ def _stage(change_set, capability="wind", *, boolean=False):
 
 
 def _failure(change_set, capability="wind", *, boolean=False):
-    with pytest.raises(StagingFailure) as caught:
-        _stage(change_set, capability, boolean=boolean)
-    failure = caught.value
-    return (
-        failure.code,
-        failure.field_path,
-        failure.params,
-        failure.owner_layer,
-        failure.object_kind,
-        failure.object_id,
+    return staging_failure_tuple(
+        lambda _value: _stage(change_set, capability, boolean=boolean), None
     )
 
 
 def _successor(base, edit, states):
-    request = {
-        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
-        "edits": [edit],
-    }
-    decoded = decode_successor_change_set(request, base)
-    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-    with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
-        snapshot = change_set_snapshot.snapshot_registry_ha(
-            SimpleNamespace(states=states),
-            sensors=decoded.definitions.sensors,
-            actuators=decoded.definitions.actuators,
-        )
-    return stage_change_set_preview(
-        stage_change_set(decoded, snapshot),
-        labels=reaction_descriptor_labels(),
-        active=base,
-        stored_layer5=base.records[3],
-        layer5_edits=decoded.layer5_edits,
-        base_composed_generation_id=request["base_composed_generation_id"],
-    )
+    return successor_preview(base, edit, states)
 
 
 @pytest.mark.spec("CA4-246/S1")
 @pytest.mark.parametrize(("value", "failed"), [(39, ()), (40, ("wind",)), (41, ("wind",))])
 def test_wind_reading_limit(value, failed):
     plan = load_routine_plans(_stage(_change_set()).records[3])[0]
-    guard = plan.action_guards[0]
     fact = SimpleNamespace(value=value, how=SimpleNamespace(available=True))
     assert (
-        failed_action_guards(plan, SimpleNamespace(current_layer2_facts={guard.key: fact}))
+        failed_action_guards(
+            plan,
+            SimpleNamespace(
+                current_layer2_facts={
+                    state_identity_key("environment.wind_reading", Location("casa")): fact
+                },
+                semantic_claims={},
+            ),
+        )
         == failed
     )
 
@@ -289,7 +258,13 @@ def test_hazard_fusion_qualification_rejects_other_producers(change):
 def test_unavailable_stale_or_nonnumeric_reading_vetoes(fact):
     plan = load_routine_plans(_stage(_change_set()).records[3])[0]
     assert failed_action_guards(
-        plan, SimpleNamespace(current_layer2_facts={plan.action_guards[0].key: fact})
+        plan,
+        SimpleNamespace(
+            current_layer2_facts={
+                state_identity_key("environment.wind_reading", Location("casa")): fact
+            },
+            semantic_claims={},
+        ),
     ) == ("wind",)
 
 
@@ -526,12 +501,13 @@ def test_boolean_hazard(value, available, failed):
 def test_above_hysteresis_hazard_remains_a_veto_below_entry_threshold():
     plan = load_routine_plans(_stage(_hazard_fusion()).records[3])[0]
     guard = plan.action_guards[0]
-    assert guard.key == state_identity_key("environment.wind_hazard", Location("casa"))
+    hazard_key = state_identity_key("environment.wind_hazard", Location("casa"))
+    assert guard.inputs[0].key == hazard_key
     # The Fusion output remains true at 30 km/h until its 25 km/h exit threshold.
     fact = SimpleNamespace(value=True, how=SimpleNamespace(available=True))
-    assert failed_action_guards(plan, SimpleNamespace(current_layer2_facts={guard.key: fact})) == (
-        "wind",
-    )
+    assert failed_action_guards(
+        plan, SimpleNamespace(current_layer2_facts={hazard_key: fact}, semantic_claims={})
+    ) == ("wind",)
 
 
 @pytest.mark.spec("CA4-246/S9")

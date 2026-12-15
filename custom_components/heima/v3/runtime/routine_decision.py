@@ -36,6 +36,64 @@ from .reaction_guard_capabilities import (
 type RoutineOutcome = Literal["not_triggered", "guards_unsatisfied", "abstained", "eligible"]
 
 
+def _passes_single_guard_input(
+    facts: tuple[HouseFact | None, ...], evaluator: Callable[[HouseFact | None], bool]
+) -> bool:
+    return evaluator(facts[0])
+
+
+def _passes_weather_guard_input(facts: tuple[HouseFact | None, ...], limit: float | None) -> bool:
+    return weather_passes(facts[0], limit=limit)
+
+
+def _build_action_guards(bindings: Mapping[str, Mapping[str, object]]) -> tuple[ActionGuard, ...]:
+    guards = []
+    for capability_id, key, evaluator in (
+        ("ambient_dark", ambient_dark_key, ambient_dark_passes),
+        ("quiet_hours.v1", quiet_hours_key, quiet_hours_passes),
+    ):
+        if capability_id in bindings:
+            guards.append(
+                ActionGuard(
+                    capability_id,
+                    (ActionGuardInput("layer2", key(bindings[capability_id])),),
+                    partial(_passes_single_guard_input, evaluator=evaluator),
+                )
+            )
+    if "opening_security" in bindings:
+        alarm_bound = bindings["opening_security"]["alarm_mode"] is not None
+        inputs: tuple[ActionGuardInput, ...] = (
+            ActionGuardInput("semantic", state_identity_key("occupancy", Location("casa"))),
+        )
+        if alarm_bound:
+            inputs += (
+                ActionGuardInput(
+                    "layer2", state_identity_key("security.alarm_mode", Location("casa"))
+                ),
+            )
+        guards.append(
+            ActionGuard(
+                "opening_security",
+                inputs,
+                lambda facts: opening_security_passes(
+                    facts[0], facts[1] if alarm_bound else None, alarm_bound=alarm_bound
+                ),
+            )
+        )
+    for capability_id in ("precipitation", "wind"):
+        if capability_id in bindings:
+            binding = bindings[capability_id]
+            limit = cast(float, binding["limit"]) if binding["kind"] == "reading" else None
+            guards.append(
+                ActionGuard(
+                    capability_id,
+                    (ActionGuardInput("layer2", weather_key(binding)),),
+                    partial(_passes_weather_guard_input, limit=limit),
+                )
+            )
+    return tuple(sorted(guards, key=lambda guard: guard.capability_id))
+
+
 @dataclass(frozen=True, slots=True)
 class StateTransitionInput:
     claim_key: FactIdentityKey
@@ -159,12 +217,16 @@ class RoutineMember:
 
 
 @dataclass(frozen=True, slots=True)
+class ActionGuardInput:
+    source: Literal["layer2", "semantic"]
+    key: FactIdentityKey
+
+
+@dataclass(frozen=True, slots=True)
 class ActionGuard:
     capability_id: str
-    key: FactIdentityKey
-    passes: Callable[[HouseFact | None], bool] | None
-    alarm_key: FactIdentityKey | None = None
-    semantic_first: bool = False
+    inputs: tuple[ActionGuardInput, ...]
+    passes: Callable[[tuple[HouseFact | None, ...]], bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,58 +310,7 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 definition["compiled_bundle"][0]["delay_permission_id"]
                 if delay_window is not None
                 else None,
-                tuple(
-                    sorted(
-                        (
-                            tuple(
-                                ActionGuard(capability_id, key(bindings[capability_id]), passes)
-                                for capability_id, key, passes in (
-                                    (
-                                        "ambient_dark",
-                                        ambient_dark_key,
-                                        ambient_dark_passes,
-                                    ),
-                                    (
-                                        "quiet_hours.v1",
-                                        quiet_hours_key,
-                                        quiet_hours_passes,
-                                    ),
-                                )
-                                if capability_id in bindings
-                            )
-                            + (
-                                (
-                                    ActionGuard(
-                                        "opening_security",
-                                        state_identity_key("occupancy", Location("casa")),
-                                        None,
-                                        state_identity_key("security.alarm_mode", Location("casa"))
-                                        if bindings["opening_security"]["alarm_mode"] is not None
-                                        else None,
-                                        True,
-                                    ),
-                                )
-                                if "opening_security" in bindings
-                                else ()
-                            )
-                            + tuple(
-                                ActionGuard(
-                                    capability_id,
-                                    weather_key(bindings[capability_id]),
-                                    partial(
-                                        weather_passes,
-                                        limit=cast(float, bindings[capability_id]["limit"])
-                                        if bindings[capability_id]["kind"] == "reading"
-                                        else None,
-                                    ),
-                                )
-                                for capability_id in ("precipitation", "wind")
-                                if capability_id in bindings
-                            )
-                        ),
-                        key=lambda guard: guard.capability_id,
-                    )
-                ),
+                _build_action_guards(bindings),
             )
         )
     return tuple(sorted(plans, key=lambda plan: plan.reaction_id))
@@ -422,21 +433,21 @@ def evaluate_routine(
     )
 
 
+def action_guard_facts(
+    guard: ActionGuard, snapshot: DecisionSnapshot
+) -> tuple[HouseFact | None, ...]:
+    return tuple(
+        (
+            snapshot.current_layer2_facts if item.source == "layer2" else snapshot.semantic_claims
+        ).get(item.key)
+        for item in guard.inputs
+    )
+
+
 def failed_action_guards(plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple[str, ...]:
     """Evaluate every bound action guard on the frozen snapshot, at admission only."""
     return tuple(
         guard.capability_id
         for guard in plan.action_guards
-        if not (
-            opening_security_passes(
-                snapshot.semantic_claims.get(guard.key),
-                snapshot.current_layer2_facts.get(guard.alarm_key)
-                if guard.alarm_key is not None
-                else None,
-                alarm_bound=guard.alarm_key is not None,
-            )
-            if guard.semantic_first
-            else guard.passes is not None
-            and guard.passes(snapshot.current_layer2_facts.get(guard.key))
-        )
+        if not guard.passes(action_guard_facts(guard, snapshot))
     )

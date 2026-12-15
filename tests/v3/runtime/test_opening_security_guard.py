@@ -1,24 +1,30 @@
 """CA4-246 opening security and Layer 2 §2.10 alarm Sensor contracts."""
 
+import asyncio
 import copy
+import json
+from dataclasses import replace
 from datetime import UTC, datetime
+from sqlite3 import connect
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot
-from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+pytestmark = pytest.mark.usefixtures("fast_room_exit")
+
+from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
+from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.active_cycle_execution import ActiveCycleExecutionOwner
 from custom_components.heima.v3.runtime.bootstrap_composed_impact import (
     _opening_security_bootstrap_impact,
     classify_bootstrap_impacts,
 )
-from custom_components.heima.v3.runtime.change_set_preview import stage_change_set_preview
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
-    stage_change_set,
 )
 from custom_components.heima.v3.runtime.fact_consumer_impact import ProducerValueSignature
 from custom_components.heima.v3.runtime.mapping_interpretation import (
@@ -28,25 +34,34 @@ from custom_components.heima.v3.runtime.mapping_interpretation import (
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
+from custom_components.heima.v3.runtime.reaction_authority import (
+    ReactionAuthorityState,
+    ReactionIdentity,
+    freeze_reaction_authority,
+)
 from custom_components.heima.v3.runtime.reaction_consumer_impact import _opening_security_impact
 from custom_components.heima.v3.runtime.reaction_guard_capabilities import opening_security_passes
 from custom_components.heima.v3.runtime.routine_decision import (
+    ActionGuard,
+    ActionGuardInput,
+    action_guard_facts,
     failed_action_guards,
     load_routine_plans,
 )
-from custom_components.heima.v3.runtime.staging_error import StagingFailure
-from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
+from tests.v3.support.active_cycle_writer import drain, run_cycle
 from tests.v3.support.first_start_builders import (
     routine_change_set,
     sample_states,
     stage_first_start_change_set,
     stage_first_start_preview,
 )
+from tests.v3.support.no_bus_control import NoBusControlIngress
 from tests.v3.support.occupancy_builders import hysteresis_edit, numeric_sensor_edit
+from tests.v3.support.successor_builders import staging_failure_tuple, successor_preview
 
 CASA = {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
 ALARM = (
@@ -329,40 +344,11 @@ def stage(value):
 
 
 def failure(value):
-    with pytest.raises(StagingFailure) as caught:
-        stage(value)
-    error = caught.value
-    return (
-        error.code,
-        error.field_path,
-        error.params,
-        error.owner_layer,
-        error.object_kind,
-        error.object_id,
-    )
+    return staging_failure_tuple(stage, value)
 
 
 def successor(base, edit, states):
-    request = {
-        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
-        "edits": [edit],
-    }
-    decoded = decode_successor_change_set(request, base)
-    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-    with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
-        snapshot = change_set_snapshot.snapshot_registry_ha(
-            SimpleNamespace(states=states),
-            sensors=decoded.definitions.sensors,
-            actuators=decoded.definitions.actuators,
-        )
-    return stage_change_set_preview(
-        stage_change_set(decoded, snapshot),
-        labels=reaction_descriptor_labels(),
-        active=base,
-        stored_layer5=base.records[3],
-        layer5_edits=decoded.layer5_edits,
-        base_composed_generation_id=request["base_composed_generation_id"],
-    )
+    return successor_preview(base, edit, states)
 
 
 def alarm_states():
@@ -384,9 +370,9 @@ def alarm_states():
 )
 def test_no_alarm_occupancy_admission(value, available, expected):
     plan = load_routine_plans(stage(change_set()).records[3])[0]
-    guard = next(item for item in plan.action_guards if item.capability_id == "opening_security")
     occupancy = SimpleNamespace(value=value, how=SimpleNamespace(available=available))
-    snapshot = SimpleNamespace(semantic_claims={guard.key: occupancy}, current_layer2_facts={})
+    occupancy_key = state_identity_key("occupancy", Location("casa"))
+    snapshot = SimpleNamespace(semantic_claims={occupancy_key: occupancy}, current_layer2_facts={})
     assert failed_action_guards(plan, snapshot) == expected
 
 
@@ -482,13 +468,203 @@ def test_fixed_binding_rejects_other_shapes(change):
 )
 def test_alarm_guard_admission(alarm_value, available, expected):
     plan = load_routine_plans(stage(change_set(alarm=True)).records[3])[0]
-    guard = next(item for item in plan.action_guards if item.capability_id == "opening_security")
     occupancy = SimpleNamespace(value="present", how=SimpleNamespace(available=True))
     alarm = SimpleNamespace(value=alarm_value, how=SimpleNamespace(available=available))
     snapshot = SimpleNamespace(
-        semantic_claims={guard.key: occupancy}, current_layer2_facts={guard.alarm_key: alarm}
+        semantic_claims={state_identity_key("occupancy", Location("casa")): occupancy},
+        current_layer2_facts={state_identity_key("security.alarm_mode", Location("casa")): alarm},
     )
     assert failed_action_guards(plan, snapshot) == expected
+
+
+def test_action_guard_facts_reads_semantic_and_layer2_inputs_in_order():
+    occupancy_key = state_identity_key("occupancy", Location("casa"))
+    alarm_key = state_identity_key("security.alarm_mode", Location("casa"))
+    occupancy = SimpleNamespace(value="present", how=SimpleNamespace(available=True))
+    alarm = SimpleNamespace(value="armed_home", how=SimpleNamespace(available=True))
+    snapshot = SimpleNamespace(
+        semantic_claims={occupancy_key: occupancy}, current_layer2_facts={alarm_key: alarm}
+    )
+    plan = load_routine_plans(stage(change_set(alarm=True)).records[3])[0]
+    guard = next(item for item in plan.action_guards if item.capability_id == "opening_security")
+    assert action_guard_facts(guard, snapshot) == (occupancy, alarm)
+
+    plan = load_routine_plans(stage(change_set()).records[3])[0]
+    guard = next(item for item in plan.action_guards if item.capability_id == "opening_security")
+    assert action_guard_facts(guard, snapshot) == (occupancy,)
+
+
+def test_alarm_fact_changes_delay_and_continuation_signatures():
+    plan = load_routine_plans(stage(change_set(alarm=True)).records[3])[0]
+    occupancy = SimpleNamespace(value="present", how=SimpleNamespace(available=True))
+    trigger = SimpleNamespace(value="present", how=SimpleNamespace(available=True))
+    alarm_key = state_identity_key("security.alarm_mode", Location("casa"))
+    snapshot = SimpleNamespace(
+        semantic_claims={
+            state_identity_key("occupancy", plan.subject): trigger,
+            state_identity_key("occupancy", Location("casa")): occupancy,
+        },
+        current_layer2_facts={
+            alarm_key: SimpleNamespace(value="armed_home", how=SimpleNamespace(available=True))
+        },
+        hold_admission_view=SimpleNamespace(fingerprint="hold"),
+        reaction_authority_view=SimpleNamespace(fingerprint="authority"),
+    )
+    owner = SimpleNamespace(
+        _normalizer=SimpleNamespace(snapshot=lambda *_args: None),
+        _apply=SimpleNamespace(has_pending=lambda _key: False),
+        _interruption_closed=False,
+        _light_service=object(),
+        _current_delay_permission=lambda _plan: False,
+    )
+    before_delay = ActiveCycleExecutionOwner._delay_signature(owner, plan, snapshot)
+    before_continuation = ActiveCycleExecutionOwner._continuation_signature(owner, plan, snapshot)
+    snapshot.current_layer2_facts[alarm_key] = SimpleNamespace(
+        value="disarmed", how=SimpleNamespace(available=True)
+    )
+    assert ActiveCycleExecutionOwner._delay_signature(owner, plan, snapshot) != before_delay
+    assert (
+        ActiveCycleExecutionOwner._continuation_signature(owner, plan, snapshot)
+        != before_continuation
+    )
+
+
+@pytest.mark.parametrize(
+    ("opening_passes", "quiet_passes", "wind_passes", "expected"),
+    [
+        (True, True, True, ()),
+        (False, True, True, ("opening_security",)),
+        (True, False, True, ("quiet_hours.v1",)),
+        (True, True, False, ("wind",)),
+        (False, False, False, ("opening_security", "quiet_hours.v1", "wind")),
+    ],
+)
+def test_failed_action_guards_evaluates_generic_capabilities_in_order(
+    opening_passes, quiet_passes, wind_passes, expected
+):
+    plan = load_routine_plans(stage(change_set(alarm=True)).records[3])[0]
+    occupancy = ActionGuardInput("semantic", state_identity_key("occupancy", Location("casa")))
+    alarm = ActionGuardInput("layer2", state_identity_key("security.alarm_mode", Location("casa")))
+    guards = (
+        ActionGuard("opening_security", (occupancy, alarm), lambda _facts: opening_passes),
+        ActionGuard(
+            "quiet_hours.v1",
+            (
+                ActionGuardInput(
+                    "layer2", state_identity_key("quiet_hours.active", Location("casa"))
+                ),
+            ),
+            lambda _facts: quiet_passes,
+        ),
+        ActionGuard(
+            "wind",
+            (
+                ActionGuardInput(
+                    "layer2", state_identity_key("environment.wind_reading", Location("casa"))
+                ),
+            ),
+            lambda _facts: wind_passes,
+        ),
+    )
+    snapshot = SimpleNamespace(semantic_claims={}, current_layer2_facts={})
+    assert failed_action_guards(replace(plan, action_guards=guards), snapshot) == expected
+
+
+@pytest.mark.spec("CA4-202/S14")
+@pytest.mark.asyncio
+async def test_alarm_change_releases_open_guard_veto_once(tmp_path):
+    database = tmp_path / "opening-security.sqlite3"
+    runtime = await start_ha_runtime(database)
+    base = sample_states()
+    alarm = SimpleNamespace(state="armed_home", attributes={}, last_reported=datetime.now(UTC))
+    states = SimpleNamespace(
+        get=lambda entity: alarm if entity == "alarm_control_panel.house" else base.get(entity)
+    )
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    value = change_set(alarm=True)
+    registry = stage_first_start_change_set(value, area_names={}, states=states)
+    preview = stage_first_start_preview(
+        registry, layer5_edits=decode_change_set(value).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="opening-security-install",
+        change_set_fingerprint="opening-security-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    authority = await runtime.frozen_reaction_authority()
+    approved = freeze_reaction_authority(
+        tuple(
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            )
+            for reaction_id, generation_id, _ in authority.active_modes
+        ),
+        authority.layer5_generation_fingerprint,
+    )
+
+    async def approved_authority():
+        return approved
+
+    runtime.frozen_reaction_authority = approved_authority
+    calls = []
+
+    class Services:
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
+            calls.append((domain, service, data))
+            states.get("light.lamp").state = "on" if service == "turn_on" else "off"
+
+    owner = HAActiveCycle(
+        SimpleNamespace(
+            states=states,
+            services=Services(),
+            loop=asyncio.get_running_loop(),
+            is_running=True,
+        ),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+
+    async def cycle():
+        await run_cycle(owner)
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await drain(owner)
+
+    def decisions():
+        with connect(database) as connection:
+            return [
+                json.loads(blob)["fact"]["value"]
+                for (blob,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if json.loads(blob)["fact"]["fact_type"].startswith("reaction.decision.")
+            ]
+
+    try:
+        await cycle()
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await cycle()
+        blocked = [item for item in decisions() if item["admission"] == "blocked"]
+        assert blocked and blocked[-1]["admission_suppression_codes"] == ["action_guard_active"]
+        activation_id = blocked[-1]["reaction_activation_id"]
+        assert activation_id and calls == []
+        alarm.state = "disarmed"
+        alarm.last_reported = datetime.now(UTC)
+        await cycle()
+        admitted = [item for item in decisions() if item["admission"] == "admitted"]
+        assert len(admitted) == 1
+        assert admitted[0]["reaction_activation_id"] == activation_id
+        assert calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 def test_alarm_sensor_exact_mapping_stages_and_missing_value_rejects():

@@ -87,6 +87,7 @@ from .routine_decision import (
     RoutineEvaluation,
     RoutinePlan,
     StateTransitionInput,
+    action_guard_facts,
     evaluate_routine,
     failed_action_guards,
     freeze_command_ownership_view,
@@ -1302,7 +1303,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         trigger = snapshot.semantic_claims.get(plan.trigger_key)
         guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
         action_facts = tuple(
-            snapshot.current_layer2_facts.get(item.key) for item in plan.action_guards
+            fact for item in plan.action_guards for fact in action_guard_facts(item, snapshot)
         )
         member = plan.members[0]
         key = member.actuator_id, member.controlled_channel
@@ -1340,7 +1341,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     ) -> tuple[object, ...]:
         guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
         action_facts = tuple(
-            snapshot.current_layer2_facts.get(item.key) for item in plan.action_guards
+            fact for item in plan.action_guards for fact in action_guard_facts(item, snapshot)
         )
         return (
             guard.value if guard is not None else None,

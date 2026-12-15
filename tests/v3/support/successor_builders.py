@@ -15,12 +15,52 @@ from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
+from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from tests.v3.support.first_start_builders import (
     physical_room_change_set,
     sample_states,
     stage_first_start_change_set,
 )
 from tests.v3.support.occupancy_builders import hysteresis_edit, numeric_sensor_edit
+
+
+def staging_failure_tuple(stage, value):
+    try:
+        stage(value)
+    except StagingFailure as error:
+        return (
+            error.code,
+            error.field_path,
+            error.params,
+            error.owner_layer,
+            error.object_kind,
+            error.object_id,
+        )
+    raise AssertionError("staging succeeded")
+
+
+def successor_preview(base, edit, states):
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+        snapshot = change_set_snapshot.snapshot_registry_ha(
+            SimpleNamespace(states=states),
+            sensors=decoded.definitions.sensors,
+            actuators=decoded.definitions.actuators,
+        )
+    return stage_change_set_preview(
+        stage_change_set(decoded, snapshot),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        layer5_edits=decoded.layer5_edits,
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
 
 
 def successor_base():

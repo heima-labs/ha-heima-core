@@ -18,6 +18,7 @@ from custom_components.heima.v3.adapters.ha.reaction_resources import (
     reaction_descriptor_labels,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
 from custom_components.heima.v3.runtime.fusion_staging import (
@@ -435,8 +436,16 @@ def test_ambient_dark_evaluator_passes_only_available_true(fact, failed):
     """S3: an unavailable or stale lux input makes the output unavailable; it vetoes."""
     plan = load_routine_plans(_stage(_dark_change_set()).records[3])[0]
     assert len(plan.action_guards) == 1
-    facts = {} if fact is None else {plan.action_guards[0].key: fact}
-    snapshot = SimpleNamespace(current_layer2_facts=facts)
+    facts = (
+        {}
+        if fact is None
+        else {
+            state_identity_key(
+                "room_signal.dark_living_dark", Location("room", room_id="living")
+            ): fact
+        }
+    )
+    snapshot = SimpleNamespace(current_layer2_facts=facts, semantic_claims={})
     assert failed_action_guards(plan, snapshot) == failed
 
 
@@ -448,8 +457,9 @@ def test_casa_outdoor_lux_binding_stages():
     )
     preview = _stage(_dark_change_set(_dark_binding("outdoor_dark", CASA), extra=edits))
     plan = load_routine_plans(preview.records[3])[0]
-    assert plan.action_guards[0].key.where == Location("casa")
-    snapshot = SimpleNamespace(current_layer2_facts={plan.action_guards[0].key: _fact(False)})
+    dark_key = state_identity_key("room_signal.dark_outdoor_dark", Location("casa"))
+    assert plan.action_guards[0].inputs[0].key == dark_key
+    snapshot = SimpleNamespace(current_layer2_facts={dark_key: _fact(False)}, semantic_claims={})
     assert failed_action_guards(plan, snapshot) == ("ambient_dark",)
 
 
@@ -607,7 +617,10 @@ def test_routine_without_binding_is_unaffected_in_daylight():
     preview = _stage(_dark_change_set(False))
     plan = load_routine_plans(preview.records[3])[0]
     assert plan.action_guards == ()
-    assert failed_action_guards(plan, SimpleNamespace(current_layer2_facts={})) == ()
+    assert (
+        failed_action_guards(plan, SimpleNamespace(current_layer2_facts={}, semantic_claims={}))
+        == ()
+    )
 
 
 @pytest.mark.spec("CA4-192/S12")
