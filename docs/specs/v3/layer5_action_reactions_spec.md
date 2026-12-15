@@ -727,7 +727,8 @@ same trigger whose included axis selects disjoint buckets: exactly one is in its
 snapshot, so §6.0 never sees both claim a channel key. Staging reports a non-blocking warning on two
 `admin_direct` Reactions with the same trigger and a common channel key whose envelopes are not
 disjoint (no included axis common to both with disjoint selected buckets), because §6.0 would block
-both whenever both are eligible.
+both whenever both are eligible: one Layer 0 §4.7 `overlap` warning on each edited Reaction, with
+`field_path` `/canonical_envelope` and the other Reaction as reference.
 
 #### Step-programmed evaluation
 

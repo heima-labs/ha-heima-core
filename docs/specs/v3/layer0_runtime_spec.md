@@ -1778,6 +1778,7 @@ a layer's own validation is rejected as before and produces no impact record.
 StagingErrorCode = Literal[
     "required", "invalid_type", "invalid_value", "out_of_range",
     "unknown_reference", "duplicate", "conflict", "unsupported",
+    "overlap",                           # CA4-247: warning only, never an error
 ]
 
 @dataclass(frozen=True)
@@ -1792,7 +1793,13 @@ class StagingError:
 
 `field_path` names the one payload field the failure concerns; `None` means the whole object or
 several fields. The vocabulary is closed and owned here; a new code is a specification change.
-`params` carry values such as `min`, `max` or `reference_kind`, never a sentence. A Layer-5
+`params` carry values such as `min`, `max` or `reference_kind`, never a sentence.
+**Warnings (CA4-247).** A staging warning is a `StagingError` that does not block the edit: staging
+validates and commits the edit unchanged, and Layer 8 shows the warning (Layer 8 §6.3). `overlap`
+is legal only as a warning, and every other code only as an error; its `params` are exactly
+`{"reference_kind", "reference_id"}`, the other object of the overlap. Its one Initial-V3 use is
+two direct Reactions whose scenario envelopes are not disjoint (Layer 5 §3 "Optional direct
+axes"). A Layer-5
 staging contribution (Layer 5 §4.2) is an edit like any other: it reports its failures only in
 this form, through `change_set/validate_edit` and preview (Layer 8 §6.2–6.3), and has no
 `GovernanceCommandResult` (CA4-191). Each owning layer's validator reports at

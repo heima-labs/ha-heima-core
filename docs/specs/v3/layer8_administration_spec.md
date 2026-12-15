@@ -631,7 +631,15 @@ class ChangePreview:
     impact: ImpactRecord                  # Layer 0 §4.7 canonical record
     impact_fingerprint: str
     errors: tuple[StagingError, ...]      # blocking, each with its object reference (Layer 0 §4.7, CA4-180)
+    warnings: tuple[StagingError, ...]    # non-blocking (Layer 0 §4.7 "Warnings", CA4-247), canonical edit order
 ```
+
+**Warnings (CA4-247).** `warnings` holds every staging warning of the edits that do not fail, in
+canonical edit order; it never prevents Apply and needs no confirmation. The change set page shows
+each one in the effects block, linked to both objects, and the object's form shows it under the
+field it names ("This automation and <other> can act on the same light at the same moment: Heima
+then blocks both"). Initial V3 has one warning, `overlap` between two Reactions (Layer 5 §3
+"Optional direct axes").
 
 **All failing edits (CA4-239).** Staging validates each edit of the change set and `errors` holds the
 first error of every failing edit, in canonical edit order, in one preview. An error that only
