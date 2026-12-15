@@ -970,6 +970,17 @@ template's row, so a second row of one domain would always fail `template_not_ap
 (V3-GENERIC-MECHANISMS); `attribute_rows.py` imports the private `_ENVIRONMENTAL_SLOTS` and two
 function-local imports break the resulting cycle. Fix: the row comes from the `template_id`; the slot
 and attribute tables move to one public leaf module. Also mark the CA4-209/S9 test.
+NAV-4 done 2026-12-15 (`378e1492`; planning amendment 14 `e16923b3`); e2e 3/6. NAV-4-FIX (developer
+decision 2026-12-15, review and e2e findings, before NAV-5): (1) an edit kept by a group Discard
+because a remaining edit needs it joins that edit's group, not no group (§5.6 V5); (2) remove the
+§6.3 preview "What changes" block, which repeats the grouped rows; (3) Reaction `replace` rows label
+reference values by effective name through the read-only Reaction page mapping (`_renderField`),
+one shared source; (4) `_stageGroupCreate` and `_stageDraft` store the draft captured before
+`this._draft = null`; (5) `discardGroupEdits` is test-only (P-13); (6) "Discard all" clears without
+per-group validation, unreachable `_reopenChangeGroup` branches, `_stageReactionRename` group lookup;
+(7) e2e E2/E3: `_goalSelection`, `_goalPrompt`, `_goalPlace` are not reactive, so the goal click does
+not re-render; (8) e2e E1: after Apply the panel returns to the opening address or the Overview
+(CA4-245 amendment 15, planning `2916b3bb`, S48).
 FIX-MUTMUT-BASELINE (found 2026-12-14 in the NAV-3-FIX `d3af7408` and NAV-3-FIX2 `ab72f872`
 reviews; before GC-1, because GC-1 changes safety staging where C-08 requires mutmut):
 `tests/v3/adapters/ha/test_active_cycle.py::test_recovery_baseline_waits_for_space_without_new_queue_loss`
