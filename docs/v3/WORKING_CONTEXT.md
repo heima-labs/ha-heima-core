@@ -157,7 +157,7 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-ADV, complete (2026-12-16)
+## Current slice — CA4-253-PANEL, complete (2026-12-16)
 
 Base `33a6ea1c`; planning HEAD `6500b23f`. In
 `frontend/src/panel.js`, `_renderSchemaFields` treats an own baseline key with
@@ -172,20 +172,37 @@ S2, S5, S6, S8, S9 and S12 are unchanged form validation, picker, pending
 reference and translation scenarios. C-08 mutmut exempt: panel presentation.
 No open spec question. Untracked audit/avatar/lab repro files remain untouched.
 
-Pending:
-- CA4-253 implementation (planning `6500b23f`, L2 §3.4 "Nested Fusion prefill"; L8 §6.6).
-- Lab repro: `REPRO_OUT=<dir> npx playwright test -c playwright.repro.config.js` (untracked `frontend/e2e-repro/`).
+CA4-253-PANEL implements Layer 2 §3.4 nested Fusion prefill. Initial prefill and
+Location re-derivation are panel-only. Preserve unrelated untracked audit/avatar
+and lab repro files.
 
 Next: CA4-253 implementation (planning `6500b23f`, L2 §3.4 "Nested Fusion
 prefill"; L8 §6.6). Preserve unrelated untracked audit/avatar and lab repro
 files.
 
-Spec digest: planning `6500b23f`. L2 §2.4: Sensors outside reserved evidence
-namespaces leave `physical_evidence_admission` and `correlation_group` `None`.
-L8 §6.6: fields with defaults or template-derived values are Advanced unless
-`required_decision`; optional scalar, choice and `ha_picker` fields accept
-empty as `None`. A null template-derived optional field belongs in Advanced
-when its baseline key exists; required decisions remain outside Advanced.
+Spec digest: planning `6500b23f`. L2 §3.4 "Nested Fusion prefill": token is
+the bound capability id unless a fixed fact type supplies its last segment;
+Room/casa/Zone derive the specified id and output namespace; collision suffixes
+use `_2`, `_3`, ... . L8 §6.6: derived ids are editable; confirmed output is
+prefilled; thresholds remain required. L8 §6.5/CA4-241: only empty decisions
+are required. CA4-253: Fusion taken ids include active and pending objects;
+edited id/output survive Location re-derivation; previous-cycle self input
+tracks output and Location. Planning commit reviewed at `6500b23f`.
+
+Changed files: `frontend/src/panel.js` derives Fusion ids and outputs from the
+bound capability or fixed fact type at start and after Location changes; edits
+are preserved and the previous-cycle input stays synchronized.
+`frontend/test/ca4-253.test.js` covers S1–S7 plus goal-condition capability
+lookup. `frontend/test/schema-renderer.test.js` updates CA4-209/S2 and verifies
+the derived Fusion id renders in Advanced. Rebuilt
+`custom_components/heima/frontend/heima-panel-v3.js` and `build-record.json`.
+Focused Node tests passed; `npm test`: 380 passed. V3 gates passed: 6,664
+passed, two skipped; format, Ruff, mypy (350 files), economy, diff check and
+compound decisions passed. Coverage reports S1–S7 uncovered because its scanner
+reads Python `pytest.mark.spec` citations, not frontend Node tests; commit
+message records that reason. C-08 mutmut exempt: panel presentation. No open
+spec questions. No backend changes. Next: start the next approved slice in a
+new session; preserve untracked audit/avatar/lab repro files.
 
 ## Relevant decisions and limits
 

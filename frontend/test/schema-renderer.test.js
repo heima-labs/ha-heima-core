@@ -1338,10 +1338,18 @@ test('CA4-209/S2: an existing lux Sensor prefills the hysteresis Fusion', async 
     entry_threshold: null, exit_threshold: null});
   assert.deepEqual(payload.inputs, [{fact_type: 'kitchen.lux',
     where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: false},
-  {fact_type: '', where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: true}]);
+  {fact_type: 'room_signal.ambient_dark.kitchen_ambient_dark',
+    where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: true}]);
+  assert.equal(payload.fusion_id, 'kitchen_ambient_dark');
+  assert.equal(payload.produces, 'room_signal.ambient_dark.kitchen_ambient_dark');
   assert.deepEqual(payload.where, {scope: 'room', room_id: 'kitchen'});
-  assert.deepEqual(panel._draft.requiredDecisions.slice(0, 4), ['/fusion_id', '/produces',
-    '/strategy/configuration/entry_threshold', '/strategy/configuration/exit_threshold']);
+  assert.deepEqual(panel._draft.requiredDecisions,
+    ['/strategy/configuration/entry_threshold', '/strategy/configuration/exit_threshold']);
+  const advanced = panel._renderSchemaFields([
+    {field_path: '/fusion_id', advanced: true, widget: 'text'},
+  ], payload);
+  assert.ok(templates(advanced).some(item => item.strings.join('').includes('<ha-expansion-panel')));
+  assert.ok(templates(advanced).some(item => item.values.includes(payload.fusion_id)));
   payload.fusion_id = 'kitchen_dark';
   panel._setDraftPayload('/produces', {...payload, produces: 'kitchen.dark'});
   assert.equal(payload.inputs[1].fact_type, 'kitchen.dark');

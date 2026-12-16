@@ -1783,19 +1783,24 @@ class HeimaV3Panel extends LitElement {
 
   _setDraftPayload(path, payload) {
     const draft = this._draft;
-    if (this._producerFlow?.step === 'fusion' && draft.kind === 'fusion_rule' &&
-      (path === '/produces' || path === '/where' || path.startsWith('/where/'))) {
-      payload.inputs[1] = {fact_type: payload.produces, where: structuredClone(payload.where),
-        previous_cycle: true};
-    }
+    const fusionFlow = this._producerFlow?.step === 'fusion' && draft.kind === 'fusion_rule';
     if (path === '/group_label' && draft.variantSource &&
       !(draft.touchedPaths || []).includes('/display_name') && draft.variantAxis &&
       this._whenChoices({payload})[draft.variantAxis] != null) {
       payload.display_name = scenarioName(payload.group_label, draft.descriptor,
         this._whenChoices({payload}), key => this._t(key));
     }
-    const idEdited = draft.idEdited || path === `/${draft.kind}_id`;
+    const idEdited = draft.idEdited || path === `/${draft.kind}_id` ||
+      (fusionFlow && path === '/fusion_id');
     const factTypeEdited = draft.factTypeEdited || path === '/fact_type';
+    const producesEdited = draft.producesEdited || (fusionFlow && path === '/produces');
+    if (fusionFlow && (path === '/where' || path.startsWith('/where/')) &&
+      JSON.stringify(payload.where) !== JSON.stringify(draft.payload.where)) {
+      const prefill = this._fusionProducerPrefill(payload.where);
+      if (!idEdited) payload.fusion_id = prefill.fusion_id;
+      if (!this._producerFlow.requirement.fact_type && !producesEdited)
+        payload.produces = prefill.produces;
+    }
     if (draft.suggestion && !draft.suggestionBatch &&
       (path === '/where' || path.startsWith('/where/')) &&
       JSON.stringify(payload.where) !== JSON.stringify(draft.payload.where)) {
@@ -1803,7 +1808,10 @@ class HeimaV3Panel extends LitElement {
         this._takenSuggestionIds(draft.kind), idEdited, factTypeEdited,
         undefined, this._suggestionSlot(draft.suggestion));
     }
-    this._draft = {...draft, payload, idEdited, factTypeEdited,
+    if (fusionFlow && (path === '/where' || path.startsWith('/where/') || path === '/produces'))
+      payload.inputs[1] = {fact_type: payload.produces, where: structuredClone(payload.where),
+        previous_cycle: true};
+    this._draft = {...draft, payload, idEdited, factTypeEdited, producesEdited,
       touchedPaths: [...new Set([...(draft.touchedPaths || []), path])]};
     this._syncGroupChoice();
     this._validateDraft();
@@ -2633,20 +2641,43 @@ class HeimaV3Panel extends LitElement {
       configuration: {...requirement.fusion.parameters, source_unit: input.unit,
         entry_threshold: null, exit_threshold: null}};
     payload.where = structuredClone(input.where);
-    payload.produces = requirement.fact_type || '';
+    const prefill = this._fusionProducerPrefill(input.where);
+    payload.produces = prefill.produces;
     payload.inputs = [{fact_type: input.fact_type, where: structuredClone(input.where),
       previous_cycle: false},
     {fact_type: payload.produces, where: structuredClone(payload.where), previous_cycle: true}];
-    payload.fusion_id = '';
+    payload.fusion_id = prefill.fusion_id;
     this._pushNested({...flow, step: 'fusion', input, parentDraft: this._draft,
       headingConsumer: this._draft?.kind === 'sensor' ? this._draft : null});
     this._draft = {kind: 'fusion_rule', id: '', payload, schema,
-      requiredDecisions: ['/fusion_id', ...(!requirement.fact_type ? ['/produces'] : []),
+      requiredDecisions: [...(payload.fusion_id ? [] : ['/fusion_id']),
+        ...(payload.produces ? [] : ['/produces']),
         '/strategy/configuration/entry_threshold',
         '/strategy/configuration/exit_threshold'],
-      decisionBaseline: structuredClone(payload)};
+      decisionBaseline: structuredClone(payload), idEdited: false, producesEdited: false};
     this._errors = [];
     this._revealDraft();
+  }
+
+  _fusionProducerPrefill(where) {
+    const flow = this._producerFlow;
+    const requirement = flow.requirement;
+    const path = flow.path || '';
+    const consumer = flow.consumer || this._draft;
+    const source = consumer?.goalLabel && path.startsWith('/bindings/')
+      ? consumer.conditionsProfile : consumer?.payload;
+    const match = path.match(/^\/bindings\/(\d+)\//);
+    const token = requirement.fact_type?.split('.').at(-1) ||
+      (match ? source?.bindings?.[Number(match[1])]?.capability?.capability_id : null);
+    const scope = where?.scope;
+    const locationId = scope === 'room' ? where.room_id : scope === 'zone' ? where.zone_id :
+      scope === 'casa' ? 'outdoor' : null;
+    if (!token || !locationId) return {fusion_id: '', produces: requirement.fact_type || ''};
+    const baseId = `${locationId}_${token}`;
+    const fusion_id = nextId(baseId, this._takenSuggestionIds('fusion_rule'));
+    const produces = requirement.fact_type ||
+      `${scope === 'room' ? 'room_signal' : scope === 'zone' ? 'zone_signal' : 'external'}.${token}.${fusion_id}`;
+    return {fusion_id, produces};
   }
 
   _finishProducerFlow(fusion) {
