@@ -732,7 +732,10 @@ snapshot, so §6.0 never sees both claim a channel key. Staging reports a non-bl
 `admin_direct` Reactions with the same trigger and a common channel key whose envelopes are not
 disjoint (no included axis common to both with disjoint selected buckets), because §6.0 would block
 both whenever both are eligible: one Layer 0 §4.7 `overlap` warning on each edited Reaction, with
-`field_path` `/canonical_envelope` and the other Reaction as reference.
+`field_path` `/canonical_envelope` and the other Reaction as reference. A pair whose members on
+every common channel key have the identical complete canonical target and targeted facets with an
+intent in its descriptor's `safe_direction_intents` gets no warning, because §6.0 coalesces it
+(identical safe target) instead of blocking it (amended 2026-12-16).
 
 #### Step-programmed evaluation
 
