@@ -172,7 +172,7 @@ Focused Node regressions: 4 passed. `npm test`: 356 passed, 3 known failures
 2 skipped; Ruff, mypy, economy, diff and compound checks passed. Coverage INFO:
 54/12 uncovered CA4-245/209 scenarios; Python collection does not count Node panel
 tests. Mutmut does not apply; e2e is excluded by the prompt. No open spec question.
-Next: commit focused scope with sign-off.
+Next: start the next slice in a fresh session with `v3-slice-start`.
 
 Spec digest: planning `dbbb8e4e`, Layer 8 §6.5: checked and required guard
 bindings show a producer field; the step is done only when all required bindings
