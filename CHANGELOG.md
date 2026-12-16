@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.0.0b1] — beta preparation
+## [3.0.0b1] — 2026-12-16
 
 - First V3 closed beta: administrator configuration suggestions, room and house
   occupancy, light Reactions with ambient darkness and exit delay, manual command
