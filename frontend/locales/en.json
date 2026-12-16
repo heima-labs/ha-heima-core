@@ -255,6 +255,7 @@
   "field.where": "Location",
   "field.scope": "Scope",
   "field.fact_type": "Fact type",
+  "field.producer": "Producer",
   "field.mapping": "State mapping",
   "field.on": "On",
   "field.off": "Off",

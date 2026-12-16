@@ -90,8 +90,11 @@ function conditionPanel() {
         widget: 'object', item_fields: [{field_path: '/fact_type', widget: 'choice',
           choices: ['room_signal.dark_kitchen'], choice_values: [{'/fact_type':
             'room_signal.dark_kitchen', '/where': {scope: 'room', room_id: 'kitchen'}}],
-          requirement: {fusion: {strategy_id: 'numeric.hysteresis_condition.v1'},
-            fact_type: 'room_signal.dark_kitchen'}}]}]}]}]}]};
+          requirement: {fact_type: null, value_contract: {kind: 'boolean'},
+            location_kinds: ['room'], fusion: {strategy_id: 'numeric.hysteresis_condition.v1',
+              parameters: {direction: 'below'}, input_slots: ['illuminance']}}},
+        {field_path: '/where', widget: 'object', item_fields: [
+          {field_path: '/scope', widget: 'text'}, {field_path: '/room_id', widget: 'text'}]}]}]}]}]}]};
   instance._draft.goalLabel = 'Light goal';
   return instance;
 }
@@ -582,10 +585,68 @@ test('CA4-245/S5/S6/S39: validation locks required bindings and leaves invalid m
   assert.match(view, /It is dark enough/);
   instance._toggleGoalCondition('ambient_dark', true);
   assert.equal(instance._goalConditionsDone(), false);
-  assert.match(markup(instance._renderGoalConditions()), /room_signal.dark_kitchen/);
+  assert.match(markup(instance._renderGoalConditions()), /Create from an HA entity/);
   instance._receiveGoalGuardCapabilities({errors: [{field_path: '/bundle/0'}]});
   assert.equal(instance._goalConditionsDone(), false);
   assert.doesNotMatch(markup(instance._renderGoalConditions()), /Required by the goal/);
+});
+
+test('CA4-245/S6 CA4-209/S4: dark condition needs its producer and hides engine fields', () => {
+  const instance = conditionPanel();
+  instance._draft.guardCapabilities = {required: [], permitted: [dark.capability]};
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: [dark]};
+  instance._items.sensor = [{object_id: 'lux', definition: {display_name: 'Studio lux',
+    fact_type: 'studio.lux', where: {scope: 'room', room_id: 'kitchen'},
+    expected_device_class: 'illuminance'}}];
+  let view = markup(instance._renderGoalConditions());
+  assert.match(view, /Create from an HA entity/);
+  assert.doesNotMatch(view, /room_signal\.dark_kitchen|studio\.lux|room_id|kitchen_guards/);
+  assert.equal(instance._goalConditionsDone(), false);
+  assert.match(view, /class="primary"[^>]*disabled[^>]*true/);
+  instance._draft.descriptor = {optional_direct_axes: [{slot_id: 'quiet',
+    legal_subject_scopes: ['room'], buckets: [{value: true, label_key: 'quiet'}],
+    producer_requirement: {fact_type: 'quiet_hours.active'}}, {slot_id: 'privacy',
+    legal_subject_scopes: ['room'], buckets: [{value: true, label_key: 'privacy'}],
+    producer_requirement: {fact_type: 'privacy.active'}}]};
+  assert.equal(instance._goalConditionsDone(), false);
+  instance._draft.payload.canonical_descriptor_configuration.canonical_envelope = {
+    axes: [{slot_id: 'quiet'}, {slot_id: 'privacy'}],
+    supported_cells: [{axis_values: [{value: true}, {value: null}]}]};
+  assert.equal(instance._goalConditionsDone(), false);
+});
+
+test('CA4-245/S6/S7 CA4-209/S4: pending matching Fusion is named, selected and linked', () => {
+  const instance = conditionPanel();
+  instance._draft.guardCapabilities = {required: [], permitted: [dark.capability]};
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: [dark]};
+  const fusion = (id, name, room, strategy) => ({object_kind: 'fusion_rule', object_id: id,
+    operation: 'add', payload: {display_name: name, produces: `${room}.dark`,
+      where: {scope: 'room', room_id: room}, strategy: {kind: 'formula_strategy',
+        formula_id: strategy, configuration: {direction: 'below', entry_threshold: 20,
+          exit_threshold: 30}}}});
+  instance._edits = [fusion('dark_ok', 'Kitchen dark', 'kitchen',
+    'numeric.hysteresis_condition.v1'), fusion('wrong_strategy', 'Wrong strategy', 'kitchen',
+    'other.strategy'), fusion('wrong_room', 'Other room', 'studio',
+    'numeric.hysteresis_condition.v1')];
+  const rendered = instance._renderGoalConditions();
+  const view = markup(rendered);
+  assert.match(view, /Kitchen dark/);
+  assert.doesNotMatch(view, /Wrong strategy|Other room|kitchen\.dark|studio\.dark/);
+  assert.equal(instance._goalConditionsDone(), false);
+  const select = (function find(value) {
+    if (Array.isArray(value)) return value.map(find).find(Boolean);
+    if (!value?.strings || !value?.values) return null;
+    if (value.strings.join('').includes('<ha-select') &&
+        value.values.some(item => typeof item === 'function')) return value;
+    return value.values.map(find).find(Boolean);
+  })(rendered);
+  assert.ok(select);
+  const change = select.values.find(item => typeof item === 'function');
+  change({target: {value: 'fusion_rule:dark_ok'}});
+  assert.deepEqual(instance._draft.conditionsProfile.bindings[0].canonical_binding,
+    {fact_type: 'kitchen.dark', where: {scope: 'room', room_id: 'kitchen'}});
+  assert.equal(instance._goalConditionsDone(), true);
+  assert.match(markup(instance._renderGoalConditions()), /Threshold: 20 \/ 30.*Open/s);
 });
 
 test('CA4-245/S34/S35/S38: other automations get place profiles only after compatible validation', () => {
@@ -672,7 +733,8 @@ test('CA4-245/S7: chosen Fusion threshold is read only and links to its page', (
       where: {scope: 'room', room_id: 'kitchen'}}}]};
   instance._items.fusion_rule = [{object_id: 'kitchen_dark', definition: {
     produces: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'},
-    strategy: {configuration: {entry_threshold: 20, exit_threshold: 30}}}}];
+    strategy: {kind: 'formula_strategy', formula_id: 'numeric.hysteresis_condition.v1',
+      configuration: {direction: 'below', entry_threshold: 20, exit_threshold: 30}}}}];
   const view = markup(instance._renderGoalConditions());
   assert.match(view, /Threshold: 20 \/ 30.*Open/s);
 });
@@ -689,7 +751,9 @@ test('CA4-245/S8/S28: shared profile change stages one replace and linked revali
     subject: {scope: 'room', room_id: 'kitchen'}, bindings: [occupancy, {...dark,
       canonical_binding: {fact_type: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'}}}]};
   instance._items.fusion_rule = [{object_id: 'kitchen_dark', definition: {
-    produces: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'}}}];
+    produces: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'},
+    strategy: {kind: 'formula_strategy', formula_id: 'numeric.hysteresis_condition.v1',
+      configuration: {direction: 'below'}}}}];
   instance._draft.guardUsers = ['r1', 'r2'];
   instance.hass.callWS = async request => request.type === 'heima/v3/objects/get'
     ? {composed_generation_id: 'g1', object: {object_kind: 'reaction', object_id: request.object_id,

@@ -1364,7 +1364,8 @@ test('CA4-209/S4: guard producer field shows a pending Fusion, not its Sensor', 
   panel._edits = [
     {operation: 'add', object_kind: 'sensor', payload: {fact_type: 'kitchen.lux',
       where: {scope: 'room', room_id: 'kitchen'}}},
-    {operation: 'add', object_kind: 'fusion_rule', payload: {produces: 'kitchen.dark',
+    {operation: 'add', object_kind: 'fusion_rule', object_id: 'kitchen_dark', payload: {
+      display_name: 'Kitchen dark', produces: 'kitchen.dark',
       where: {scope: 'room', room_id: 'kitchen'}, strategy: {kind: 'formula_strategy',
         formula_id: ambientRequirement.fusion.strategy_id, configuration: {direction: 'below'}}}},
   ];
@@ -1373,7 +1374,7 @@ test('CA4-209/S4: guard producer field shows a pending Fusion, not its Sensor', 
   ambientPath, 'fact_type', true, false);
   const options = templates(rendered).flatMap(item => item.values.filter((value, index) =>
     item.strings[index].includes('<option value=')));
-  assert.ok(options.includes('kitchen.dark'));
+  assert.ok(options.includes('fusion_rule:kitchen_dark'));
   assert.ok(!options.includes('kitchen.lux'));
 });
 

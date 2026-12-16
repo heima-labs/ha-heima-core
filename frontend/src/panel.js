@@ -4,7 +4,7 @@ import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, reactionPresentationFields, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
-  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, candidateObjects, openingSecurityBinding, makeEdit, objectIdFor, putEdit, changeSet,
+  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, candidateObjects, pendingProducerMatches, openingSecurityBinding, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -3195,6 +3195,7 @@ class HeimaV3Panel extends LitElement {
     variantLabel = '') {
     const isAdvanced = field => {
       const path = this._schemaPath(prefix, field.field_path);
+      if (/^\/bindings\/\d+\/canonical_binding\/where$/.test(path)) return true;
       const name = field.field_path.split('/').at(-1);
       const prefilled = this._draft?.suggestion && this._draft?.decisionBaseline &&
         path.slice(1).split('/').reduce((part, key) => part?.[key],
@@ -3328,6 +3329,26 @@ class HeimaV3Panel extends LitElement {
   _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`),
     hideLabel = false, variantLabel = '') {
     const controlLabel = this._t(`field.${name}`);
+    if (field.requirement && /^\/bindings\/\d+\/canonical_binding\/fact_type$/.test(path)) {
+      const where = this._draft?.goalLabel
+        ? this._draft.conditionsProfile?.bindings?.[Number(path.split('/')[2])]?.canonical_binding?.where
+        : this._draft?.payload?.bindings?.[Number(path.split('/')[2])]?.canonical_binding?.where;
+      const producers = this._requirementProducers(field.requirement, where);
+      const selected = producers.find(item =>
+        (item.kind === 'sensor' ? item.definition.fact_type : item.definition.produces) === value &&
+        this._goalPlaceKey(item.definition.where) === this._goalPlaceKey(where));
+      return html`<label>${hideLabel ? '' : this._t('field.producer')}<ha-select
+        .label=${this._t('field.producer')} .value=${selected ? `${selected.kind}:${selected.id}` : ''}
+        ?required=${required} ?disabled=${readonly}
+        @change=${event => this._selectRequirementProducer(path, producers.find(item =>
+          `${item.kind}:${item.id}` === event.target.value))}>
+        <option value=""></option>${producers.map(item => html`<option value=${`${item.kind}:${item.id}`}
+          ?selected=${item === selected}>${this._objectName(item.kind, item.definition, item.id)}</option>`)}
+        </ha-select>${this._renderErrors(path)}</label>${!readonly ? html`<ha-button
+          @click=${() => this._startProducerFlow(path, field.requirement)}>${this._t('create_from_ha_entity')}</ha-button>` : ''}
+        ${field.requirement && !readonly ? this._producerRequirementCard(path, field.requirement,
+          variantLabel) : ''}`;
+    }
     if (this._draft?.templateChoice &&
       ((this._draft.kind === 'sensor' && path === '/binding/entity_id') ||
         (this._draft.kind === 'actuator' && path === '/entity_id'))) return '';
@@ -4101,15 +4122,12 @@ class HeimaV3Panel extends LitElement {
   _goalConditionsDone(draft = this._draft) {
     if (!draft?.guardCapabilities) return false;
     const bindings = draft.conditionsProfile?.bindings || [];
-    const hasRequirement = fields => fields?.some(field => field.requirement ||
-      hasRequirement(field.item_fields));
     return draft.guardCapabilities.required.every(item => bindings.some(binding =>
       binding.capability?.capability_id === item.capability.capability_id)) &&
       bindings.every(binding => binding.capability?.capability_id === 'opening_security' ||
         (binding.canonical_binding?.fact_type && binding.canonical_binding?.where?.scope &&
-        (!hasRequirement(this._conditionVariants().find(item =>
-          item.variant === binding.capability.capability_id)?.item_fields) ||
-          this._conditionProducer(binding)))) &&
+        (!this._conditionRequirement(binding) ||
+          this._conditionProducer(binding, this._conditionRequirement(binding))))) &&
       this._whenAxes(draft).every(axis => this._whenChoices(draft)[axis.slot_id] == null ||
         this._whenProducer(axis, draft));
   }
@@ -4182,10 +4200,46 @@ class HeimaV3Panel extends LitElement {
     this._goalStep += 1;
   }
 
-  _conditionProducer(binding) {
+  _conditionRequirement(binding) {
+    const fields = this._conditionVariants().find(item =>
+      item.variant === binding.capability?.capability_id)?.item_fields || [];
+    const find = (items, parent) => items.map(field => {
+      if (field.requirement) return field.requirement;
+      const name = field.field_path?.slice(1);
+      const value = name ? parent?.[name] : parent;
+      const children = field.widget === 'variant'
+        ? schemaVariantFor(field, value)?.item_fields : field.item_fields;
+      return find(children || [], value);
+    }).find(Boolean);
+    return find(fields, binding);
+  }
+
+  _requirementProducers(requirement, where) {
+    if (!where?.scope) return [];
+    return ['sensor', 'fusion_rule'].flatMap(kind => candidateObjects(kind, this._items, this._edits)
+      .filter(item => this._goalPlaceKey(item.definition?.where) === this._goalPlaceKey(where) &&
+        pendingProducerMatches(kind, item.definition, requirement))
+      .map(item => ({...item, kind})));
+  }
+
+  _selectRequirementProducer(path, producer) {
+    const condition = path.startsWith('/bindings/') && this._draft?.goalLabel;
+    const current = condition ? this._draft.conditionsProfile : this._draft.payload;
+    const factType = producer && (producer.kind === 'sensor'
+      ? producer.definition.fact_type : producer.definition.produces);
+    let payload = setPayloadField(current, path, factType || null);
+    payload = setPayloadField(payload, path.replace(/\/fact_type$/, '/where'),
+      producer ? structuredClone(producer.definition.where) : null);
+    if (condition) this._setConditionProfile(payload);
+    else this._setDraftPayload(path, payload);
+  }
+
+  _conditionProducer(binding, requirement = null) {
     const factType = binding.canonical_binding?.fact_type;
     const where = binding.canonical_binding?.where;
     if (!factType || !where) return null;
+    if (requirement) return this._requirementProducers(requirement, where).find(item =>
+      (item.kind === 'sensor' ? item.definition.fact_type : item.definition.produces) === factType) || null;
     for (const kind of ['sensor', 'fusion_rule']) {
       const producer = candidateObjects(kind, this._items, this._edits).find(item =>
         (kind === 'sensor' ? item.definition?.fact_type : item.definition?.produces) === factType &&
@@ -4303,7 +4357,7 @@ class HeimaV3Panel extends LitElement {
         const index = bindings.findIndex(binding => binding.capability.capability_id === id);
         const binding = bindings[index];
         const locked = requiredIds.has(id);
-        const producer = binding && this._conditionProducer(binding);
+        const producer = binding && this._conditionProducer(binding, this._conditionRequirement(binding));
         return html`<div class="condition"><label><ha-checkbox .checked=${index >= 0}
           ?disabled=${locked || !this._draft.guardCapabilities}
           @change=${event => this._toggleGoalCondition(id, event.target.checked)}

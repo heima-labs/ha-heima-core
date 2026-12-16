@@ -153,38 +153,36 @@ HEAD changes.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — FIX-SESSION-1 (CA4-251), verified (2026-12-16)
+## Current slice — FIX-GOAL-2 (CA4-245, CA4-209), in progress (2026-12-16)
 
-Base `68c8d031`; planning HEAD changed from `ea258768` to `2b12d252` for
-CA4-251. GPT-6 Sol Medium is the explicit developer choice. Preserve
-implementation untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/`; planning untracked `CHIAVI` and the community
-post. The previous handoff names the prior base rather than the signed HEAD;
-the signed commit's scope is the prior goal fix. No other Git mismatch.
+Base `653eab98`; planning HEAD `2b12d252`. GPT-6 Sol Medium is the explicit
+developer choice. Preserve implementation untracked `audit.json`,
+`audit_home.json`, `docs/assets/heima-avatar-kit/`; planning untracked `CHIAVI`
+and the community post. The prior handoff said signed commit pending, but Git
+shows it at `653eab98`; no other mismatch.
 
-Scope: panel session record, EN/IT notice, CA4-251 Node tests, generated bundle
-and build record; this handoff and CA4 reconciliation. No backend or e2e work.
-Panel writes one tab `sessionStorage` record in `updated()`, restores it before
-the first object load, revalidates edits and reopens the goal through its
-address after needs load. Changed files: panel source, EN/IT locales, CA4-251
-Node test, generated bundle/build record, reconciliation and this handoff.
-Focused Node: 10 passed. `npm test`: 352 passed, 3 known failures only
-(`forms.test.js`, `preview-renderer.test.js`, `recipient.test.js`). Build passed.
-V3 gate: 6,655 passed, 2 skipped; Ruff, mypy, economy, diff and compound checks
-passed. CA4-251 coverage INFO: S1–S10 uncovered by the Python collector; S1–S7,
-S9 and S10 have Node tests, S8 has no panel behavior. Mutmut does not apply to
-JavaScript. E2E not run per developer instruction. No open decision or spec
-question. Signed commit pending.
+Scope: `frontend/src/panel.js`, EN/IT locales, Conditions and schema Node tests,
+generated bundle/build record, CA4 reconciliation and this handoff. No backend or e2e work. A checked
+`ambient_dark` now renders a named producer choice and HA creation entry through
+the shared schema scalar; `where` is in closed Advanced. The done rule traverses
+the selected nested requirement fields and requires a matching producer. Focused
+Node: 142 passed. `npm test`: 354 passed, 3 known failures (`forms.test.js`,
+`preview-renderer.test.js`, `recipient.test.js`). Build passed. V3 gate: 6,655
+passed, 2 skipped; Ruff, mypy, economy, diff and compound checks passed.
+CA4-245/209 Python coverage INFO: 54/12 uncovered; these are panel scenarios
+and the collector does not count Node tests. Mutmut does not apply to panel
+JavaScript. E2E not run per developer instruction. No open spec question.
+Next: inspect final scope and commit with sign-off.
 
-Spec digest: planning `2b12d252`, Layer 8 §6.2: store base, edits, groups and
-open goal draft/step in tab `sessionStorage`; bind to HA user and bundle; clear
-after apply or empty set/no draft; discard mismatch with one notice, malformed
-record or storage failure without disrupting the panel; revalidate edits. §5.1:
-goal address step tokens select the open draft step; nested form is unsaved.
-§6.4: existing preview/apply conflict path rebases a stale base. §14.2:
-`panel_bundle_id` identifies the loaded bundle. CA4-251 S1–S10; S8 has no
-panel behavior. Next: commit this verified slice with sign-off, then start the
-next approved slice in a new chat.
+Spec digest: planning `2b12d252`, Layer 8 §6.5: checked and required guard
+bindings show a producer field; the step is done only when all required bindings
+are present, every checked condition has a producer, and every selected When axis
+has a producer; Always needs none. An existing Fusion producer shows its
+threshold read-only and links to its page. §6.6: producer choices are active or
+pending adds satisfying fact type when fixed, value contract, legal Location,
+and Fusion strategy and parameters. HA creation is nested; Fusion creation takes
+input then rule, with empty required thresholds. §5.6: engine ids and Location
+fields appear only in closed Advanced. CA4-245 S5–S7, CA4-209 S4.
 
 ## Relevant decisions and limits
 

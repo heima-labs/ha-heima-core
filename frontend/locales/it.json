@@ -255,6 +255,7 @@
   "field.where": "Posizione",
   "field.scope": "Ambito",
   "field.fact_type": "Tipo di fatto",
+  "field.producer": "Produttore",
   "field.mapping": "Mappatura stati",
   "field.on": "Acceso",
   "field.off": "Spento",
