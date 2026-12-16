@@ -3978,7 +3978,7 @@ class HeimaV3Panel extends LitElement {
     return html`<h2>${this._t(key, {consumer: kind,
       label: label || this._t('new_object', {kind: this._t(`kind.${consumer.kind}`)}),
       room: roomId ? this._roomName(roomId) : this._t('no_room'), kind: childKind})}</h2>
-      ${this._draft?.suggestion ? html`<p><strong>${this._suggestionTitle(this._draft.suggestion)}</strong></p>
+      ${this._draft?.suggestion?.key ? html`<p><strong>${this._suggestionTitle(this._draft.suggestion)}</strong></p>
         <p>${this._suggestionSummary(this._draft.suggestion)}</p>` : ''}`;
   }
 

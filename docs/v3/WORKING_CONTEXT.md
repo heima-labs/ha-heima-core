@@ -157,26 +157,32 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-TEST-B1 (pre-b1 test repair), complete (2026-12-16)
+## Current slice — FIX-NESTED-PREFILL (CA4-244 S22), complete (2026-12-16)
 
-Base `a0bc4506`; planning HEAD `dbbb8e4e`. Tests only; no source or bundle change.
-The three Node failures were stale tests after NAV-5 (`ae5f10a5`) and NAV-5-FIX
-(`a0b67c20`): `forms.test.js` now lists `opening` (House, Layer 8 §5.1) and
-expects no local starter (schema-only form); `preview-renderer.test.js` expects
-"No field changes." on a one-edit replace row (NAV-4-FIX2 nit, CA4-245);
-`recipient.test.js` sets `_address`. The Hypothesis deadline flake (examples
-6–38 ms, 200 ms default) is fixed with `deadline=None` on the three SQLite
-property tests in `test_read_global_queue_coverage.py`, as in the other storage
-property tests.
+Base `48b602eb` (tag `v3.0.0b1` is `a7c8447a`); planning HEAD `dbbb8e4e`. Home
+report: the Studio `ambient_dark` producer flow showed an empty Sensor form.
+Cause: `f59e5bf7` draws `_draft.suggestion` title/summary in `_nestedHeading`;
+`forms/template_prefill` results have no `key`, so `_suggestionTitle` threw on
+every render of a nested template-prefilled form and the screen stayed on the
+empty schema form. Fix: draw only an accepted suggestion (`suggestion.key`).
+Changed `frontend/src/panel.js`, `frontend/test/ca4-244.test.js`, bundle and
+`build-record.json`. The new Node test failed before the fix.
 
-`npm test`: 365 passed, 0 failed. `bash scripts/v3_gates.sh` passed all blocking
-gates; pytest 6,655 passed, 2 skipped. E2E and mutmut not run (tests only).
-No open spec question or unresolved decision.
-Next: tag b1 preparation per developer; start in a new session with `v3-slice-start`.
+`npm test` 366 passed; `npm run e2e` 6/6; `v3_gates.sh CA4-244` all blocking
+gates passed, pytest 6,655 passed, 2 skipped. Untracked lab repro (not
+committed): `playwright.repro.config.js`, `frontend/e2e-repro/` (template lux
+Sensor in Kitchen); after the fix it reaches the Fusion step with no console error.
+Open observations, not yet checked against the spec: the nested Fusion has empty
+Fusion ID and Output fact type; the lux Sensor form shows Physical evidence
+admission outside Advanced. Single-row Discard was not reproduced; it is likely
+the frozen render. Not deployed.
+Next: developer decides deploy; then spec-check the two observations.
 
-Spec digest: planning `dbbb8e4e`. Layer 8 §5.1: `house` section kinds `room`,
-`opening`, `zone`. Layer 8 §6.3: the change set page shows what changes, effects
-and blocking errors; an edit without field changes states it (NAV-4-FIX2).
+Spec digest: planning `dbbb8e4e`. Layer 8 §5.6 V3 (CA4-244 S21–S22): a nested
+form opened from an accepted suggestion shows that suggestion's title and summary
+by effective name. A template prefill is not an accepted suggestion. CA4-209: an
+`ambient_dark` binding creates the lux Sensor and a `below` hysteresis Fusion with
+empty mandatory thresholds.
 
 ## Relevant decisions and limits
 

@@ -323,6 +323,17 @@ test('CA4-244/S22: nested suggestion names the HA entity in title and summary', 
   assert.doesNotMatch(view, /binary_sensor\.motion_studio/);
 });
 
+test('CA4-244/S22: nested template prefill is not an accepted suggestion and renders', () => {
+  const instance = panel();
+  instance._deviceFlow = {consumer: instance._draft};
+  // forms/template_prefill returns no key (object_websocket.get_template_prefill).
+  instance._draft = {kind: 'sensor', deviceFlow: true, payload: {}, suggestion: {
+    object_kind: 'sensor', template_id: 'layer2.environmental.illuminance',
+    definition: {binding: {entity_id: 'sensor.studio_illuminance'}}}};
+  const view = markup(instance._nestedHeading());
+  assert.doesNotMatch(view, /studio_illuminance/);
+});
+
 test('CA4-244/S23: nested save advances; nested Back retains the step', () => {
   const instance = panel();
   instance._draftNeeds.push({kind: 'generated_producer', met: false, suggestion_keys: []});

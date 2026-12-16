@@ -2839,7 +2839,7 @@ function hi(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:4a0a16813fdcfee6".slice(16), Z = "heima:v3:panel:session", ui = {
+var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:0c4cd5319dc20f61".slice(16), Z = "heima:v3:panel:session", ui = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -6082,7 +6082,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:4a0a16813fdcfee6".slice(16), 
       room: o ? this._roomName(o) : this._t("no_room"),
       kind: a
     })}</h2>
-      ${this._draft?.suggestion ? c`<p><strong>${this._suggestionTitle(this._draft.suggestion)}</strong></p>
+      ${this._draft?.suggestion?.key ? c`<p><strong>${this._suggestionTitle(this._draft.suggestion)}</strong></p>
         <p>${this._suggestionSummary(this._draft.suggestion)}</p>` : ""}`;
   }
   _nestedBackLabel() {
