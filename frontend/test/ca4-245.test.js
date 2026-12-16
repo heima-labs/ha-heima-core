@@ -1460,6 +1460,50 @@ test('CA4-245/S28: discarding one group keeps its edit in another group', async 
   assert.deepEqual(instance._changeGroups.map(group => group.id), ['second']);
 });
 
+test('FIX-DISCARD: validation failure discards unshared edits and shows the notice', async () => {
+  const instance = panel();
+  instance._address = {section: 'changes'};
+  instance._baseGeneration = 'g1';
+  instance.requestUpdate = () => {};
+  instance._previewChanges = async () => {};
+  const unshared = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'private',
+    operation: 'add', payload: {sensor_id: 'private'}};
+  const shared = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'shared',
+    operation: 'add', payload: {sensor_id: 'shared'}};
+  const unsharedKey = changeEditKey(unshared);
+  const sharedKey = changeEditKey(shared);
+  const first = {id: 'first', type: 'object', editKeys: [unsharedKey, sharedKey]};
+  instance._edits = [unshared, shared];
+  instance._changeGroups = [first, {id: 'second', type: 'goal', editKeys: [sharedKey]}];
+  instance.hass.callWS = async () => { throw new Error('unavailable'); };
+
+  await instance._discardChangeGroup(first);
+
+  assert.deepEqual(instance._edits, [shared]);
+  assert.deepEqual(instance._changeGroups.map(group => group.id), ['second']);
+  assert.equal(instance._validationUnavailable, true);
+  assert.match(markup(instance._renderChangeSetPage()), new RegExp(en.validation_unavailable));
+  instance._edits = [];
+  assert.match(markup(instance._renderChangeSetPage()), new RegExp(en.validation_unavailable));
+});
+
+test('FIX-DISCARD: successful validation clears the unavailable notice', async () => {
+  const instance = panel();
+  instance._address = {section: 'devices'};
+  instance._baseGeneration = 'g1';
+  instance.requestUpdate = () => {};
+  instance._validationUnavailable = true;
+  const edit = {owner_layer: 'layer2', object_kind: 'sensor', object_id: 'private',
+    operation: 'add', payload: {sensor_id: 'private'}};
+  instance._edits = [edit];
+  instance._changeGroups = [{id: 'first', type: 'object', editKeys: [changeEditKey(edit)]}];
+  instance.hass.callWS = async () => ({errors: []});
+
+  await instance._discardChangeGroup(instance._changeGroups[0]);
+
+  assert.equal(instance._validationUnavailable, false);
+});
+
 test('CA4-245/S42: reopening an added goal asks before replacing another open goal', async () => {
   const instance = panel();
   const open = {...goalDraftPanel()._draft, changeGroupId: 'open'};

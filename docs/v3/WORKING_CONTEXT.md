@@ -157,32 +157,34 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-HYST-SELF, complete (2026-12-16)
+## Current slice — FIX-DISCARD, complete (2026-12-16)
 
-Base `1f12aa11`; planning HEAD `6500b23f` adds CA4-253, outside this slice.
-Numeric Formula staging now reports mapped `StagingFailure` fields; the panel
-creates and synchronizes the hysteresis self input and places the output at the
-numeric input Location. Changed the numeric binding module, panel source,
-Python and Node tests, bundle and build record. Node 366 passed; V3 gates
-passed (6,664 Python tests, two skipped; Ruff, mypy, economy, diff check).
-E2e did not run: sandbox `listen EPERM` on `127.0.0.1`; escalation was rejected
-with `approval request failed`. C-08 mutmut exempt: typed staging errors and
-panel presentation. C-09: no changed compound decisions. No open spec question.
+Base `bf0b2993`; planning HEAD `6500b23f`. In
+`frontend/src/panel.js`, validation failure during group discard now falls back
+to the original edit list and removes unshared group edits; the change set page
+shows `validation_unavailable`. Successful validation clears the notice.
+Added two regression tests in `frontend/test/ca4-245.test.js`; both failed on
+the old code and pass now. Removed `testing/FIX_HYST_SELF_E2E_LIMIT.md`.
+Rebuilt `custom_components/heima/frontend/heima-panel-v3.js` and
+`build-record.json`. `npm test`: 368 passed. V3 gates: 6,664 passed, two
+skipped; Ruff, mypy, economy, diff check and compound-decisions passed. E2e not
+run (explicitly out of scope). C-08 mutmut exempt: panel presentation. No C-09
+changed compound decisions. No open spec question.
 
-Pending (developer-approved 2026-12-16):
-1. FIX-HYST-SELF — done in this slice.
-2. FIX-DISCARD — discard by group membership after validate failure; show notice.
-3. FIX-ADV — null template-derived optional field belongs in Advanced.
-4. CA4-253 — nested producer Fusion id prefill; separate slice.
-Next: start FIX-DISCARD in a new chat. Preserve unrelated untracked audit/avatar
+Pending:
+- FIX-ADV (L8 §6.6 Advanced fields): in a template-prefilled form, a field whose template-derived value is null and that is not a `required_decision` goes to Advanced (lux Sensor `physical_evidence_admission`). Plan: `isAdvanced` in `_renderSchemaFields` treats a baseline key present with a null value as prefilled when `!field.required_decision`.
+- CA4-253 implementation (planning `6500b23f`, L2 §3.4 "Nested Fusion prefill"; L8 §6.6).
+- Lab repro: `REPRO_OUT=<dir> npx playwright test -c playwright.repro.config.js` (untracked `frontend/e2e-repro/`).
+
+Next: start FIX-ADV in a new chat. Preserve unrelated untracked audit/avatar
 and lab repro files.
 
-Spec digest: planning `6500b23f`. L2 §5.3: numeric hysteresis has current
-numeric input, then its own previous-cycle boolean output at that Location;
-L2 §9 rejects missing/misplaced self, wrong Location and non-strict thresholds.
-CA4-156 declares with self position `None`, then validates the binding. L0
-CA4-180 requires coded `StagingError` with RFC 6901 path. L8 §6.6 producer
-Fusion preloads strategy, parameters and input; thresholds remain required.
+Spec digest: planning `6500b23f`. L8 §5.6 V5: groups are session view state;
+discard removes the group's edits except those needed by another group and
+names kept edits; grouping changes no validation or preview. L8 §6.6 prefill:
+template-derived Fusion inputs and parameters prefill; thresholds remain
+required. FIX-ADV decision: a null template-derived optional field belongs in
+Advanced when its baseline key exists and it is not `required_decision`.
 
 ## Relevant decisions and limits
 

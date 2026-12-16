@@ -487,7 +487,8 @@ class HeimaV3Panel extends LitElement {
     const keys = new Set(group.editKeys || []);
     const shared = new Set(this._changeGroups.filter(item => item.id !== group.id)
       .flatMap(item => item.editKeys || []));
-    let edits = this._edits;
+    const originalEdits = this._edits;
+    let edits = originalEdits;
     const neededBy = new Map();
     let changed;
     try {
@@ -512,7 +513,12 @@ class HeimaV3Panel extends LitElement {
           } else { edits = without; changed = true; }
         }
       } while (changed);
-    } catch { this._validationUnavailable = true; return; }
+      this._validationUnavailable = false;
+    } catch {
+      edits = originalEdits.filter(edit => !keys.has(changeEditKey(edit)) ||
+        shared.has(changeEditKey(edit)));
+      this._validationUnavailable = true;
+    }
     const keptEdits = edits.filter(edit => keys.has(changeEditKey(edit)));
     this._goalKeptEdits = keptEdits.map(edit => this._objectName(edit.object_kind,
       edit.payload, edit.object_id));
@@ -3108,11 +3114,15 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderChangeSetPage() {
-    if (!this._edits.length) return html`<div class="empty"><p>${this._t('no_staged_changes')}</p></div>`;
+    const validationNotice = this._validationUnavailable
+      ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : '';
+    if (!this._edits.length) return html`<div class="empty">${validationNotice}
+      <p>${this._t('no_staged_changes')}</p></div>`;
     const preview = this._preview;
     const groups = (this._changeGroups || []).map(group => ({...group,
       edits: editsForGroup(this._edits, group)})).filter(group => group.edits.length);
     return html`<section class="change-set" aria-label=${this._t('change_set')}>
+      ${validationNotice}
       ${this._goalPrompt ? this._renderGoalPrompt() : ''}
       ${this._openGoalDraft ? html`<p role="status">${this._t('goal_apply_draft_warning')}</p>` : ''}
       ${this._changeKeptEdits?.length ? html`<p role="status">${this._t('change_kept_edits',
