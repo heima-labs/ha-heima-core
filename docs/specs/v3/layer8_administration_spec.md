@@ -616,9 +616,9 @@ frontend reconnection) does not lose the session. The panel keeps the session ch
 "Exit and reopen", with its current step) in the browser tab's `sessionStorage`: never in
 `localStorage`, on the server or in another tab, and cleared by the browser when the tab closes.
 The panel writes the record after every change of these and removes it when an apply succeeds
-(§6.4) or when the change set becomes empty. On load it restores the record only when it belongs
+(§6.4), or when the change set is empty and no goal draft is open. On load it restores the record only when it belongs
 to the same HA user and the same `panel_bundle_id` (§14.2, CA4-206); otherwise it removes the
-record and, when the record held edits, states once that the unapplied changes were discarded.
+record and, when the record held edits or a goal draft, states once that the unapplied changes were discarded.
 Restored edits are validated again at once, as above; a base generation that is no longer active
 is rebased as in §6.4. The goal draft reopens at the step its address names (§5.1 "Goal flow
 address"). An open nested level (§6.6 "Nested creation") and an object form whose edit is not yet
