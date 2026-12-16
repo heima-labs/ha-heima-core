@@ -476,7 +476,11 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     the complementary bucket (checked by default; it returns the source to trial, Layer 5 §4.2).
     When the source has no `group_label`, the group label is prefilled with its `display_name` and
     set on the source by its checked `replace`, or by a `rename` when the `replace` is unchecked
-    (§6.2: a Reaction renamed and revalidated together is one `replace`).
+    (§6.2: a Reaction renamed and revalidated together is one `replace`). The new member's
+    `display_name` is prefilled "<group_label> · <its bucket in house words>" and stays editable,
+    as a group member's is (above); a source without an explicit `display_name` gets
+    "<group_label> · <the complementary bucket>" in its checked `replace`, because two Reactions of
+    one descriptor and Room cannot both use the composed name (Layer 5 §4.2).
     The member targets stay editable: the variant differs in what it does, not only in when;
   - a group immediate action (promotion, disablement or household consent revocation, Layer 5
     §4.2 commands 4, 6 and 5) is one confirmation dialog that
