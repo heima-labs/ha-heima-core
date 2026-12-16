@@ -110,7 +110,7 @@ test('CA4-217/S8-S9: person card names linked user and accept opens draft', () =
   assert.equal(panel._draft.current.definition.display_name, 'Stefano');
 });
 
-test('ONB-2b CA4-229/S11: Sensor batch requires each admission and stages atomically', async () => {
+test('ONB-2b CA4-229/S11: Sensor batch prefills admission and confirms fact type per row', async () => {
   const where = {scope: 'room', room_id: 'cucina'};
   const {panel} = card('discovery_entity', {}, {kind: 'sensor', section: 'devices'});
   panel._suggestions = ['one', 'two'].map(id => ({key: {source: 'discovery_entity', source_id: id},
@@ -124,21 +124,29 @@ test('ONB-2b CA4-229/S11: Sensor batch requires each admission and stages atomic
   panel._startSensorBatch(panel._suggestions);
   const section = panel._draft.sensorBatch[0];
   assert.equal(section.rows.length, 2);
-  assert.ok(section.rows.every(row => row.payload.physical_evidence_admission === null &&
+  assert.ok(section.rows.every(row => row.payload.physical_evidence_admission === 'immediate' &&
     row.payload.physical_evidence_vacancy === 'required'));
+  section.confirmed = true;
   let calls = 0;
   panel.hass.callWS = async () => { calls += 1; return {errors: []}; };
   await panel._stageSensorBatch();
   assert.equal(calls, 0);
-  section.confirmed = true;
-  section.rows.forEach(row => { row.confirmed = ['/fact_type']; });
-  section.rows[0].payload.physical_evidence_admission = 'immediate';
+  assert.deepEqual(panel._errors.map(error => [error.object_id, error.field_path]), [
+    ['cucina_motion', '/fact_type'], ['cucina_motion_2', '/fact_type'],
+  ]);
+  section.rows[0].confirmed = ['/fact_type'];
   await panel._stageSensorBatch();
   assert.equal(calls, 0);
+  assert.deepEqual(panel._errors.map(error => [error.object_id, error.field_path]), [
+    ['cucina_motion_2', '/fact_type'],
+  ]);
+  section.rows[1].confirmed = ['/fact_type'];
   section.rows[1].payload.physical_evidence_admission = 'corroborating';
   await panel._stageSensorBatch();
   assert.equal(calls, 2);
   assert.deepEqual(panel._edits.map(edit => edit.object_id), ['cucina_motion', 'cucina_motion_2']);
+  assert.equal(panel._edits[0].payload.physical_evidence_admission, 'immediate');
+  assert.equal(panel._edits[1].payload.physical_evidence_admission, 'corroborating');
 });
 
 test('ONB-2b CA4-229/S12: mixed Sensor batch has two sections and sibling has no checkbox', () => {

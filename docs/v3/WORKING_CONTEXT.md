@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `2b12d252`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `dbbb8e4e`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -157,25 +157,27 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-GOAL-3-E2E (CA4-252), complete (2026-12-16)
+## Current slice — FIX-BATCH-ADMISSION (CA4-239/241), complete (2026-12-16)
 
-Base `c908fd40`; planning HEAD `dbbb8e4e`; GPT-6 Luna High by explicit developer
-choice. Changed only `frontend/e2e/panel.spec.js`; E2 selects Movement Backyard
-and saves it through the CA4-252 Sensor batch form. `npm test`: 365 total, 362
-passed, 3 pre-existing failures in `forms.test.js`, `preview-renderer.test.js`,
-and `recipient.test.js`. E2E and full V3 gates were not run as scoped. Mutmut
-does not apply. No open spec question or unresolved decision.
-Next: developer runs the e2e suite separately.
+Base `8a1015f7`; planning HEAD `dbbb8e4e`; GPT-6 Luna High by explicit developer
+choice. `_startSensorBatch` now prefills occupancy evidence admission as
+`immediate` for every caller; `_startGoalSensorBatch` no longer overrides it.
+Changed `frontend/src/panel.js`, `frontend/test/suggestion-cards.test.js`,
+`custom_components/heima/frontend/heima-panel-v3.js` and `build-record.json`.
+Node test checks immediate prefill, per-row `/fact_type` confirmation and
+preservation of `corroborating` in the staged edit.
 
-Spec digest: planning `dbbb8e4e`, Layer 8 §5.6 V3 generated-producer:
-checkboxes labeled by card title; `device_sibling` has its own accept action;
-one checked uses “Use this <step>”, multiple use “Use selection (<n>)”, none
-disables the primary; HA creation is secondary. §6.5 Multiple selection: one
-Sensor row per entity, one shared Room; each occupancy row keeps `<kind>`,
-admission and vacancy. Nested save advances, Back returns to the same step and
-preserves checks (CA4-252 S6). Met step names matching active/pending-add Sensors
-and offers Add another sensor; staged removals use the change set page.
-CA4-252 S1–S6; §6.6 nested creation; §5.6 V5 goal change group owns its edits.
+`npm test`: 362 passed, 3 pre-existing failures (`forms.test.js`,
+`preview-renderer.test.js`, `recipient.test.js`). `npm run build` passed.
+`bash scripts/v3_gates.sh CA4-229 CA4-252` passed all blocking gates; pytest
+6,655 passed, 2 skipped. Coverage was informational. E2E and mutmut were not run
+per scope. No open spec question or unresolved decision.
+Next: start the next slice in a new session with `v3-slice-start`.
+
+Spec digest: planning `dbbb8e4e`, Layer 8 §6.5 Multiple selection: occupancy
+evidence rows prefill `physical_evidence_admission` with editable `immediate`
+(CA4-239). Accepting confirms a prefilled decision; it is not marked or listed
+(CA4-241). Each row retains its own admission and vacancy value.
 
 ## Relevant decisions and limits
 

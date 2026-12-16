@@ -2839,7 +2839,7 @@ function hi(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:6f384470ec9ee617".slice(16), Z = "heima:v3:panel:session", ui = {
+var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:4a0a16813fdcfee6".slice(16), Z = "heima:v3:panel:session", ui = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -4070,7 +4070,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:6f384470ec9ee617".slice(16), 
         confirmed: !1,
         rows: s.map((r) => {
           let d = ve(r);
-          return o === "evidence" && (d.physical_evidence_admission = null, d.physical_evidence_vacancy = "required"), { suggestion: r, payload: d, kind: o === "evidence" ? r.definition.fact_type?.split(".")[2] || "" : null, confirmed: [] };
+          return o === "evidence" && (d.physical_evidence_admission = "immediate", d.physical_evidence_vacancy = "required"), { suggestion: r, payload: d, kind: o === "evidence" ? r.definition.fact_type?.split(".")[2] || "" : null, confirmed: [] };
         })
       } : null;
     }).filter(Boolean), a = t || this._newChangeGroup("batch", { section: "devices" });
@@ -4547,10 +4547,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:6f384470ec9ee617".slice(16), 
       type: "goal_sensor_batch",
       consumer: this._draft,
       goalStep: this._goalStep
-    }), this._startSensorBatch(e, this._draft.changeGroupId), this._draft = { ...this._draft, sensorBatch: this._draft.sensorBatch.map((t) => t.kind === "evidence" ? { ...t, rows: t.rows.map((i) => ({
-      ...i,
-      payload: { ...i.payload, physical_evidence_admission: "immediate" }
-    })) } : t) };
+    }), this._startSensorBatch(e, this._draft.changeGroupId);
   }
   _renderGoalSensorStep(e, t, i, a, o) {
     let s = this._goalEvidenceSensors(this._draft.payload.subject.room_id), r = this._goalAddSensorStep === t, d = i.filter((f) => !this._isSuggestionStaged(f) && !s.some((m) => m.definition?.binding?.entity_id === f.definition?.binding?.entity_id)), l = this._goalSensorChecked(t), _ = d.filter((f) => f.key.source !== "device_sibling").filter((f) => l.includes(this._goalSensorKey(f))), u = !e.met || r, p = s.map((f) => this._objectName("sensor", f.definition, f.id));

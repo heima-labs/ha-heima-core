@@ -1595,7 +1595,7 @@ class HeimaV3Panel extends LitElement {
         rows: selected.map(suggestion => {
           const payload = suggestionPayload(suggestion);
           if (kind === 'evidence') {
-            payload.physical_evidence_admission = null;
+            payload.physical_evidence_admission = 'immediate';
             payload.physical_evidence_vacancy = 'required';
           }
           return {suggestion, payload, kind: kind === 'evidence'
@@ -2176,9 +2176,6 @@ class HeimaV3Panel extends LitElement {
     this._pushNested({type: 'goal_sensor_batch', consumer: this._draft,
       goalStep: this._goalStep});
     this._startSensorBatch(suggestions, this._draft.changeGroupId);
-    this._draft = {...this._draft, sensorBatch: this._draft.sensorBatch.map(section =>
-      section.kind === 'evidence' ? {...section, rows: section.rows.map(row => ({...row,
-        payload: {...row.payload, physical_evidence_admission: 'immediate'}}))} : section)};
   }
 
   _renderGoalSensorStep(need, step, offers, name, back) {
