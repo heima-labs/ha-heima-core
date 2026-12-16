@@ -78,7 +78,6 @@ class HeimaV3Panel extends LitElement {
     _conflicts: {state: true},
     _busyChange: {state: true},
     _changeGroups: {state: true},
-    _goalSelection: {state: true},
     _goalPrompt: {state: true},
     _goalPlace: {state: true},
     _goalStep: {state: true},
@@ -137,7 +136,6 @@ class HeimaV3Panel extends LitElement {
     this._draft = null;
     this._openGoalDraft = null;
     this._goalPlace = null;
-    this._goalSelection = null;
     this._goalPrompt = null;
     this._goalKeptEdits = [];
     this._producerFlow = null;
@@ -560,7 +558,6 @@ class HeimaV3Panel extends LitElement {
         item.definition?.active !== false);
       this._goalPlace = room ? {scope: 'room', room_id: room.object_id, zone_id: null,
         room_ids: null} : null;
-      this._goalSelection = null;
       this._goalStep = 0;
     }
   }
@@ -711,7 +708,7 @@ class HeimaV3Panel extends LitElement {
         bindings: goal.required_guard_bindings,
       }));
     }
-    this._startDraft('reaction', descriptor);
+    this._startDraft('reaction', descriptor, null, false);
     this._goalStep = 1;
     this._goalCheckedPairs = {};
     this._draft = {...this._draft, payload: {...this._draft.payload, reaction_id: reactionId},
@@ -786,7 +783,6 @@ class HeimaV3Panel extends LitElement {
       return;
     }
     this._goalPlace = place;
-    this._goalSelection = null;
   }
 
   _selectGoalChoice(choice) {
@@ -798,15 +794,13 @@ class HeimaV3Panel extends LitElement {
       this._goalPrompt = {kind: 'switch', choice: {...choice, key}};
       return;
     }
-    this._goalSelection = {...choice, key};
+    this._startGoalChoice({...choice, key});
   }
 
-  _startSelectedGoal() {
-    const choice = this._goalSelection;
-    if (!choice) return;
+  _startGoalChoice(choice) {
     if (choice.goal) this._chooseGoal(choice.roomId, choice.goal);
     else {
-      this._startDraft('reaction', choice.descriptor);
+      this._startDraft('reaction', choice.descriptor, null, false);
       const placeId = choice.place.scope === 'room' ? choice.place.room_id
         : choice.place.scope === 'zone' ? choice.place.zone_id : 'casa';
       const reactionId = nextId(`${placeId}_${choice.descriptor.reaction_descriptor_id.replaceAll('.', '_')}`,
@@ -826,7 +820,6 @@ class HeimaV3Panel extends LitElement {
       this._setGoalAddress();
       this._validateDraft();
     }
-    this._goalSelection = null;
   }
 
   _newGoal() {
@@ -888,10 +881,8 @@ class HeimaV3Panel extends LitElement {
     } else if (prompt.choice) {
       this._goalPlace = prompt.choice.place || {scope: 'room', room_id: prompt.choice.roomId,
         zone_id: null, room_ids: null};
-      this._goalSelection = prompt.choice;
-      this._startSelectedGoal();
+      this._selectGoalChoice(prompt.choice);
     } else {
-      this._goalSelection = null;
       this._navigate('automations', 'goal');
       this._goalPlace = prompt.place || null;
     }
@@ -1045,7 +1036,7 @@ class HeimaV3Panel extends LitElement {
     }
   }
 
-  _startDraft(kind, descriptor = null, variant = null) {
+  _startDraft(kind, descriptor = null, variant = null, loadDraftNeed = true) {
     if (!this._nestedStack?.length && !this._deviceFlow?.consumer) this._deviceFlow = null;
     this._addedToConsumer = null;
     const schema = this._formSchemas[kind];
@@ -1059,7 +1050,7 @@ class HeimaV3Panel extends LitElement {
     this._errors = [];
     this._validationUnavailable = false;
     this._revealDraft();
-    this._loadDraftNeed();
+    if (loadDraftNeed) this._loadDraftNeed();
   }
 
   _startGroupMember(group) {
@@ -1880,7 +1871,8 @@ class HeimaV3Panel extends LitElement {
     const draft = this._draft;
     if (this._nestedStack?.length && draft?.kind !== 'reaction') return;
     const serial = ++this._needSerial;
-    if (draft?.kind !== 'reaction' || draft.current || draft.payload.subject?.scope !== 'room' ||
+    if (draft?.kind !== 'reaction' || draft.current || draft.otherAutomation ||
+      draft.payload.subject?.scope !== 'room' ||
       !draft.payload.subject.room_id) {
       this._draftNeed = null;
       this._draftNeeds = [];
@@ -3989,17 +3981,20 @@ class HeimaV3Panel extends LitElement {
         this._goalPlaceKey(place) ? 'true' : 'false'}
         @click=${() => this._selectGoalPlace(item)}>${this._goalPlaceName(item)}</ha-button>`)}
       ${place ? html`<h3>${this._t('goal_choose_goal')}</h3>
-        ${goals.map(goal => html`<ha-button aria-current=${this._goalSelection?.goal === goal
-          ? 'true' : 'false'} @click=${() => this._selectGoalChoice({goal,
-          roomId: place.room_id, place})}>${this._t(goal.label_key)}
-          ${goal.needs?.length ? this._t('goal_needs_devices', {devices: goal.needs.map(need =>
-            this._offeredGoalNeedName(goal, need)).join(', ')}) : ''}</ha-button>`)}
+        ${goals.map(goal => {
+          const goalKey = `${place.room_id}\0${goal.reaction_descriptor_id}\0${goal.version}`;
+          return html`<ha-button aria-current=${this._openGoalDraft?.goalKey === goalKey
+            ? 'true' : 'false'} @click=${() => this._selectGoalChoice({goal,
+            roomId: place.room_id, place})}><span>${this._t(goal.label_key)}</span>
+            ${goal.needs?.length ? html`<span class="goal-needs">${this._t('goal_needs_devices', {
+              devices: goal.needs.map(need => this._offeredGoalNeedName(goal, need)).join(', ')})}
+            </span>` : ''}</ha-button>`;
+        })}
         <h3>${this._t('goal_other_automations')}</h3>
         ${others.map(descriptor => html`<ha-button
           @click=${() => this._selectGoalChoice({descriptor, place})}
           >${this._t(descriptor.label_key)}</ha-button>`)}
-        ${this._goalSelection ? html`<ha-button class="primary"
-          @click=${() => this._startSelectedGoal()}>${this._t('goal_start')}</ha-button>` : ''}` : ''}
+      ` : ''}
       ${this._goalKeptEdits?.length ? html`<p role="status">${this._t('goal_kept_edits',
         {names: this._goalKeptEdits.join(', ')})}</p>` : ''}</section>`;
   }
@@ -4354,7 +4349,8 @@ class HeimaV3Panel extends LitElement {
           <div class="nested-step">${this._t(`kind.${level.kind ||
             (level.step === 'fusion' ? 'fusion_rule' : 'sensor')}`)}</div>`) : ''}</div>`)}
       </nav><div class="goal-step-body">
-      ${nested ? html`<nav class="page-trail"><span>${this._t('goal_step_goal')}</span>
+      ${this._draft?.goalLabel && this._draftNeedsLoading ? this._renderGoalNeedCards()
+        : nested ? html`<nav class="page-trail"><span>${this._t('goal_step_goal')}</span>
         <span>${this._t('goal_trail_separator')}</span><span>${this._goalStepLabel(tokens[step], step, root)}</span>
         ${this._nestedStack.map(level => html`<span>${this._t('goal_trail_separator')}</span><span>${this._t(`kind.${level.kind ||
           (level.step === 'fusion' ? 'fusion_rule' : 'sensor')}`)}</span>`)}</nav>
@@ -4895,6 +4891,10 @@ class HeimaV3Panel extends LitElement {
     .goal-layout > nav ha-button { display:block; text-align:left; }
     .goal-step-body { min-width:0; }
     .goal-choice ha-button { display:block; }
+    .goal-choice ha-button[aria-current="true"] {
+      background:var(--primary-color); color:var(--text-primary-color, var(--primary-text-color));
+    }
+    .goal-choice .goal-needs { display:block; }
     .nested-step { padding:4px 12px 4px 24px; color:var(--secondary-text-color); }
     @media (max-width: 700px) { .goal-layout { grid-template-columns:1fr; }
       .goal-layout > nav { border-right:0; border-bottom:1px solid var(--divider-color); } }

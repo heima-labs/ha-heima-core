@@ -106,6 +106,8 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-DIAG-3b2-2 | Notification outbox, process interruption and continuity watermark write failures move to FIX-L0-DIAG-EMIT, through `SQLiteWriterHost.listen_outcome`, the per-writer-kind `DurableWriteOutcome` source. | 2026-12-08 | developer decision, DIAG-3b2 |
 
 | D-GOAL-2-1 | `actuator_defaults` is an optional Layer-2 archive field. Absence preserves earlier beta archives and yields the 30-minute prefill. The singleton uses `object_id="actuator_defaults"`; `add` authors it, `replace` changes it, and `remove` returns to the default. First-start and successor edits use the existing fingerprint and canonical-order rules. | 2026-12-10 | developer-approved GOAL-2 scope |
+| D-FIX-GOAL-1-1 | In the Goal step, the chosen place and the goal matching the open goal draft are visually selected through `aria-current="true"`; style the selection with the HA `--primary-color` theme variable. | 2026-12-16 | developer decision, FIX-GOAL-1 |
+| D-FIX-GOAL-1-2 | Goal device needs render as a second line inside the goal button. English copy stays “Needs: {devices}”; Italian is “Ti serve: {devices}”. The Goal step has no separate “Start this goal” action. | 2026-12-16 | developer decision, FIX-GOAL-1 |
 
 ## Established conventions
 

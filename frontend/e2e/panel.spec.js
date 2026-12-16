@@ -111,7 +111,6 @@ test.describe('clean HA panel', () => {
     await page.getByRole('button', {
       name: new RegExp(label('reaction_descriptor.routine.actuation_bundle.label')),
     }).click();
-    await button(page, 'goal_start').click();
     const needs = page.locator('section.goal-steps');
     await expect(needs).toBeVisible();
     await needs.getByText(/light\.kitchen_lights|Kitchen Lights/i).locator('..')
