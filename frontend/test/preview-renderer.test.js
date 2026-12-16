@@ -23,7 +23,10 @@ test('empty replace review row does not repeat the preview changes block', () =>
   panel._changeGroups = [{id: 'object', type: 'object', editKeys: ['undefined\0sensor\0presenza_cucina']}];
   const rendered = textOf(panel._renderChangeSetPage());
   assert.match(rendered, /Change Sensor/);
-  assert.doesNotMatch(rendered, /What changes|No field changes\./);
+  assert.doesNotMatch(rendered, /What changes/);
+  assert.match(rendered, /No field changes\./);
   panel.hass.locale.language = 'it';
-  assert.doesNotMatch(textOf(panel._renderChangeSetPage()), /Cosa cambia|Nessun campo cambia\./);
+  const renderedIt = textOf(panel._renderChangeSetPage());
+  assert.doesNotMatch(renderedIt, /Cosa cambia/);
+  assert.match(renderedIt, /Nessun campo cambia\./);
 });

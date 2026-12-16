@@ -24,6 +24,7 @@ test('Notifications section lists recipients and opens the generic form', () => 
   assert.deepEqual(parseAddress(path), {section: 'notifications', type: 'recipient', id: 'family/a'});
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel._t = key => key;
+  panel._address = {section: 'notifications'};
   panel._renderSuggestions = () => '';
   panel._items = {recipient: [{object_id: 'installer'}]};
   panel._descriptors = [];

@@ -311,7 +311,7 @@ def test_later_seed_ends_earlier_unseeded_epoch_after_new_invalidation(tmp_path)
 
 
 @seed(3145)
-@settings(max_examples=12)
+@settings(max_examples=12, deadline=None)
 @given(st.integers(min_value=31, max_value=40))
 def test_property_later_seed_ends_every_prior_unseeded_epoch(seed_second):
     with TemporaryDirectory() as directory:
@@ -384,7 +384,7 @@ def test_epoch_discard_keeps_coverage_inside_retention(tmp_path):
 
 
 @seed(3145)
-@settings(max_examples=12)
+@settings(max_examples=12, deadline=None)
 @given(st.integers(min_value=25, max_value=40))
 def test_property_seed_reference_pruning_follows_next_seed_floor(floor_second):
     with TemporaryDirectory() as directory:
@@ -421,7 +421,7 @@ def test_missing_closure_receipt_and_invalid_epoch_fail_closed(tmp_path):
 
 
 @seed(3145)
-@settings(max_examples=30)
+@settings(max_examples=30, deadline=None)
 @given(st.integers(min_value=11, max_value=30), st.integers(min_value=1, max_value=9))
 def test_seed_boundary_property(seed_second, query_start):
     with TemporaryDirectory() as directory:

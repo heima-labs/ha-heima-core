@@ -157,27 +157,26 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-BATCH-ADMISSION (CA4-239/241), complete (2026-12-16)
+## Current slice — FIX-TEST-B1 (pre-b1 test repair), complete (2026-12-16)
 
-Base `8a1015f7`; planning HEAD `dbbb8e4e`; GPT-6 Luna High by explicit developer
-choice. `_startSensorBatch` now prefills occupancy evidence admission as
-`immediate` for every caller; `_startGoalSensorBatch` no longer overrides it.
-Changed `frontend/src/panel.js`, `frontend/test/suggestion-cards.test.js`,
-`custom_components/heima/frontend/heima-panel-v3.js` and `build-record.json`.
-Node test checks immediate prefill, per-row `/fact_type` confirmation and
-preservation of `corroborating` in the staged edit.
+Base `a0bc4506`; planning HEAD `dbbb8e4e`. Tests only; no source or bundle change.
+The three Node failures were stale tests after NAV-5 (`ae5f10a5`) and NAV-5-FIX
+(`a0b67c20`): `forms.test.js` now lists `opening` (House, Layer 8 §5.1) and
+expects no local starter (schema-only form); `preview-renderer.test.js` expects
+"No field changes." on a one-edit replace row (NAV-4-FIX2 nit, CA4-245);
+`recipient.test.js` sets `_address`. The Hypothesis deadline flake (examples
+6–38 ms, 200 ms default) is fixed with `deadline=None` on the three SQLite
+property tests in `test_read_global_queue_coverage.py`, as in the other storage
+property tests.
 
-`npm test`: 362 passed, 3 pre-existing failures (`forms.test.js`,
-`preview-renderer.test.js`, `recipient.test.js`). `npm run build` passed.
-`bash scripts/v3_gates.sh CA4-229 CA4-252` passed all blocking gates; pytest
-6,655 passed, 2 skipped. Coverage was informational. E2E and mutmut were not run
-per scope. No open spec question or unresolved decision.
-Next: start the next slice in a new session with `v3-slice-start`.
+`npm test`: 365 passed, 0 failed. `bash scripts/v3_gates.sh` passed all blocking
+gates; pytest 6,655 passed, 2 skipped. E2E and mutmut not run (tests only).
+No open spec question or unresolved decision.
+Next: tag b1 preparation per developer; start in a new session with `v3-slice-start`.
 
-Spec digest: planning `dbbb8e4e`, Layer 8 §6.5 Multiple selection: occupancy
-evidence rows prefill `physical_evidence_admission` with editable `immediate`
-(CA4-239). Accepting confirms a prefilled decision; it is not marked or listed
-(CA4-241). Each row retains its own admission and vacancy value.
+Spec digest: planning `dbbb8e4e`. Layer 8 §5.1: `house` section kinds `room`,
+`opening`, `zone`. Layer 8 §6.3: the change set page shows what changes, effects
+and blocking errors; an edit without field changes states it (NAV-4-FIX2).
 
 ## Relevant decisions and limits
 

@@ -213,11 +213,13 @@ const descriptor = {
 
 test('all approved lab kinds have complete form starters and correct owners', () => {
   const kinds = [...new Set(Object.values(formKinds).flat())];
-  assert.deepEqual(kinds, ['room', 'zone', 'sensor', 'actuator', 'fusion_rule', 'actuator_defaults', 'person',
+  assert.deepEqual(kinds, ['room', 'zone', 'opening', 'sensor', 'actuator', 'fusion_rule', 'actuator_defaults', 'person',
     'reaction', 'guard_profile', 'recipient']);
   for (const kind of kinds) {
     const payload = newPayload(kind, descriptor);
-    assert.ok(payload && typeof payload === 'object', kind);
+    // Opening forms start only from the backend schema (NAV-5); there is no local starter.
+    if (kind === 'opening') assert.equal(payload, null);
+    else assert.ok(payload && typeof payload === 'object', kind);
     assert.equal(ownerLayer(kind), kind === 'recipient' ? 'layer6'
       : ['guard_profile', 'reaction'].includes(kind) ? 'layer5' : 'layer2');
   }
