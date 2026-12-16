@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `ea258768`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `2b12d252`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -153,38 +153,38 @@ HEAD changes.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — FIX-GOAL-1 (CA4-245), complete (2026-12-16)
+## Current slice — FIX-SESSION-1 (CA4-251), verified (2026-12-16)
 
-Base `ec2f3c25`; planning `ea258768` unchanged. GPT-6 Luna High (explicit
-developer choice). Preserve implementation untracked `audit.json`,
-`audit_home.json`, `docs/assets/heima-avatar-kit/`; planning untracked `CHIAVI`
-and `docs/community_homeassistant_v3_post_2026-11-10.md`. Bootstrap context
-did not list the latter planning files; both worktrees are otherwise as expected.
+Base `68c8d031`; planning HEAD changed from `ea258768` to `2b12d252` for
+CA4-251. GPT-6 Sol Medium is the explicit developer choice. Preserve
+implementation untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`; planning untracked `CHIAVI` and the community
+post. The previous handoff names the prior base rather than the signed HEAD;
+the signed commit's scope is the prior goal fix. No other Git mismatch.
 
-Scope: `frontend/src/panel.js`, EN/IT locales, CA4-245 Node tests and the
-specified e2e click removal. Direct goal selection opens immediately; a draft
-waits in loading UI through its first `goals/list` response; other automation
-opens Settings without a goals call; current selection uses `aria-current`;
-needs text is a second button line. Remove `_goalSelection` and `goal_start`.
+Scope: panel session record, EN/IT notice, CA4-251 Node tests, generated bundle
+and build record; this handoff and CA4 reconciliation. No backend or e2e work.
+Panel writes one tab `sessionStorage` record in `updated()`, restores it before
+the first object load, revalidates edits and reopens the goal through its
+address after needs load. Changed files: panel source, EN/IT locales, CA4-251
+Node test, generated bundle/build record, reconciliation and this handoff.
+Focused Node: 10 passed. `npm test`: 352 passed, 3 known failures only
+(`forms.test.js`, `preview-renderer.test.js`, `recipient.test.js`). Build passed.
+V3 gate: 6,655 passed, 2 skipped; Ruff, mypy, economy, diff and compound checks
+passed. CA4-251 coverage INFO: S1–S10 uncovered by the Python collector; S1–S7,
+S9 and S10 have Node tests, S8 has no panel behavior. Mutmut does not apply to
+JavaScript. E2E not run per developer instruction. No open decision or spec
+question. Signed commit pending.
 
-Changed files: panel source, EN/IT locales, CA4-245 tests, e2e click removal,
-generated panel bundle/build record, this handoff and implementation decisions.
-Focused CA4-245: 68 passed. `npm test`: 342 passed, the three known base failures
-only (`all approved lab kinds have complete form starters and correct owners`,
-`empty replace review row does not repeat the preview changes block`,
-`Notifications section lists recipients and opens the generic form`). Build
-passed. V3 gate passed: 6,655 passed, 2 skipped; Ruff, mypy, economy, diff and
-compound decisions passed. Coverage INFO: 54 scenarios, 50 uncovered; commit
-message records their scope reason. Mutmut does not apply to JavaScript. E2E
-not run per developer instruction; developer runs it separately. No open spec
-question. The signed commit contains the verified slice. Next: start the next
-approved slice in a new chat.
-
-Spec digest: planning `ea258768`, Layer 8 §6.5 “Goal device needs” and “Other
-automations”: choosing a goal opens its descriptor Reaction; other automation
-opens a one-step Settings flow. §5.6 V3: one primary action per step; start at
-first incomplete step; switching an open draft asks first; selecting the same
-goal changes nothing. §5.6 V1: controls have accessible names.
+Spec digest: planning `2b12d252`, Layer 8 §6.2: store base, edits, groups and
+open goal draft/step in tab `sessionStorage`; bind to HA user and bundle; clear
+after apply or empty set/no draft; discard mismatch with one notice, malformed
+record or storage failure without disrupting the panel; revalidate edits. §5.1:
+goal address step tokens select the open draft step; nested form is unsaved.
+§6.4: existing preview/apply conflict path rebases a stale base. §14.2:
+`panel_bundle_id` identifies the loaded bundle. CA4-251 S1–S10; S8 has no
+panel behavior. Next: commit this verified slice with sign-off, then start the
+next approved slice in a new chat.
 
 ## Relevant decisions and limits
 

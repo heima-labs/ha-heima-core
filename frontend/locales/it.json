@@ -141,6 +141,7 @@
   "goal_conditions_intro": "Heima agisce solo quando tutte queste condizioni sono vere.",
   "goal_trial_notice": "Le automazioni iniziano in prova (solo notifiche). Nulla cambia prima di Applica.",
   "goal_apply_draft_notice": "L'obiettivo aperto è stato scartato; i dispositivi preparati sono stati applicati.",
+  "session_reload_discarded": "Le modifiche non applicate prima del ricaricamento sono state scartate.",
   "goal_apply_draft_warning": "Applicare scarta l'obiettivo aperto e applica i dispositivi preparati.",
   "goal_needs_devices": "Ti serve: {devices}",
   "goal_step_counter": "Passo {step} di {total}",

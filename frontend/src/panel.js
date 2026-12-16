@@ -27,6 +27,7 @@ import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft
 const translations = {en, it};
 const panelBundleId = (typeof __HEIMA_PANEL_BUNDLE_ID__ === 'undefined'
   ? 'test' : __HEIMA_PANEL_BUNDLE_ID__.slice('HEIMA_BUNDLE_ID:'.length));
+const sessionRecordKey = 'heima:v3:panel:session';
 const panelLabels = {
   en: {'yes_no_default': 'Boolean', 'text_default': 'Text', 'kind.no_default': 'No default',
     'kind.formula_strategy': 'Formula strategy', 'kind.mapping_interpretation': 'Mapping interpretation',
@@ -165,6 +166,8 @@ class HeimaV3Panel extends LitElement {
     this._conflicts = [];
     this._busyChange = false;
     this._changeGroups = [];
+    this._sessionRecordRestored = false;
+    this._lastSessionRecord = undefined;
     this._changeGroupSerial = 0;
     this._changeKeptEdits = [];
     this._changesReturnAddress = null;
@@ -210,6 +213,7 @@ class HeimaV3Panel extends LitElement {
 
   updated(changed) {
     this._syncHaControls();
+    this._writeSessionRecord();
     if (changed.has('_goalStep') || changed.has('_draftNeeds')) this._setGoalAddress();
     if (changed.has('hass')) {
       if (this.hass?.connection?.connected === false) this._reachable = false;
@@ -274,13 +278,80 @@ class HeimaV3Panel extends LitElement {
     if (!this.hass || this._loading) return;
     this._loading = true;
     try {
-      this._session = await this.hass.callWS({type: 'heima/v3/session'});
+      const session = await this.hass.callWS({type: 'heima/v3/session'});
+      const firstSession = !this._sessionRecordRestored;
+      if (firstSession) this._restoreSessionRecord();
+      this._session = session;
+      if (firstSession && this._draft?.goalLabel && !this._draft.otherAutomation) {
+        void this._loadDraftNeed(true);
+      }
       this._reachable = true;
     } catch {
       this._reachable = false;
     } finally {
       this._loading = false;
     }
+  }
+
+  _restoreSessionRecord() {
+    this._sessionRecordRestored = true;
+    try {
+      const raw = window.sessionStorage?.getItem(sessionRecordKey);
+      if (!raw) return;
+      let record;
+      try { record = JSON.parse(raw); }
+      catch { window.sessionStorage.removeItem(sessionRecordKey); return; }
+      if (!record || typeof record !== 'object' || !Array.isArray(record.edits) ||
+          !Array.isArray(record.changeGroups)) {
+        window.sessionStorage.removeItem(sessionRecordKey);
+        return;
+      }
+      if (record.userId !== this.hass?.user?.id || record.panelBundleId !== panelBundleId) {
+        window.sessionStorage.removeItem(sessionRecordKey);
+        if (record.edits?.length || record.openGoalDraft) {
+          this._toast = this._t('session_reload_discarded');
+        }
+        return;
+      }
+      this._baseGeneration = record.baseGeneration;
+      this._edits = record.edits || [];
+      this._changeGroups = record.changeGroups || [];
+      this._openGoalDraft = record.openGoalDraft || null;
+      this._changeGroupSerial = Math.max(0, ...this._changeGroups.map(group =>
+        Number(group.id?.match(/^changes-(\d+)$/)?.[1]) || 0));
+      this._lastSessionRecord = raw;
+      if (this._address.type === 'goal' && this._openGoalDraft &&
+          !this._openGoalDraft.otherAutomation) this._draft = this._openGoalDraft;
+      else this._restoreGoalPage();
+      if (this._edits.length) void this._validateRestoredEdits();
+    } catch { /* Storage is optional. */ }
+  }
+
+  async _validateRestoredEdits() {
+    try {
+      const edits = this._edits;
+      const change_set = changeSet(this._baseGeneration, edits);
+      const responses = await Promise.all(edits.map(edit => this.hass.callWS({
+        type: 'heima/v3/change_set/validate_edit', edit, change_set})));
+      if (this._edits !== edits) return;
+      this._errors = responses.flatMap(response => response.errors || []);
+      this._validationUnavailable = false;
+    } catch { this._validationUnavailable = true; }
+  }
+
+  _writeSessionRecord() {
+    if (!this._sessionRecordRestored || !this.hass?.user?.id) return;
+    try {
+      const raw = this._edits.length || this._openGoalDraft ? JSON.stringify({
+        userId: this.hass.user.id, panelBundleId, baseGeneration: this._baseGeneration,
+        edits: this._edits, changeGroups: this._changeGroups,
+        openGoalDraft: this._openGoalDraft, goalStep: this._goalStep,
+      }) : null;
+      if (raw === this._lastSessionRecord) return;
+      if (raw === null) window.sessionStorage?.removeItem(sessionRecordKey);
+      else window.sessionStorage?.setItem(sessionRecordKey, raw);
+      this._lastSessionRecord = raw;
+    } catch { /* Storage is optional. */ }
   }
 
   _t(key, params = {}) {
@@ -1867,7 +1938,7 @@ class HeimaV3Panel extends LitElement {
     this._openGoalDraft = this._draft;
   }
 
-  async _loadDraftNeed() {
+  async _loadDraftNeed(preserveGoalAddress = false) {
     const draft = this._draft;
     if (this._nestedStack?.length && draft?.kind !== 'reaction') return;
     const serial = ++this._needSerial;
@@ -1906,7 +1977,10 @@ class HeimaV3Panel extends LitElement {
         const choices = this._goalChannelChoices(need);
         if (choices.length === 1) { this._bindGoalNeedChoice(need, choices[0]); break; }
       }
-      if (firstAnswer && draft.goalLabel) {
+      if (preserveGoalAddress) {
+        this._openGoalDraft = this._draft;
+        this._restoreGoalPage();
+      } else if (firstAnswer && draft.goalLabel) {
         const steps = this._goalStepNeeds();
         const index = steps.findIndex(item => !this._goalStepDone(item));
         this._goalStep = index < 0 ? steps.length + 1 : index + 1;

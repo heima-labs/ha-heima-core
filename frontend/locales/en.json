@@ -141,6 +141,7 @@
   "goal_conditions_intro": "Heima acts only when all these conditions are true.",
   "goal_trial_notice": "Automations start in trial (notification only). Nothing changes before Apply.",
   "goal_apply_draft_notice": "The open goal draft was discarded; its staged devices were applied.",
+  "session_reload_discarded": "Unapplied changes from before the reload were discarded.",
   "goal_apply_draft_warning": "Applying discards the open goal draft and applies its staged devices.",
   "goal_needs_devices": "Needs: {devices}",
   "goal_step_counter": "Step {step} of {total}",
