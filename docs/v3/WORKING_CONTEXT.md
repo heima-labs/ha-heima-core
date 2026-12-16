@@ -154,25 +154,18 @@ HEAD changes.
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 - FIX-GOAL-3: CA4-252 generated-producer goal steps select several occupancy
   Sensors, name matching active/pending Sensors and add more after completion.
-  Nested batch edits belong to the goal group; Node S1–S6 passed.
+  Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
+  updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-GOAL-3 (CA4-252), complete (2026-12-16)
+## Current slice — FIX-GOAL-3-E2E (CA4-252), complete (2026-12-16)
 
-Base `400933b1`; planning HEAD `dbbb8e4e`; explicit developer choice GPT-6 Sol
-Medium. Git has unrelated untracked `audit.json`, `audit_home.json`, and
-`docs/assets/heima-avatar-kit/`; preserve them. Planning has unrelated untracked
-`CHIAVI` and community post. Prior handoff named the committed FIX-GOAL-2-FIX;
-this section replaces that stale state.
-
-Changed `frontend/src/panel.js`, both locales, `frontend/test/ca4-252.test.js`,
-generated bundle and build record, CA4 reconciliation and this handoff. S1 and
-S4 failed before the fix; S1–S6 pass after it. `npm test`: 362 passed, 3 known
-failures in `forms.test.js`, `preview-renderer.test.js`, `recipient.test.js`.
-`npm run build` passed. V3 gate: 6,655 passed, 2 skipped; Ruff, mypy, economy,
-diff and compound checks passed. CA4-252 S1–S6 show INFO uncovered because
-Python coverage does not count Node panel tests. Mutmut does not apply; e2e was
-excluded by the prompt. No open spec question or unresolved decision.
-Next: start the next slice in a fresh session with `v3-slice-start`.
+Base `c908fd40`; planning HEAD `dbbb8e4e`; GPT-6 Luna High by explicit developer
+choice. Changed only `frontend/e2e/panel.spec.js`; E2 selects Movement Backyard
+and saves it through the CA4-252 Sensor batch form. `npm test`: 365 total, 362
+passed, 3 pre-existing failures in `forms.test.js`, `preview-renderer.test.js`,
+and `recipient.test.js`. E2E and full V3 gates were not run as scoped. Mutmut
+does not apply. No open spec question or unresolved decision.
+Next: developer runs the e2e suite separately.
 
 Spec digest: planning `dbbb8e4e`, Layer 8 §5.6 V3 generated-producer:
 checkboxes labeled by card title; `device_sibling` has its own accept action;

@@ -124,9 +124,12 @@ test.describe('clean HA panel', () => {
     }
     await button(page, 'add_to_consumer').click();
 
-    await needs.getByText(/binary_sensor\.movement_backyard|Movement Backyard/i).locator('..')
-      .getByRole('button', {name: label('accept_suggestion')}).click();
-    await page.getByRole('main').getByRole('button', {name: label('advanced'), exact: true}).click();
+    await needs.getByRole('checkbox', {
+      name: /binary_sensor\.movement_backyard|Movement Backyard/i,
+    }).check({force: true}); // ha-checkbox hides its input under an icon
+    await needs.getByRole('button', {
+      name: new RegExp(`^${label('goal_use_this_sensor').split('{')[0]}`),
+    }).click();
     await expect(page.getByRole('button', {name: new RegExp(`^${label('field.physical_evidence_admission')}.*${
       label('choice.physical_evidence_admission.immediate')}`)})).toBeVisible();
     for (const checkbox of await page.getByRole('checkbox', {
