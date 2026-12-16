@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-15
+## Verified state — 2026-12-16
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -152,36 +152,37 @@ HEAD changes.
   purpose template feed casa wind reading and hazard qualification.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
+- FIX-GOAL-3: CA4-252 generated-producer goal steps select several occupancy
+  Sensors, name matching active/pending Sensors and add more after completion.
+  Nested batch edits belong to the goal group; Node S1–S6 passed.
 
-## Current slice — FIX-GOAL-2-FIX (CA4-245, CA4-209), in progress (2026-12-16)
+## Current slice — FIX-GOAL-3 (CA4-252), complete (2026-12-16)
 
-Base `179d67c3`; planning HEAD `dbbb8e4e`; explicit model choice GPT-6 Luna High.
-The earlier handoff was stale. Preserve implementation untracked `audit.json`,
-`audit_home.json`, `docs/assets/heima-avatar-kit/` and planning untracked `CHIAVI`
-and the community post. Planning CA4-252 adds multi-Sensor goal suggestions and
-does not change this guard-binding behavior.
+Base `400933b1`; planning HEAD `dbbb8e4e`; explicit developer choice GPT-6 Sol
+Medium. Git has unrelated untracked `audit.json`, `audit_home.json`, and
+`docs/assets/heima-avatar-kit/`; preserve them. Planning has unrelated untracked
+`CHIAVI` and community post. Prior handoff named the committed FIX-GOAL-2-FIX;
+this section replaces that stale state.
 
-Scope: `frontend/src/panel.js`, `frontend/test/ca4-245.test.js`, generated bundle
-and build record, and this handoff. Producer choices now use requirement matching
-including legal Locations, independent of binding `where`; completion still
-requires matching fact type and Location. Fusion creation already sets both fields.
-The new casa-default regression failed before the fix and focused regressions pass.
-Focused Node regressions: 4 passed. `npm test`: 356 passed, 3 known failures
-(`forms.test.js` starter mismatch, `preview-renderer.test.js` empty replace row,
-`recipient.test.js` undefined `.section`). Build passed. V3 gate: 6,655 passed,
-2 skipped; Ruff, mypy, economy, diff and compound checks passed. Coverage INFO:
-54/12 uncovered CA4-245/209 scenarios; Python collection does not count Node panel
-tests. Mutmut does not apply; e2e is excluded by the prompt. No open spec question.
+Changed `frontend/src/panel.js`, both locales, `frontend/test/ca4-252.test.js`,
+generated bundle and build record, CA4 reconciliation and this handoff. S1 and
+S4 failed before the fix; S1–S6 pass after it. `npm test`: 362 passed, 3 known
+failures in `forms.test.js`, `preview-renderer.test.js`, `recipient.test.js`.
+`npm run build` passed. V3 gate: 6,655 passed, 2 skipped; Ruff, mypy, economy,
+diff and compound checks passed. CA4-252 S1–S6 show INFO uncovered because
+Python coverage does not count Node panel tests. Mutmut does not apply; e2e was
+excluded by the prompt. No open spec question or unresolved decision.
 Next: start the next slice in a fresh session with `v3-slice-start`.
 
-Spec digest: planning `dbbb8e4e`, Layer 8 §6.5: checked and required guard
-bindings show a producer field; the step is done only when all required bindings
-are present, every checked condition has a producer, and every selected When axis
-has a producer; Always needs none. §6.6: producer choices are active or pending
-adds satisfying fact type when fixed, value contract, legal Location, and Fusion
-strategy and parameters. HA creation is nested; Fusion creation takes input then
-rule. §5.6: engine ids and Location fields appear only in closed Advanced.
-CA4-245 S5–S7, CA4-209 S4.
+Spec digest: planning `dbbb8e4e`, Layer 8 §5.6 V3 generated-producer:
+checkboxes labeled by card title; `device_sibling` has its own accept action;
+one checked uses “Use this <step>”, multiple use “Use selection (<n>)”, none
+disables the primary; HA creation is secondary. §6.5 Multiple selection: one
+Sensor row per entity, one shared Room; each occupancy row keeps `<kind>`,
+admission and vacancy. Nested save advances, Back returns to the same step and
+preserves checks (CA4-252 S6). Met step names matching active/pending-add Sensors
+and offers Add another sensor; staged removals use the change set page.
+CA4-252 S1–S6; §6.6 nested creation; §5.6 V5 goal change group owns its edits.
 
 ## Relevant decisions and limits
 

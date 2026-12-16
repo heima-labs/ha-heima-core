@@ -84,6 +84,8 @@ class HeimaV3Panel extends LitElement {
     _goalStep: {state: true},
     _goalChangeStep: {state: true},
     _goalCheckedPairs: {state: true},
+    _goalCheckedSensors: {state: true},
+    _goalAddSensorStep: {state: true},
     _draftNeedsLoading: {state: true},
     _overview: {state: true},
     _todo: {state: true},
@@ -173,6 +175,8 @@ class HeimaV3Panel extends LitElement {
     this._changesReturnAddress = null;
     this._goalStep = 0;
     this._goalCheckedPairs = {};
+    this._goalCheckedSensors = {};
+    this._goalAddSensorStep = null;
     this._operationId = null;
     this._overview = null;
     this._todo = null;
@@ -782,6 +786,8 @@ class HeimaV3Panel extends LitElement {
     this._startDraft('reaction', descriptor, null, false);
     this._goalStep = 1;
     this._goalCheckedPairs = {};
+    this._goalCheckedSensors = {};
+    this._goalAddSensorStep = null;
     this._draft = {...this._draft, payload: {...this._draft.payload, reaction_id: reactionId},
       goalLabel: this._t(goal.label_key),
       goalKey: `${roomId}\0${goal.reaction_descriptor_id}\0${goal.version}`,
@@ -1579,7 +1585,7 @@ class HeimaV3Panel extends LitElement {
     }
   }
 
-  _startSensorBatch(suggestions) {
+  _startSensorBatch(suggestions, changeGroupId = null) {
     const sections = ['environmental', 'evidence'].map(kind => {
       const selected = suggestions.filter(item => kind === 'environmental'
         ? item.template_id?.startsWith('layer2.environmental.')
@@ -1596,8 +1602,8 @@ class HeimaV3Panel extends LitElement {
             ? suggestion.definition.fact_type?.split('.')[2] || '' : null, confirmed: []};
         })};
     }).filter(Boolean);
-    const changeGroupId = this._newChangeGroup('batch', {section: 'devices'});
-    this._draft = {kind: 'sensor', sensorBatch: sections, payload: {}, changeGroupId,
+    const groupId = changeGroupId || this._newChangeGroup('batch', {section: 'devices'});
+    this._draft = {kind: 'sensor', sensorBatch: sections, payload: {}, changeGroupId: groupId,
       schema: this._formSchemas.sensor};
     this._errors = [];
     this._validationUnavailable = false;
@@ -1674,12 +1680,24 @@ class HeimaV3Panel extends LitElement {
         if (response.errors.length) { this._errors = response.errors; return; }
       }
       this._edits = next;
-      this._recordChangeGroup(this._draft.changeGroupId, edits, {rowEdits: edits.map(changeEditKey),
-        section: 'devices'});
+      if (this._nestedStack?.at(-1)?.type === 'goal_sensor_batch')
+        edits.forEach(edit => this._rememberGoalEdit(edit));
+      const goalFlow = this._nestedStack?.at(-1)?.type === 'goal_sensor_batch'
+        ? this._nestedStack.at(-1) : null;
+      this._recordChangeGroup(this._draft.changeGroupId, edits, goalFlow
+        ? {draft: structuredClone(goalFlow.consumer)}
+        : {rowEdits: edits.map(changeEditKey), section: 'devices'});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
-      this._draft = null;
+      this._draft = goalFlow?.consumer || null;
+      if (goalFlow) {
+        this._popNested();
+        this._goalStep = goalFlow.goalStep + 1;
+        this._goalAddSensorStep = null;
+        this._goalCheckedSensors = {};
+        void this._loadDraftNeed();
+      }
       this._errors = [];
       this._validationUnavailable = false;
     } catch { this._validationUnavailable = true; }
@@ -2124,6 +2142,86 @@ class HeimaV3Panel extends LitElement {
     this._goalCheckedPairs = {...this._goalCheckedPairs, [step]: checked};
   }
 
+  _goalSensorKey(suggestion) {
+    return `${suggestion.key.source}\0${suggestion.key.source_id}`;
+  }
+
+  _goalSensorChecked(step) {
+    return this._goalCheckedSensors?.[step] || [];
+  }
+
+  _setGoalSensorChecked(step, checked) {
+    this._goalCheckedSensors = {...this._goalCheckedSensors, [step]: checked};
+  }
+
+  _showGoalSensorOffers(step) {
+    this._goalAddSensorStep = step;
+  }
+
+  _goalEvidenceSensors(roomId) {
+    const saved = new Map((this._items.sensor || []).filter(item => item.active !== false &&
+      item.definition?.active !== false).map(item => [item.object_id, item.definition]));
+    for (const edit of this._edits.filter(item => item.object_kind === 'sensor')) {
+      if (edit.operation === 'remove') saved.delete(edit.object_id);
+      else if (edit.operation === 'add' || edit.operation === 'replace')
+        saved.set(edit.object_id, edit.payload);
+    }
+    return [...saved].filter(([, definition]) =>
+      definition?.fact_type?.startsWith('occupancy.evidence.') &&
+      definition.where?.scope === 'room' && definition.where.room_id === roomId)
+      .map(([id, definition]) => ({id, definition}));
+  }
+
+  _startGoalSensorBatch(suggestions) {
+    this._pushNested({type: 'goal_sensor_batch', consumer: this._draft,
+      goalStep: this._goalStep});
+    this._startSensorBatch(suggestions, this._draft.changeGroupId);
+    this._draft = {...this._draft, sensorBatch: this._draft.sensorBatch.map(section =>
+      section.kind === 'evidence' ? {...section, rows: section.rows.map(row => ({...row,
+        payload: {...row.payload, physical_evidence_admission: 'immediate'}}))} : section)};
+  }
+
+  _renderGoalSensorStep(need, step, offers, name, back) {
+    const sensors = this._goalEvidenceSensors(this._draft.payload.subject.room_id);
+    const adding = this._goalAddSensorStep === step;
+    const visible = offers.filter(item => !this._isSuggestionStaged(item) &&
+      !sensors.some(sensor => sensor.definition?.binding?.entity_id ===
+        item.definition?.binding?.entity_id));
+    const checked = this._goalSensorChecked(step);
+    const batch = visible.filter(item => item.key.source !== 'device_sibling');
+    const selected = batch.filter(item => checked.includes(this._goalSensorKey(item)));
+    const showOffers = !need.met || adding;
+    const names = sensors.map(sensor => this._objectName('sensor', sensor.definition, sensor.id));
+    return html`<section class="goal-steps"><div class="suggestions">
+      <h3>${need.met && names.length ? `${name}: ${new Intl.ListFormat(
+        this.hass?.locale?.language || 'en', {type: 'conjunction'}).format(names)}` : name}</h3>
+      ${need.met ? html`<p>${this._t('goal_step_done')}</p>` : ''}
+      ${showOffers ? html`${visible.map(item => item.key.source === 'device_sibling'
+        ? html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
+          <p>${this._suggestionSummary(item)}</p><ha-button
+            @click=${() => this._chooseGoalNeedSuggestion(item)}
+            >${this._t('accept_suggestion')}</ha-button></div>`
+        : html`<label><ha-checkbox .checked=${checked.includes(this._goalSensorKey(item))}
+          @change=${event => { const key = this._goalSensorKey(item);
+            this._setGoalSensorChecked(step, event.target.checked
+              ? [...checked, key] : checked.filter(value => value !== key)); }}></ha-checkbox>
+          ${this._suggestionTitle(item)}</label>`)}
+        <ha-button class="primary" ?disabled=${!selected.length}
+          @click=${() => this._startGoalSensorBatch(selected)}>${this._t(selected.length > 1
+            ? 'goal_use_selection' : 'goal_use_this_sensor', selected.length > 1
+            ? {count: selected.length} : {step: name})}</ha-button>
+        <ha-button @click=${() => this._startDeviceFlow(
+          '/canonical_descriptor_configuration/trigger', 'sensor')}
+          >${this._t('create_from_ha_entity')}</ha-button>`
+        : html`<ha-button class="primary" @click=${() => { this._goalStep = step + 2; }}
+          >${this._t('goal_step_next')}</ha-button>
+          <ha-button @click=${() => this._showGoalSensorOffers(step)}
+          >${this._t('goal_add_another_sensor')}</ha-button>`}
+      ${this._deviceFlow?.path === '/canonical_descriptor_configuration/trigger'
+        ? this._renderDeviceOffers() : ''}${back}
+    </div></section>`;
+  }
+
   _memberKindLabel(member) {
     return new Intl.ListFormat(this.hass?.locale?.language || 'en', {type: 'disjunction'})
       .format([...new Set((this._draft?.descriptor?.member_channel_pairs?.[
@@ -2215,6 +2313,8 @@ class HeimaV3Panel extends LitElement {
       (this._draft.payload.canonical_descriptor_configuration.bundle.length - members.length) : 0;
     const back = html`<ha-button @click=${() => { this._goalStep = step;
       this._goalChangeStep = null; this._goalCheckedPairs = {}; }}>${this._t('goal_back')}</ha-button>`;
+    if (need?.kind === 'generated_producer')
+      return this._renderGoalSensorStep(need, step, offers, name, back);
     return html`<section class="goal-steps">
       ${need ? html`<div class="suggestions"><h3>${bound.length
         ? `${name}: ${new Intl.ListFormat(this.hass?.locale?.language || 'en',
@@ -2309,6 +2409,15 @@ class HeimaV3Panel extends LitElement {
 
   _cancelDraft() {
     this._validateSerial += 1;
+    const goalBatch = this._nestedStack?.at(-1);
+    if (this._draft?.sensorBatch && goalBatch?.type === 'goal_sensor_batch') {
+      this._draft = goalBatch.consumer;
+      this._popNested();
+      this._goalStep = goalBatch.goalStep;
+      this._errors = [];
+      this._validationUnavailable = false;
+      return;
+    }
     if (this._producerFlow) { this._cancelProducerFlow(); return; }
     if (this._draft?.deviceFlow === true && this._deviceFlow) {
       this._cancelDeviceFlow();
@@ -3673,8 +3782,10 @@ class HeimaV3Panel extends LitElement {
         </div>`;})}
       </section>`;})}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      <ha-button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_add')}</ha-button>
-      <ha-button @click=${() => this._cancelDraft()}>${this._t('cancel')}</ha-button>`;
+      <ha-button class="primary" @click=${() => this._stageSensorBatch()}>${this._t(
+        this._nestedStack?.at(-1)?.type === 'goal_sensor_batch' ? 'add_to_consumer' : 'stage_add')}</ha-button>
+      <ha-button @click=${() => this._cancelDraft()}>${this._t(
+        this._nestedStack?.at(-1)?.type === 'goal_sensor_batch' ? 'back_to_automation' : 'cancel')}</ha-button>`;
   }
 
   _renderField(key, value, path, groupDescriptor = null, blank = false) {
