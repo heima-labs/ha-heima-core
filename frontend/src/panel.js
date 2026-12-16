@@ -3333,7 +3333,7 @@ class HeimaV3Panel extends LitElement {
       const where = this._draft?.goalLabel
         ? this._draft.conditionsProfile?.bindings?.[Number(path.split('/')[2])]?.canonical_binding?.where
         : this._draft?.payload?.bindings?.[Number(path.split('/')[2])]?.canonical_binding?.where;
-      const producers = this._requirementProducers(field.requirement, where);
+      const producers = this._requirementProducers(field.requirement);
       const selected = producers.find(item =>
         (item.kind === 'sensor' ? item.definition.fact_type : item.definition.produces) === value &&
         this._goalPlaceKey(item.definition.where) === this._goalPlaceKey(where));
@@ -4214,11 +4214,9 @@ class HeimaV3Panel extends LitElement {
     return find(fields, binding);
   }
 
-  _requirementProducers(requirement, where) {
-    if (!where?.scope) return [];
+  _requirementProducers(requirement) {
     return ['sensor', 'fusion_rule'].flatMap(kind => candidateObjects(kind, this._items, this._edits)
-      .filter(item => this._goalPlaceKey(item.definition?.where) === this._goalPlaceKey(where) &&
-        pendingProducerMatches(kind, item.definition, requirement))
+      .filter(item => pendingProducerMatches(kind, item.definition, requirement))
       .map(item => ({...item, kind})));
   }
 
@@ -4238,8 +4236,9 @@ class HeimaV3Panel extends LitElement {
     const factType = binding.canonical_binding?.fact_type;
     const where = binding.canonical_binding?.where;
     if (!factType || !where) return null;
-    if (requirement) return this._requirementProducers(requirement, where).find(item =>
-      (item.kind === 'sensor' ? item.definition.fact_type : item.definition.produces) === factType) || null;
+    if (requirement) return this._requirementProducers(requirement).find(item =>
+      (item.kind === 'sensor' ? item.definition.fact_type : item.definition.produces) === factType &&
+      this._goalPlaceKey(item.definition.where) === this._goalPlaceKey(where)) || null;
     for (const kind of ['sensor', 'fusion_rule']) {
       const producer = candidateObjects(kind, this._items, this._edits).find(item =>
         (kind === 'sensor' ? item.definition?.fact_type : item.definition?.produces) === factType &&

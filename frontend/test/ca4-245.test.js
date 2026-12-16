@@ -631,7 +631,8 @@ test('CA4-245/S6/S7 CA4-209/S4: pending matching Fusion is named, selected and l
   const rendered = instance._renderGoalConditions();
   const view = markup(rendered);
   assert.match(view, /Kitchen dark/);
-  assert.doesNotMatch(view, /Wrong strategy|Other room|kitchen\.dark|studio\.dark/);
+  assert.match(view, /Other room/);
+  assert.doesNotMatch(view, /Wrong strategy|kitchen\.dark|studio\.dark/);
   assert.equal(instance._goalConditionsDone(), false);
   const select = (function find(value) {
     if (Array.isArray(value)) return value.map(find).find(Boolean);
@@ -647,6 +648,70 @@ test('CA4-245/S6/S7 CA4-209/S4: pending matching Fusion is named, selected and l
     {fact_type: 'kitchen.dark', where: {scope: 'room', room_id: 'kitchen'}});
   assert.equal(instance._goalConditionsDone(), true);
   assert.match(markup(instance._renderGoalConditions()), /Threshold: 20 \/ 30.*Open/s);
+});
+
+test('FIX-GOAL-2-FIX: ambient dark offers legal-location Fusion from its casa default', () => {
+  const instance = conditionPanel();
+  instance._draft.guardCapabilities = {required: [], permitted: [dark.capability]};
+  instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: []};
+  const variant = instance._conditionVariants().find(item => item.variant === 'ambient_dark');
+  variant.default = structuredClone(variant.default);
+  variant.default.canonical_binding.where = structuredClone(home);
+  variant.item_fields[0].item_fields[0].requirement.location_kinds = ['room', 'zone', 'casa'];
+  const fusion = (id, name, room, strategy) => ({object_kind: 'fusion_rule', object_id: id,
+    operation: 'add', payload: {display_name: name, produces: 'room_signal.dark_kitchen',
+      where: room, strategy: {kind: 'formula_strategy', formula_id: strategy,
+        configuration: {direction: 'below', entry_threshold: 20, exit_threshold: 30}}}});
+  instance._edits = [fusion('kitchen_dark', 'Kitchen dark',
+    {scope: 'room', room_id: 'kitchen'}, 'numeric.hysteresis_condition.v1'),
+  fusion('wrong_strategy_casa', 'Wrong strategy at casa', home, 'other.strategy')];
+
+  instance._toggleGoalCondition('ambient_dark', true);
+  const rendered = instance._renderGoalConditions();
+  const view = markup(rendered);
+  assert.match(view, /Kitchen dark/);
+  assert.doesNotMatch(view, /Wrong strategy at casa/);
+  assert.equal(instance._draft.conditionsProfile.bindings[0].canonical_binding.where.scope, 'casa');
+  assert.equal(instance._goalConditionsDone(), false);
+
+  const select = (function find(value) {
+    if (Array.isArray(value)) return value.map(find).find(Boolean);
+    if (!value?.strings || !value?.values) return null;
+    if (value.strings.join('').includes('<ha-select') &&
+        value.values.some(item => typeof item === 'function')) return value;
+    return value.values.map(find).find(Boolean);
+  })(rendered);
+  assert.ok(select);
+  select.values.find(item => typeof item === 'function')({target: {value: 'fusion_rule:kitchen_dark'}});
+  assert.deepEqual(instance._draft.conditionsProfile.bindings[0].canonical_binding,
+    {fact_type: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'}});
+  assert.equal(instance._goalConditionsDone(), true);
+  assert.match(markup(instance._renderGoalConditions()), /class="primary"[^>]*disabled[^>]*false/);
+});
+
+test('FIX-GOAL-2-FIX: a checked binding needs both the producer fact and Location', () => {
+  const instance = conditionPanel();
+  const requirement = instance._conditionRequirement(dark);
+  const binding = {canonical_binding: {fact_type: 'room_signal.dark_kitchen',
+    where: {scope: 'room', room_id: 'kitchen'}}};
+  const producer = (id, produces, where) => ({object_id: id, definition: {produces, where,
+    strategy: {kind: 'formula_strategy', formula_id: 'numeric.hysteresis_condition.v1',
+      configuration: {direction: 'below'}}}});
+
+  // MC/DC: fact type changes the result while Location matches.
+  instance._items.fusion_rule = [producer('wrong_fact', 'other.dark', binding.canonical_binding.where)];
+  assert.equal(instance._conditionProducer(binding, requirement), null);
+  instance._items.fusion_rule = [producer('matching_fact', 'room_signal.dark_kitchen',
+    binding.canonical_binding.where)];
+  assert.equal(instance._conditionProducer(binding, requirement).id, 'matching_fact');
+
+  // MC/DC: Location changes the result while fact type matches.
+  instance._items.fusion_rule = [producer('wrong_location', 'room_signal.dark_kitchen',
+    {scope: 'room', room_id: 'studio'})];
+  assert.equal(instance._conditionProducer(binding, requirement), null);
+  instance._items.fusion_rule = [producer('matching_location', 'room_signal.dark_kitchen',
+    binding.canonical_binding.where)];
+  assert.equal(instance._conditionProducer(binding, requirement).id, 'matching_location');
 });
 
 test('CA4-245/S34/S35/S38: other automations get place profiles only after compatible validation', () => {
@@ -704,10 +769,11 @@ test('CA4-245/S36/S37: changing members retains old required bindings as optiona
   assert.doesNotMatch(markup(instance._renderGoalConditions()), /Required by the goal/);
 });
 
-test('CA4-245/S6: choosing a Sensor opens Fusion with empty threshold decisions', async () => {
+test('CA4-245/S6: choosing a Sensor opens Fusion and completes its binding on return', async () => {
   const instance = conditionPanel();
   instance._goalStep = 2;
   instance._draft.conditionsProfile = {guard_profile_id: 'kitchen_guards', bindings: [dark]};
+  instance._draft.guardCapabilities = {required: [], permitted: [dark.capability]};
   instance._formSchemas.fusion_rule = {fields: []};
   instance.hass.callWS = async () => [];
   instance._startProducerFlow('/bindings/0/canonical_binding/fact_type',
@@ -720,8 +786,15 @@ test('CA4-245/S6: choosing a Sensor opens Fusion with empty threshold decisions'
   assert.ok(instance._draft.requiredDecisions.includes('/strategy/configuration/entry_threshold'));
   instance._finishProducerFlow({produces: 'room_signal.dark_kitchen',
     where: {scope: 'room', room_id: 'kitchen'}});
+  instance._items.fusion_rule = [{object_id: 'kitchen_dark', definition: {
+    produces: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'},
+    strategy: {kind: 'formula_strategy', formula_id: 'numeric.hysteresis_condition.v1',
+      configuration: {direction: 'below', entry_threshold: 20, exit_threshold: 30}}}}];
   assert.equal(instance._draft.conditionsProfile.bindings[0].canonical_binding.fact_type,
     'room_signal.dark_kitchen');
+  assert.deepEqual(instance._draft.conditionsProfile.bindings[0].canonical_binding.where,
+    {scope: 'room', room_id: 'kitchen'});
+  assert.equal(instance._goalConditionsDone(), true);
   assert.equal(instance._goalStep, 2);
 });
 

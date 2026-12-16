@@ -2835,7 +2835,7 @@ function hi(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:a96de223c99da5b5".slice(16), Z = "heima:v3:panel:session", ui = {
+var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:1aab026f191637a7".slice(16), Z = "heima:v3:panel:session", ui = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -5555,7 +5555,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:a96de223c99da5b5".slice(16), 
   _renderSchemaScalar(e, t, i, a, o, s, r = this._t(`field.${a}`), d = !1, c = "") {
     let h = this._t(`field.${a}`);
     if (e.requirement && /^\/bindings\/\d+\/canonical_binding\/fact_type$/.test(i)) {
-      let _ = this._draft?.goalLabel ? this._draft.conditionsProfile?.bindings?.[Number(i.split("/")[2])]?.canonical_binding?.where : this._draft?.payload?.bindings?.[Number(i.split("/")[2])]?.canonical_binding?.where, u = this._requirementProducers(e.requirement, _), p = u.find((f) => (f.kind === "sensor" ? f.definition.fact_type : f.definition.produces) === t && this._goalPlaceKey(f.definition.where) === this._goalPlaceKey(_));
+      let _ = this._draft?.goalLabel ? this._draft.conditionsProfile?.bindings?.[Number(i.split("/")[2])]?.canonical_binding?.where : this._draft?.payload?.bindings?.[Number(i.split("/")[2])]?.canonical_binding?.where, u = this._requirementProducers(e.requirement), p = u.find((f) => (f.kind === "sensor" ? f.definition.fact_type : f.definition.produces) === t && this._goalPlaceKey(f.definition.where) === this._goalPlaceKey(_));
       return l`<label>${d ? "" : this._t("field.producer")}<ha-select
         .label=${this._t("field.producer")} .value=${p ? `${p.kind}:${p.id}` : ""}
         ?required=${o} ?disabled=${s}
@@ -6274,8 +6274,8 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:a96de223c99da5b5".slice(16), 
     }).find(Boolean);
     return i(t, e);
   }
-  _requirementProducers(e, t) {
-    return t?.scope ? ["sensor", "fusion_rule"].flatMap((i) => $(i, this._items, this._edits).filter((a) => this._goalPlaceKey(a.definition?.where) === this._goalPlaceKey(t) && ot(i, a.definition, e)).map((a) => ({ ...a, kind: i }))) : [];
+  _requirementProducers(e) {
+    return ["sensor", "fusion_rule"].flatMap((t) => $(t, this._items, this._edits).filter((i) => ot(t, i.definition, e)).map((i) => ({ ...i, kind: t })));
   }
   _selectRequirementProducer(e, t) {
     let i = e.startsWith("/bindings/") && this._draft?.goalLabel, a = i ? this._draft.conditionsProfile : this._draft.payload, o = t && (t.kind === "sensor" ? t.definition.fact_type : t.definition.produces), s = w(a, e, o || null);
@@ -6288,7 +6288,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:a96de223c99da5b5".slice(16), 
   _conditionProducer(e, t = null) {
     let i = e.canonical_binding?.fact_type, a = e.canonical_binding?.where;
     if (!i || !a) return null;
-    if (t) return this._requirementProducers(t, a).find((o) => (o.kind === "sensor" ? o.definition.fact_type : o.definition.produces) === i) || null;
+    if (t) return this._requirementProducers(t).find((o) => (o.kind === "sensor" ? o.definition.fact_type : o.definition.produces) === i && this._goalPlaceKey(o.definition.where) === this._goalPlaceKey(a)) || null;
     for (let o of ["sensor", "fusion_rule"]) {
       let s = $(o, this._items, this._edits).find((r) => (o === "sensor" ? r.definition?.fact_type : r.definition?.produces) === i && this._goalPlaceKey(r.definition?.where) === this._goalPlaceKey(a));
       if (s) return { ...s, kind: o };

@@ -153,36 +153,35 @@ HEAD changes.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — FIX-GOAL-2 (CA4-245, CA4-209), in progress (2026-12-16)
+## Current slice — FIX-GOAL-2-FIX (CA4-245, CA4-209), in progress (2026-12-16)
 
-Base `653eab98`; planning HEAD `2b12d252`. GPT-6 Sol Medium is the explicit
-developer choice. Preserve implementation untracked `audit.json`,
-`audit_home.json`, `docs/assets/heima-avatar-kit/`; planning untracked `CHIAVI`
-and the community post. The prior handoff said signed commit pending, but Git
-shows it at `653eab98`; no other mismatch.
+Base `179d67c3`; planning HEAD `dbbb8e4e`; explicit model choice GPT-6 Luna High.
+The earlier handoff was stale. Preserve implementation untracked `audit.json`,
+`audit_home.json`, `docs/assets/heima-avatar-kit/` and planning untracked `CHIAVI`
+and the community post. Planning CA4-252 adds multi-Sensor goal suggestions and
+does not change this guard-binding behavior.
 
-Scope: `frontend/src/panel.js`, EN/IT locales, Conditions and schema Node tests,
-generated bundle/build record, CA4 reconciliation and this handoff. No backend or e2e work. A checked
-`ambient_dark` now renders a named producer choice and HA creation entry through
-the shared schema scalar; `where` is in closed Advanced. The done rule traverses
-the selected nested requirement fields and requires a matching producer. Focused
-Node: 142 passed. `npm test`: 354 passed, 3 known failures (`forms.test.js`,
-`preview-renderer.test.js`, `recipient.test.js`). Build passed. V3 gate: 6,655
-passed, 2 skipped; Ruff, mypy, economy, diff and compound checks passed.
-CA4-245/209 Python coverage INFO: 54/12 uncovered; these are panel scenarios
-and the collector does not count Node tests. Mutmut does not apply to panel
-JavaScript. E2E not run per developer instruction. No open spec question.
-Next: inspect final scope and commit with sign-off.
+Scope: `frontend/src/panel.js`, `frontend/test/ca4-245.test.js`, generated bundle
+and build record, and this handoff. Producer choices now use requirement matching
+including legal Locations, independent of binding `where`; completion still
+requires matching fact type and Location. Fusion creation already sets both fields.
+The new casa-default regression failed before the fix and focused regressions pass.
+Focused Node regressions: 4 passed. `npm test`: 356 passed, 3 known failures
+(`forms.test.js` starter mismatch, `preview-renderer.test.js` empty replace row,
+`recipient.test.js` undefined `.section`). Build passed. V3 gate: 6,655 passed,
+2 skipped; Ruff, mypy, economy, diff and compound checks passed. Coverage INFO:
+54/12 uncovered CA4-245/209 scenarios; Python collection does not count Node panel
+tests. Mutmut does not apply; e2e is excluded by the prompt. No open spec question.
+Next: commit focused scope with sign-off.
 
-Spec digest: planning `2b12d252`, Layer 8 §6.5: checked and required guard
+Spec digest: planning `dbbb8e4e`, Layer 8 §6.5: checked and required guard
 bindings show a producer field; the step is done only when all required bindings
 are present, every checked condition has a producer, and every selected When axis
-has a producer; Always needs none. An existing Fusion producer shows its
-threshold read-only and links to its page. §6.6: producer choices are active or
-pending adds satisfying fact type when fixed, value contract, legal Location,
-and Fusion strategy and parameters. HA creation is nested; Fusion creation takes
-input then rule, with empty required thresholds. §5.6: engine ids and Location
-fields appear only in closed Advanced. CA4-245 S5–S7, CA4-209 S4.
+has a producer; Always needs none. §6.6: producer choices are active or pending
+adds satisfying fact type when fixed, value contract, legal Location, and Fusion
+strategy and parameters. HA creation is nested; Fusion creation takes input then
+rule. §5.6: engine ids and Location fields appear only in closed Advanced.
+CA4-245 S5–S7, CA4-209 S4.
 
 ## Relevant decisions and limits
 
