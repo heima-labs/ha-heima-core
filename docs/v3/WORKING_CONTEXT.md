@@ -167,8 +167,8 @@ pending Fusion rejection, then passed. Focused Python: 1 passed; focused Node:
 6,655 passed, 2 skipped; Ruff format/check, mypy, economy, diff and compound
 decisions passed. CA4-247 coverage is informational; S7, S8, S13–S15, S19,
 S22, S25–S26, S34–S35 remain outside this fix. C-08 exempts descriptor
-projection and panel presentation. No open spec question. Next: commit this
-verified slice, then start the next approved slice in a new chat.
+projection and panel presentation. No open spec question. The verified slice
+is committed. Next: start the next approved slice in a new chat.
 
 Scope: shared `ProducerRequirement` serialization in
 `runtime/reaction_descriptors.py`; When accepts Sensor or Fusion for
