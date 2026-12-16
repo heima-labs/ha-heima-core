@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from types import MappingProxyType
-from typing import cast
+from typing import Any, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSourceFingerprint
@@ -87,6 +87,29 @@ class ChangeSetPreview:
 CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
 
 
+def _same_safe_targets(current: dict[str, Any], other: dict[str, Any]) -> bool:
+    from .light_state_translation import compiled_light_variant
+
+    def by_channel(definition: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
+        return {
+            (item["member"]["actuator_id"], item["member"]["controlled_channel"]): item
+            for item in definition["compiled_bundle"]
+        }
+
+    first, second = by_channel(current), by_channel(other)
+    for key in first.keys() & second.keys():
+        left, right = first[key], second[key]
+        if compiled_light_variant(left) != "safe_direction":
+            return False
+        if compiled_light_variant(right) != "safe_direction":
+            return False
+        if left["target"] != right["target"]:
+            return False
+        if left["targeted_facets"] != right["targeted_facets"]:
+            return False
+    return True
+
+
 def _overlap_warnings(
     layer5: StagedLayerRecord, edits: tuple[dict[str, object], ...]
 ) -> tuple[StagingWarning, ...]:
@@ -137,6 +160,8 @@ def _overlap_warnings(
                 for slot, buckets in selected.items()
                 if slot in other_selected
             ):
+                continue
+            if _same_safe_targets(current, other):
                 continue
             warnings.append(
                 StagingWarning(

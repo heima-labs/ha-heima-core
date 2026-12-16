@@ -21,6 +21,7 @@ import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision,
   rederiveSuggestionId, nextId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
+  scenarioEnvelope, scenarioName, variantDraft,
   groupCommonFields, groupFieldEdits} from './groups.js';
 
 const translations = {en, it};
@@ -1080,6 +1081,55 @@ class HeimaV3Panel extends LitElement {
     this._loadDraftNeed();
   }
 
+  _startVariant(source) {
+    const descriptor = this._descriptors.find(item =>
+      item.reaction_descriptor_id === source.definition.reaction_descriptor_id &&
+      item.version === source.definition.reaction_descriptor_version);
+    if (!descriptor?.optional_direct_axes?.length || source.authored === false) return;
+    const groupLabel = source.definition.group_label || source.definition.display_name ||
+      (this._overview?.automations || []).find(item => item.reaction_id === source.object_id)
+        ?.display_name ||
+      this._objectName('reaction', source.definition, source.object_id);
+    const payload = variantDraft(source, groupLabel,
+      (this._items.reaction || []).map(item => item.object_id).concat(
+        this._edits.filter(edit => edit.object_kind === 'reaction').map(edit => edit.object_id)));
+    const included = payload.canonical_descriptor_configuration.canonical_envelope.axes;
+    this._draft = {kind: 'reaction', id: '', payload, descriptor, schema: null,
+      changeGroupId: this._newChangeGroup('object', {objectKind: 'reaction', section: 'automations'}),
+      variantSource: source, variantAxis: null, variantReplaceSource: true,
+      touchedPaths: [], saveAttempted: false};
+    if (included.length === 1) this._setVariantAxis(included[0].slot_id);
+    this._errors = [];
+    this._preview = null;
+    this._validationUnavailable = false;
+    this._revealDraft();
+    this._loadDraftNeed();
+  }
+
+  _variantSourceEdit(draft) {
+    if (!draft.variantSource) return null;
+    const source = draft.variantSource;
+    const sourcePayload = structuredClone(unwrap(source.definition));
+    const sourceChoices = this._whenChoices({payload: sourcePayload});
+    const choices = this._whenChoices(draft);
+    const selected = this._whenAxes(draft).find(axis => axis.slot_id === draft.variantAxis);
+    if (selected && sourceChoices[selected.slot_id] == null && draft.variantReplaceSource &&
+      choices[selected.slot_id] != null) {
+      sourcePayload.canonical_descriptor_configuration.canonical_envelope = scenarioEnvelope(
+        draft.descriptor, {...sourceChoices, [selected.slot_id]: !choices[selected.slot_id]});
+      sourcePayload.group_label = draft.payload.group_label;
+      if (!sourcePayload.display_name) sourcePayload.display_name = scenarioName(
+        draft.payload.group_label, draft.descriptor,
+        {...sourceChoices, [selected.slot_id]: !choices[selected.slot_id]}, key => this._t(key));
+      return savedEdit(source, 'replace', sourcePayload);
+    }
+    return !sourcePayload.group_label
+      ? {...reactionRenameEdit(source, sourcePayload.display_name || ''),
+        payload: {display_name: sourcePayload.display_name,
+          group_label: draft.payload.group_label}}
+      : null;
+  }
+
   _setGroupMode(enabled) {
     const heading = this._draft.goalLabel ? `${this._draft.goalLabel} · ${this._roomName(
       this._draft.payload.subject.room_id)}` : this._draft.payload.display_name || '';
@@ -1647,6 +1697,12 @@ class HeimaV3Panel extends LitElement {
 
   _setDraftPayload(path, payload) {
     const draft = this._draft;
+    if (path === '/group_label' && draft.variantSource &&
+      !(draft.touchedPaths || []).includes('/display_name') && draft.variantAxis &&
+      this._whenChoices({payload})[draft.variantAxis] != null) {
+      payload.display_name = scenarioName(payload.group_label, draft.descriptor,
+        this._whenChoices({payload}), key => this._t(key));
+    }
     const idEdited = draft.idEdited || path === `/${draft.kind}_id`;
     const factTypeEdited = draft.factTypeEdited || path === '/fact_type';
     if (draft.suggestion && !draft.suggestionBatch &&
@@ -1695,7 +1751,9 @@ class HeimaV3Panel extends LitElement {
     if (!objectId) { this._errors = []; return; }
     const edit = draft.current ? savedEdit(draft.current, 'replace', draft.payload)
       : makeEdit(draft.kind, objectId, draft.payload);
-    const edits = putEdit(this._edits, edit);
+    const sourceEdit = this._variantSourceEdit(draft);
+    const edits = sourceEdit ? putEdit(putEdit(this._edits, edit), sourceEdit)
+      : putEdit(this._edits, edit);
     const serial = ++this._validateSerial;
     this._validationUnavailable = false;
     try {
@@ -2221,6 +2279,13 @@ class HeimaV3Panel extends LitElement {
       return;
     }
     const {kind, id, payload} = this._draft;
+    if (this._draft.variantSource &&
+      (!this._draft.variantAxis ||
+        this._whenChoices()[this._draft.variantAxis] == null)) {
+      this._errors = [{object_kind: 'reaction', object_id: payload.reaction_id,
+        field_path: '/canonical_envelope', code: 'required', params: {}}];
+      return;
+    }
     const goalDraft = Boolean(this._draft.goalLabel);
     const objectId = objectIdFor(kind, payload, id);
     if (!objectId) {
@@ -2229,7 +2294,9 @@ class HeimaV3Panel extends LitElement {
     }
     const edit = this._draft.current ? savedEdit(this._draft.current, 'replace', payload)
       : makeEdit(kind, objectId, payload);
-    const edits = putEdit(this._edits, edit);
+    const sourceEdit = this._variantSourceEdit(this._draft);
+    const edits = sourceEdit ? putEdit(putEdit(this._edits, edit), sourceEdit)
+      : putEdit(this._edits, edit);
     try {
       const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
         edit, change_set: changeSet(this._baseGeneration, edits)});
@@ -2238,7 +2305,8 @@ class HeimaV3Panel extends LitElement {
       this._edits = edits;
       const groupId = this._draft.changeGroupId;
       this._rememberGoalEdit(edit);
-      this._recordChangeGroup(groupId, [edit], {draft: structuredClone(this._draft)});
+      this._recordChangeGroup(groupId, sourceEdit ? [edit, sourceEdit] : [edit],
+        {draft: structuredClone(this._draft)});
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
@@ -2402,6 +2470,16 @@ class HeimaV3Panel extends LitElement {
 
   _finishProducerFlow(fusion) {
     const {consumer, path} = this._producerFlow;
+    if (path === '/canonical_envelope') {
+      this._popNested();
+      if (this._producerFlow) this._popNested();
+      this._draft = consumer;
+      this._addedToConsumer = this._t('added_to_consumer',
+        {object: fusion.display_name || fusion.produces});
+      this._errors = [];
+      this._validateDraft();
+      return;
+    }
     const condition = consumer.goalLabel && path.startsWith('/bindings/');
     let payload = setPayloadField(condition ? consumer.conditionsProfile : consumer.payload,
       path, fusion.produces);
@@ -2640,6 +2718,7 @@ class HeimaV3Panel extends LitElement {
         this._reactionItems = reactions.objects;
         if (JSON.stringify(this._edits) !== stagedFingerprint) continue;
         this._preview = preview;
+        this._lastPreviewWarnings = preview.warnings || [];
         break;
       }
     } catch (error) {
@@ -3579,8 +3658,9 @@ class HeimaV3Panel extends LitElement {
       ${!readonly && value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || this._draft?.groupCreate || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<ha-button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</ha-button>` : ''}
     </fieldset>`;
-    if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
-      <p>${this._t('descriptor_provided')}</p>${this._renderErrors(path)}</fieldset>`;
+    if (key === 'canonical_envelope') return this._draft?.kind === 'reaction'
+      ? this._renderWhen() : html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
+        <p>${this._t('descriptor_provided')}</p>${this._renderErrors(path)}</fieldset>`;
     if (value !== null && typeof value === 'object') return html`<fieldset>
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
       ${this._renderFields(value, path)}
@@ -3722,13 +3802,17 @@ class HeimaV3Panel extends LitElement {
   _renderReactionFields() {
     const payload = this._draft.payload;
     const {visible, advanced} = reactionPresentationFields(payload);
+    const hasWhen = Boolean(this._draft.descriptor?.optional_direct_axes?.length);
+    const otherAdvanced = hasWhen ? advanced.filter(([, , path]) =>
+      path !== '/canonical_descriptor_configuration/canonical_envelope') : advanced;
     const hasError = advanced.some(([, , path]) => this._errors.some(error =>
       (error.field_path === path || error.field_path?.startsWith(`${path}/`)) &&
       (this._draft.saveAttempted || (this._draft.touchedPaths || []).some(touched =>
         touched === path || touched.startsWith(`${path}/`)))));
-    return html`${visible.map(([key, value, path]) => this._renderField(key, value, path))}
+    return html`${hasWhen ? this._renderWhen() : ''}
+      ${visible.map(([key, value, path]) => this._renderField(key, value, path))}
       <ha-expansion-panel ?open=${hasError}><summary>${this._t('advanced')}</summary>
-        ${advanced.map(([key, value, path]) => this._renderField(key, value, path))}
+        ${otherAdvanced.map(([key, value, path]) => this._renderField(key, value, path))}
       </ha-expansion-panel>`;
   }
 
@@ -3956,7 +4040,9 @@ class HeimaV3Panel extends LitElement {
         (binding.canonical_binding?.fact_type && binding.canonical_binding?.where?.scope &&
         (!hasRequirement(this._conditionVariants().find(item =>
           item.variant === binding.capability.capability_id)?.item_fields) ||
-          this._conditionProducer(binding))));
+          this._conditionProducer(binding)))) &&
+      this._whenAxes(draft).every(axis => this._whenChoices(draft)[axis.slot_id] == null ||
+        this._whenProducer(axis, draft));
   }
 
   _goalConditionsChanged(draft = this._draft) {
@@ -4040,6 +4126,100 @@ class HeimaV3Panel extends LitElement {
     return null;
   }
 
+  _whenAxes(draft = this._draft) {
+    return (draft?.descriptor?.optional_direct_axes || []).filter(axis =>
+      axis.legal_subject_scopes.includes(draft.payload.subject?.scope));
+  }
+
+  _whenChoices(draft = this._draft) {
+    const envelope = draft?.payload.canonical_descriptor_configuration?.canonical_envelope;
+    return Object.fromEntries((envelope?.axes || []).map((axis, index) =>
+      [axis.slot_id, envelope.supported_cells[0].axis_values[index].value]));
+  }
+
+  _whenPlace(axis, draft = this._draft) {
+    return axis.slot_id === 'privacy' ? draft.payload.subject :
+      {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
+  }
+
+  _whenProducer(axis, draft = this._draft) {
+    const where = this._whenPlace(axis, draft);
+    return candidateObjects('sensor', this._items, this._edits).find(item =>
+      item.definition?.fact_type === axis.producer_requirement.fact_type &&
+      this._goalPlaceKey(item.definition?.where) === this._goalPlaceKey(where) &&
+      item.definition?.interpretation?.kind === 'mapping_interpretation' &&
+      Object.values(item.definition.interpretation.mapping || {}).every(value =>
+        typeof value === 'boolean'));
+  }
+
+  _setVariantAxis(slot) {
+    const draft = this._draft;
+    const sourceChoices = this._whenChoices({payload: draft.variantSource.definition});
+    const choices = {...sourceChoices};
+    if (sourceChoices[slot] != null) choices[slot] = !sourceChoices[slot];
+    const payload = structuredClone(draft.payload);
+    payload.canonical_descriptor_configuration.canonical_envelope = scenarioEnvelope(
+      draft.descriptor, choices);
+    payload.display_name = slot && choices[slot] != null ? scenarioName(
+      payload.group_label, draft.descriptor, choices, key => this._t(key)) : null;
+    this._draft = {...draft, variantAxis: slot, variantReplaceSource: true, payload};
+    this._validateDraft();
+  }
+
+  _setWhen(slot, raw) {
+    if (this._draft.variantSource && this._draft.variantAxis !== slot) return;
+    if (this._draft.variantSource && this._whenChoices({payload:
+      this._draft.variantSource.definition})[slot] != null) return;
+    const choices = {...this._whenChoices(), [slot]: raw === '' ? null : raw === 'true'};
+    const envelope = scenarioEnvelope(this._draft.descriptor, choices);
+    let payload = setPayloadField(this._draft.payload,
+      '/canonical_descriptor_configuration/canonical_envelope', envelope);
+    if (this._draft.variantSource && !(this._draft.touchedPaths || []).includes('/display_name')) {
+      payload.display_name = choices[slot] != null ? scenarioName(
+        payload.group_label, this._draft.descriptor, choices, key => this._t(key)) : null;
+    }
+    this._setDraftPayload('/canonical_envelope', payload);
+  }
+
+  _renderWhen() {
+    const choices = this._whenChoices();
+    return html`<fieldset><legend>${this._t('when.label')}</legend>
+      ${this._draft.variantSource ? html`<label>${this._t('when.variant_axis')}
+        <ha-select .value=${this._draft.variantAxis || ''}
+          @change=${event => this._setVariantAxis(event.target.value)}>
+          <option value="">${this._t('when.choose_axis')}</option>
+          ${this._whenAxes().map(axis => html`<option value=${axis.slot_id}
+            ?selected=${this._draft.variantAxis === axis.slot_id}>
+            ${this._t(`when.axis.${axis.slot_id}`)}</option>`)}
+        </ha-select></label>` : ''}
+      ${this._whenAxes().map(axis => html`<label>${this._t(`when.axis.${axis.slot_id}`)}
+        <ha-select .value=${choices[axis.slot_id] == null ? '' : String(choices[axis.slot_id])}
+          ?disabled=${this._draft.variantSource &&
+            (this._draft.variantAxis !== axis.slot_id ||
+              this._whenChoices({payload: this._draft.variantSource.definition})[axis.slot_id] != null)}
+          @change=${event => this._setWhen(axis.slot_id, event.target.value)}>
+          <option value="">${this._t('when.always')}</option>
+          ${axis.buckets.map(bucket => html`<option value=${String(bucket.value)}
+            ?selected=${choices[axis.slot_id] === bucket.value}>${this._t(bucket.label_key)}</option>`)}
+        </ha-select></label>
+        ${choices[axis.slot_id] != null ? this._whenProducer(axis)
+          ? html`<p>${this._objectName('sensor', this._whenProducer(axis).definition,
+            this._whenProducer(axis).id)}</p>`
+          : html`<p>${this._t('when.producer_needed',
+            {fact: axis.producer_requirement.fact_type})}</p><ha-button
+            @click=${() => this._startProducerFlow('/canonical_envelope',
+              axis.producer_requirement)}>${this._t('create_from_ha_entity')}</ha-button>` : ''}`)}
+      ${this._renderErrors('/canonical_envelope')}
+      ${(this._preview?.warnings || this._lastPreviewWarnings || []).filter(warning =>
+        warning.object_kind === 'reaction' &&
+        warning.object_id === this._draft?.payload.reaction_id &&
+        warning.field_path === '/canonical_envelope').map(warning => html`<p class="banner">
+          ${this._t('reaction_overlap_warning', {
+            name: this._warningReactionName(warning.object_id),
+            other: this._warningReactionName(warning.params.reference_id)})}</p>`)}
+    </fieldset>`;
+  }
+
   _renderGoalConditions() {
     const required = this._draft.guardCapabilities?.required || [];
     const requiredIds = new Set(required.map(item => item.capability.capability_id));
@@ -4071,6 +4251,7 @@ class HeimaV3Panel extends LitElement {
               <ha-button @click=${() => this._navigate('devices', producer.kind, producer.id)}
                 >${this._t('open_related')}</ha-button></p>` : ''}` : ''}</div>`;
       })}
+      ${this._renderWhen()}
       ${(this._draft.guardUsers || []).length
         ? html`<p>${this._t('goal_conditions_shared',
         {names: this._draft.guardUsers.map(id => this._objectName('reaction',
@@ -4245,6 +4426,12 @@ class HeimaV3Panel extends LitElement {
         >${this._t('group.member_of', {group: group.label})}</ha-button></p>` : ''}
       <div class="actions"><ha-button class="primary" @click=${() => this._editSelected()}
         >${this._t('edit_object_button')}</ha-button>
+        ${kind === 'reaction' && current.authored !== false &&
+          this._descriptors?.find(item => item.reaction_descriptor_id ===
+            definition.reaction_descriptor_id && item.version ===
+            definition.reaction_descriptor_version)?.optional_direct_axes?.length
+          ? html`<ha-button @click=${() => this._startVariant(current)}
+            >${this._t('add_variant')}</ha-button>` : ''}
         ${current.authored === false ? '' : html`<ha-button @click=${() => this._stageRemove()}
           >${this._t('remove_object_button')}</ha-button>`}</div>
       <h3>${this._t('settings')}</h3>${this._renderObjectSettings()}
@@ -4378,6 +4565,13 @@ class HeimaV3Panel extends LitElement {
         this._draft.schema?.fields).map(error => this._renderError(error, true))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
         : this._draft.kind === 'reaction' ? this._renderReactionFields() : this._renderFields(this._draft.payload)}
+      ${this._draft.variantSource && this._draft.variantAxis &&
+        this._whenChoices({payload: this._draft.variantSource.definition})[
+          this._draft.variantAxis] == null
+        ? html`<label><ha-checkbox .checked=${this._draft.variantReplaceSource}
+          @change=${event => { this._draft = {...this._draft,
+            variantReplaceSource: event.target.checked}; }}></ha-checkbox>
+          ${this._t('variant_replace_source')}</label>` : ''}
       ${this._draft.groupCreate ? this._draft.payload.canonical_descriptor_configuration.bundle.map(
         (member, index) => html`<label>${this._t('group.member_name', {id: member.actuator_id})}
           <ha-input .value=${this._draft.memberNames[index] ?? `${this._draft.payload.group_label || ''} · ${referenceLabel(
@@ -4471,6 +4665,14 @@ class HeimaV3Panel extends LitElement {
           >${this._t('group.revoke_all')}</ha-button>` : ''}
       </div>
       ${isAdmin && saved.every(Boolean) ? html`${this._renderGroupFields(entry, saved)}
+        ${saved[0]?.authored !== false && saved.every(item => item.definition.reaction_descriptor_id ===
+          saved[0].definition.reaction_descriptor_id &&
+          item.definition.reaction_descriptor_version === saved[0].definition.reaction_descriptor_version) &&
+          this._descriptors?.find(item => item.reaction_descriptor_id ===
+            saved[0].definition.reaction_descriptor_id && item.version ===
+            saved[0].definition.reaction_descriptor_version)?.optional_direct_axes?.length
+          ? html`<ha-button @click=${() => this._startVariant(saved[0])}
+            >${this._t('add_variant')}</ha-button>` : ''}
         ${addMemberDraft(saved) ? html`<ha-button @click=${() => this._startGroupMember(entry)}
           >${this._t('group.add_member')}</ha-button>` : ''}
         <label>${this._t('group.rename')}<ha-input

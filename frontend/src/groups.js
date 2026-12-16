@@ -61,6 +61,33 @@ export function addMemberDraft(savedMembers) {
   return payload;
 }
 
+export function scenarioEnvelope(descriptor, choices) {
+  const base = structuredClone(descriptor.permitted_direct_envelope);
+  for (const axis of descriptor.optional_direct_axes || []) {
+    if (choices[axis.slot_id] == null) continue;
+    base.axes.push({slot_id: axis.slot_id, partition_id: axis.partition_id,
+      value_kind: axis.value_kind});
+    base.supported_cells = base.supported_cells.map(cell => ({...cell,
+      axis_values: [...cell.axis_values, {kind: 'boolean', value: choices[axis.slot_id]}]}));
+  }
+  return base;
+}
+
+export function scenarioName(groupLabel, descriptor, choices, translate) {
+  return [groupLabel, ...(descriptor.optional_direct_axes || []).flatMap(axis => {
+    const bucket = axis.buckets.find(item => item.value === choices[axis.slot_id]);
+    return bucket ? [translate(bucket.label_key)] : [];
+  })].join(' · ');
+}
+
+export function variantDraft(source, groupLabel, takenIds) {
+  const payload = structuredClone(unwrap(source.definition));
+  payload.reaction_id = nextId(`${source.object_id}_variant`, new Set(takenIds));
+  payload.group_label = groupLabel;
+  payload.display_name = null;
+  return payload;
+}
+
 const excludedGroupFields = new Set(['/reaction_id', '/reaction_descriptor_id',
   '/reaction_descriptor_version', '/display_name', '/group_label']);
 

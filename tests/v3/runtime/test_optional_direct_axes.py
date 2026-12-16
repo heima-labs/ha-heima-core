@@ -26,6 +26,7 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     freeze_reaction_authority,
 )
 from custom_components.heima.v3.runtime.reaction_consumer_impact import _optional_axis_impact
+from custom_components.heima.v3.runtime.reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
 from custom_components.heima.v3.runtime.routine_decision import load_routine_plans
 from custom_components.heima.v3.runtime.staging_error import StagingError, StagingWarning
 from tests.v3.support.active_cycle_writer import drain, run_cycle
@@ -43,8 +44,8 @@ CASA = {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
 ROOM = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
 
 
-def _case(axis="quiet_hours", bucket=False):
-    change_set = routine_change_set(power=True)
+def _case(axis="quiet_hours", bucket=False, power=True):
+    change_set = routine_change_set(power=power)
     sensor = copy.deepcopy(
         next(
             edit
@@ -89,8 +90,8 @@ def _stage(change_set, states):
     return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
 
 
-def _sibling_case(*, first_axis=True, second_bucket=None, different_trigger=False):
-    change_set, states = _case("quiet_hours", False)
+def _sibling_case(*, first_axis=True, second_bucket=None, different_trigger=False, power=True):
+    change_set, states = _case("quiet_hours", False, power)
     first = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
     first["payload"]["display_name"] = "Main lights"
     if not first_axis:
@@ -166,6 +167,45 @@ def test_different_trigger_has_no_overlap_warning():
         first_axis=False, second_bucket=False, different_trigger=True
     )
     assert _stage(change_set, states).warnings == ()
+
+
+@pytest.mark.spec("CA4-247/S32")
+def test_identical_safe_targets_have_no_overlap_warning():
+    change_set, states = _sibling_case(first_axis=False, power=False)
+    assert _stage(change_set, states).warnings == ()
+
+
+@pytest.mark.spec("CA4-247/S33")
+def test_different_target_keeps_overlap_warning():
+    change_set, states = _sibling_case(first_axis=False, power=False)
+    sibling = next(edit for edit in change_set["edits"] if edit["object_id"] == "sibling")
+    sibling["payload"]["canonical_descriptor_configuration"]["bundle"][0]["parameters"]["power"] = (
+        True
+    )
+    assert len(_stage(change_set, states).warnings) == 2
+
+
+@pytest.mark.spec("CA4-247/S21")
+def test_descriptor_projects_axis_buckets_scopes_and_boolean_requirement():
+    axes = ROUTINE_ACTUATION_BUNDLE.admin_projection()["optional_direct_axes"]
+    assert [axis["slot_id"] for axis in axes] == ["quiet_hours", "privacy"]
+    assert [axis["buckets"] for axis in axes] == [
+        [
+            {"kind": "boolean", "value": value, "label_key": f"when.{slot}.{str(value).lower()}"}
+            for value in (True, False)
+        ]
+        for slot in ("quiet_hours", "privacy")
+    ]
+    assert [axis["legal_subject_scopes"] for axis in axes] == [["room", "zone", "casa"], ["room"]]
+    assert [axis["producer_requirement"]["fact_type"] for axis in axes] == [
+        "quiet_hours.active",
+        "privacy.active",
+    ]
+    assert all(
+        axis["producer_requirement"]["value_contract"]
+        == {"kind": "boolean", "vocabulary": None, "canonical_unit": None, "schema_id": None}
+        for axis in axes
+    )
 
 
 @pytest.mark.spec("CA4-247/S20")

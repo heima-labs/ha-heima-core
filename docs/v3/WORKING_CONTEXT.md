@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `7d5d3d18`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `ea258768`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -153,31 +153,36 @@ HEAD changes.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — VAR-2 (CA4-247), complete (2026-12-15)
+## Current slice — VAR-3 (CA4-247), complete (2026-12-16)
 
-Developer-approved split: VAR-1 committed in `fb939134`; VAR-2 owns overlap
-preview warnings and change set display; VAR-3 owns form "When" and "Add variant".
-Base `fb939134`, planning `7d5d3d18`, GPT-6 Sol Medium (explicit choice).
-Unrelated untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`
-are preserved. Changed the warning boundary, candidate overlap check, preview
-responses, panel effects and locales, built asset, CA4 reconciliation, focused
-Python and Node tests, and the VAR-1 bootstrap follow-up. Full V3 gate:
-6,652 passed, two skipped; Ruff, mypy (350 files), economy, diff and compound
-decisions passed. `npm run build` passed. `npm test`: 327 passed, three known
-base failures (lab kind starters, empty replace row, Notifications section).
-C-08 exempts diagnostic overlap computation, panel and websocket adapter;
-C-09 lists no compound decisions after the final change. No spec gap or open
-decision. Next: VAR-3 panel "When" and "Add variant" in a new chat.
+Developer approved VAR-3. Base `8dfdd174`; planning `ea258768` adds
+safe-target and G1 one-axis variant rules. GPT-6 Sol Medium (explicit choice).
+Unrelated untracked `audit.json`, `audit_home.json`, and
+`docs/assets/heima-avatar-kit/` are preserved. Changed descriptor projection,
+safe-target warning, panel When/Add variant, en/it, built asset, CA4
+reconciliation and Python/Node tests. G1 chooses exactly one varied axis,
+keeps other choices and names every included bucket in canonical order.
+Focused Python: 41 passed. Focused Node: 10 passed. `npm run build` passed.
+V3 gate: 6,655 passed, two skipped; Ruff, mypy, economy, diff and compound
+decisions passed. `npm test`: 337 passed, three known base failures (lab kind
+starters, empty replace review row, Notifications section), no new failures.
+`npm run e2e` could not start in the sandbox (`listen EPERM`); automatic
+approval review rejected the outside-sandbox rerun (`approval request failed`).
+C-08 exempts descriptor projection, diagnostic overlap and panel presentation;
+C-09 lists no compound changed decisions. No open spec question. Next:
+start the next approved slice in a new chat after this focused commit.
 
-Spec digest: Layer 0 §4.7: `overlap` warning only, params exactly
-`reference_kind` and `reference_id`; all other codes error only. Layer 8 §6.3:
-warnings of nonfailing edits in canonical order, no Apply block, effects row
-links both objects. Layer 5 §3 Optional direct axes: equal trigger, common
-`(actuator_id, controlled_channel)`, and no shared included axis with disjoint
-buckets produces one warning per edited direct Reaction; path
-`/canonical_envelope`, reference the other Reaction. CA4-247 S9, S10, S20,
-S27, S28. An included axis producer removed or no longer boolean invalidates
-the committed Reaction at bootstrap (S12); omitted axis does not.
+Spec digest: L8 §6.5 Conditions: When chooses Always or one legal optional
+direct axis bucket; changes draft envelope only; missing producer exposes its
+field and blocks step completion. §6.6: axis producer is fixed boolean input.
+§6.1 Add variant copies source settings/profile, opens When, selects exactly one
+axis, complements an included axis or adds one with source replace checked by
+default; all other axes stay; names list included buckets in canonical order.
+§13 descriptor
+projection exposes optional axes, buckets, scopes, producer requirement.
+§6.3: preview warning appears below its field. L5 optional axes: identical
+complete canonical target and targeted facets on every common channel, with
+compiled safe-direction intent, suppresses overlap. S19–S22, S32–S34.
 
 ## Relevant decisions and limits
 
