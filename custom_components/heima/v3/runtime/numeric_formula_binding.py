@@ -16,6 +16,7 @@ from .formula_registry import (
 )
 from .formula_topology_view import FrozenTopologyView
 from .fusion_staging import FormulaStrategy, FusionRule
+from .staging_error import StagingFailure
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,13 +76,13 @@ def compile_numeric_hysteresis(payload: Mapping[str, object] | None) -> Hysteres
     )
 
 
-def _ordered_contracts(input_contracts: tuple[FactValueContract, ...], count: int) -> None:
-    if len(input_contracts) != count or any(
-        (type(contract) is not FactValueContract for contract in input_contracts)
-    ):
-        raise ValueError("Numeric Formula needs exact ordered input contracts")
-    for contract in input_contracts:
-        contract.__post_init__()
+def _two_inputs(count: int) -> None:
+    if count < 2:
+        raise StagingFailure("required", "/inputs", "Numeric Formula needs two inputs")
+    if count > 2:
+        raise StagingFailure(
+            "out_of_range", "/inputs", "Numeric Formula has too many inputs", {"max": 2}
+        )
 
 
 def declare_numeric_difference_output(
@@ -89,10 +90,14 @@ def declare_numeric_difference_output(
 ) -> FactValueContract:
     if type(compiled) is not DifferenceConfiguration:
         raise TypeError("Numeric difference needs its compiled configuration")
-    if len(partial_contracts) != 2:
-        raise ValueError("Numeric difference needs two partial input contracts")
-    if any(type(contract) is not FactValueContract for contract in partial_contracts):
-        raise ValueError("Numeric difference has no self-memory input")
+    _two_inputs(len(partial_contracts))
+    for index, contract in enumerate(partial_contracts):
+        if contract is None:
+            raise StagingFailure(
+                "invalid_value",
+                f"/inputs/{index}/previous_cycle",
+                "Numeric difference has no self-memory input",
+            )
     return FactValueContract("numeric", canonical_unit=compiled.source_unit)
 
 
@@ -101,12 +106,17 @@ def declare_numeric_hysteresis_output(
 ) -> FactValueContract:
     if type(compiled) is not HysteresisConfiguration:
         raise TypeError("Numeric hysteresis needs its compiled configuration")
-    if (
-        len(partial_contracts) != 2
-        or type(partial_contracts[0]) is not FactValueContract
-        or partial_contracts[1] is not None
-    ):
-        raise ValueError("Numeric hysteresis needs numeric input and empty self-memory position")
+    _two_inputs(len(partial_contracts))
+    if partial_contracts[0] is None:
+        raise StagingFailure(
+            "invalid_value", "/inputs/0/previous_cycle", "Numeric hysteresis needs a current input"
+        )
+    if partial_contracts[1] is not None:
+        raise StagingFailure(
+            "invalid_value",
+            "/inputs/1/previous_cycle",
+            "Numeric hysteresis needs previous-cycle self-memory",
+        )
     return FactValueContract("boolean")
 
 
@@ -118,18 +128,31 @@ def validate_numeric_difference(
     topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
     if type(compiled) is not DifferenceConfiguration:
-        raise ValueError("Numeric difference needs a compiled Fusion binding")
+        raise TypeError("Numeric difference needs a compiled Fusion binding")
     if any((type(item) is not StagedFormulaInput for item in inputs)):
-        raise ValueError("Numeric difference needs staged Formula inputs")
+        raise TypeError("Numeric difference needs staged Formula inputs")
     input_contracts = tuple(item.contract for item in inputs)
-    _ordered_contracts(input_contracts, 2)
-    if len(rule.inputs) != 2 or any(ref.previous_cycle for ref in rule.inputs):
-        raise ValueError("Numeric difference needs two current-cycle inputs")
+    _two_inputs(len(rule.inputs))
+    _two_inputs(len(inputs))
+    for index, ref in enumerate(rule.inputs):
+        if ref.previous_cycle:
+            raise StagingFailure(
+                "invalid_value",
+                f"/inputs/{index}/previous_cycle",
+                "Numeric difference needs current-cycle inputs",
+            )
     if rule.where != rule.inputs[0].where:
-        raise ValueError("Numeric difference output must use the minuend Location")
+        raise StagingFailure(
+            "invalid_value", "/where", "Numeric difference output must use the minuend Location"
+        )
     expected = FactValueContract("numeric", canonical_unit=compiled.source_unit)
-    if input_contracts != (expected, expected):
-        raise ValueError("Numeric difference input canonical units must match source_unit")
+    for index, contract in enumerate(input_contracts):
+        if contract != expected:
+            raise StagingFailure(
+                "invalid_value",
+                f"/inputs/{index}/fact_type",
+                "Numeric difference input canonical unit must match source_unit",
+            )
     return ResolvedFormulaPlan(compiled, expected, destination_rule="first_input")
 
 
@@ -141,26 +164,59 @@ def validate_numeric_hysteresis(
     topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
     if type(compiled) is not HysteresisConfiguration:
-        raise ValueError("Numeric hysteresis needs a compiled Fusion binding")
+        raise TypeError("Numeric hysteresis needs a compiled Fusion binding")
     if any((type(item) is not StagedFormulaInput for item in inputs)):
-        raise ValueError("Numeric hysteresis needs staged Formula inputs")
+        raise TypeError("Numeric hysteresis needs staged Formula inputs")
     input_contracts = tuple(item.contract for item in inputs)
-    _ordered_contracts(input_contracts, 2)
-    if len(rule.inputs) != 2 or rule.inputs[0].previous_cycle or not rule.inputs[1].previous_cycle:
-        raise ValueError("Numeric hysteresis needs current numeric then previous boolean")
-    if rule.where != rule.inputs[0].where or (rule.inputs[1].fact_type, rule.inputs[1].where) != (
-        rule.produces,
-        rule.where,
-    ):
-        raise ValueError("Numeric hysteresis needs an exact self-memory output Location")
+    _two_inputs(len(rule.inputs))
+    _two_inputs(len(inputs))
+    if rule.inputs[0].previous_cycle:
+        raise StagingFailure(
+            "invalid_value",
+            "/inputs/0/previous_cycle",
+            "Numeric hysteresis needs a current numeric input",
+        )
+    if not rule.inputs[1].previous_cycle:
+        raise StagingFailure(
+            "invalid_value",
+            "/inputs/1/previous_cycle",
+            "Numeric hysteresis needs previous-cycle self-memory",
+        )
+    if rule.where != rule.inputs[0].where:
+        raise StagingFailure(
+            "invalid_value",
+            "/where",
+            "Numeric hysteresis output must use the numeric input Location",
+        )
+    if rule.inputs[1].fact_type != rule.produces:
+        raise StagingFailure(
+            "invalid_value",
+            "/inputs/1/fact_type",
+            "Numeric hysteresis self-memory must use the output fact type",
+        )
+    if rule.inputs[1].where != rule.where:
+        raise StagingFailure(
+            "invalid_value",
+            "/inputs/1/where",
+            "Numeric hysteresis self-memory must use the output Location",
+        )
     source = FactValueContract("numeric", canonical_unit=compiled.source_unit)
     output = FactValueContract("boolean")
-    if input_contracts != (source, output):
-        raise ValueError("Numeric hysteresis input contracts have wrong kind or source unit")
+    for index, expected in enumerate((source, output)):
+        if input_contracts[index] != expected:
+            raise StagingFailure(
+                "invalid_value",
+                f"/inputs/{index}/fact_type",
+                "Numeric hysteresis input contract has wrong kind or source unit",
+            )
     if (compiled.direction == "above" and compiled.entry_threshold <= compiled.exit_threshold) or (
         compiled.direction == "below" and compiled.entry_threshold >= compiled.exit_threshold
     ):
-        raise ValueError("Numeric hysteresis entry and exit thresholds need strict direction")
+        raise StagingFailure(
+            "invalid_value",
+            "/strategy/configuration/entry_threshold",
+            "Numeric hysteresis entry and exit thresholds need strict direction",
+        )
     return ResolvedFormulaPlan(compiled, output, frozenset({1}), "first_input")
 
 

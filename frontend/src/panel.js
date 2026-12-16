@@ -1777,6 +1777,11 @@ class HeimaV3Panel extends LitElement {
 
   _setDraftPayload(path, payload) {
     const draft = this._draft;
+    if (this._producerFlow?.step === 'fusion' && draft.kind === 'fusion_rule' &&
+      (path === '/produces' || path === '/where' || path.startsWith('/where/'))) {
+      payload.inputs[1] = {fact_type: payload.produces, where: structuredClone(payload.where),
+        previous_cycle: true};
+    }
     if (path === '/group_label' && draft.variantSource &&
       !(draft.touchedPaths || []).includes('/display_name') && draft.variantAxis &&
       this._whenChoices({payload})[draft.variantAxis] != null) {
@@ -2618,23 +2623,21 @@ class HeimaV3Panel extends LitElement {
     const requirement = flow.requirement;
     const schema = this._formSchemas.fusion_rule;
     const payload = payloadFromSchema(schema);
-    const subject = flow.consumer.payload.subject;
     payload.strategy = {kind: 'formula_strategy', formula_id: requirement.fusion.strategy_id,
       configuration: {...requirement.fusion.parameters, source_unit: input.unit,
         entry_threshold: null, exit_threshold: null}};
-    payload.inputs = [{fact_type: input.fact_type, where: structuredClone(input.where),
-      previous_cycle: false}];
-    payload.where = requirement.location_kinds.includes(subject?.scope)
-      ? structuredClone(subject) : payload.where;
+    payload.where = structuredClone(input.where);
     payload.produces = requirement.fact_type || '';
+    payload.inputs = [{fact_type: input.fact_type, where: structuredClone(input.where),
+      previous_cycle: false},
+    {fact_type: payload.produces, where: structuredClone(payload.where), previous_cycle: true}];
     payload.fusion_id = '';
     this._pushNested({...flow, step: 'fusion', input, parentDraft: this._draft,
       headingConsumer: this._draft?.kind === 'sensor' ? this._draft : null});
     this._draft = {kind: 'fusion_rule', id: '', payload, schema,
       requiredDecisions: ['/fusion_id', ...(!requirement.fact_type ? ['/produces'] : []),
         '/strategy/configuration/entry_threshold',
-        '/strategy/configuration/exit_threshold',
-        ...(!requirement.location_kinds.includes(subject?.scope) ? ['/where'] : [])],
+        '/strategy/configuration/exit_threshold'],
       decisionBaseline: structuredClone(payload)};
     this._errors = [];
     this._revealDraft();

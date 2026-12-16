@@ -781,6 +781,20 @@ test('CA4-245/S6: choosing a Sensor opens Fusion and completes its binding on re
       fusion: {strategy_id: 'numeric.hysteresis_condition.v1', parameters: {direction: 'below'}}});
   instance._startFusionProducer({fact_type: 'illuminance', where: {scope: 'room', room_id: 'kitchen'},
     unit: 'lx'});
+  assert.deepEqual(instance._draft.payload.inputs, [
+    {fact_type: 'illuminance', where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: false},
+    {fact_type: 'room_signal.dark_kitchen', where: {scope: 'room', room_id: 'kitchen'},
+      previous_cycle: true}]);
+  assert.deepEqual(instance._draft.payload.where, {scope: 'room', room_id: 'kitchen'});
+  assert.equal(instance._draft.requiredDecisions.includes('/where'), false);
+  const edited = structuredClone(instance._draft.payload);
+  edited.produces = 'room_signal.darker_kitchen';
+  instance._setDraftPayload('/produces', edited);
+  assert.equal(instance._draft.payload.inputs[1].fact_type, 'room_signal.darker_kitchen');
+  const moved = structuredClone(instance._draft.payload);
+  moved.where = {scope: 'room', room_id: 'hall'};
+  instance._setDraftPayload('/where', moved);
+  assert.deepEqual(instance._draft.payload.inputs[1].where, moved.where);
   assert.equal(instance._draft.payload.strategy.configuration.entry_threshold, null);
   assert.equal(instance._draft.payload.strategy.configuration.exit_threshold, null);
   assert.ok(instance._draft.requiredDecisions.includes('/strategy/configuration/entry_threshold'));

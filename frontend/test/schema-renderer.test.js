@@ -1296,12 +1296,14 @@ test('CA4-209/S2: an existing lux Sensor prefills the hysteresis Fusion', async 
   assert.deepEqual(payload.strategy.configuration, {direction: 'below', source_unit: 'lx',
     entry_threshold: null, exit_threshold: null});
   assert.deepEqual(payload.inputs, [{fact_type: 'kitchen.lux',
-    where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: false}]);
+    where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: false},
+  {fact_type: '', where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: true}]);
   assert.deepEqual(payload.where, {scope: 'room', room_id: 'kitchen'});
   assert.deepEqual(panel._draft.requiredDecisions.slice(0, 4), ['/fusion_id', '/produces',
     '/strategy/configuration/entry_threshold', '/strategy/configuration/exit_threshold']);
   payload.fusion_id = 'kitchen_dark';
-  payload.produces = 'kitchen.dark';
+  panel._setDraftPayload('/produces', {...payload, produces: 'kitchen.dark'});
+  assert.equal(payload.inputs[1].fact_type, 'kitchen.dark');
   payload.strategy.configuration.entry_threshold = 30;
   payload.strategy.configuration.exit_threshold = 40;
   await panel._stageDraft();

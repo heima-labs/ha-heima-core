@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `dbbb8e4e`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `6500b23f`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -157,57 +157,32 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-NESTED-PREFILL (CA4-244 S22), complete (2026-12-16)
+## Current slice — FIX-HYST-SELF, complete (2026-12-16)
 
-Base `48b602eb` (tag `v3.0.0b1` is `a7c8447a`); planning HEAD `dbbb8e4e`. Home
-report: the Studio `ambient_dark` producer flow showed an empty Sensor form.
-Cause: `f59e5bf7` draws `_draft.suggestion` title/summary in `_nestedHeading`;
-`forms/template_prefill` results have no `key`, so `_suggestionTitle` threw on
-every render of a nested template-prefilled form and the screen stayed on the
-empty schema form. Fix: draw only an accepted suggestion (`suggestion.key`).
-Changed `frontend/src/panel.js`, `frontend/test/ca4-244.test.js`, bundle and
-`build-record.json`. The new Node test failed before the fix.
+Base `1f12aa11`; planning HEAD `6500b23f` adds CA4-253, outside this slice.
+Numeric Formula staging now reports mapped `StagingFailure` fields; the panel
+creates and synchronizes the hysteresis self input and places the output at the
+numeric input Location. Changed the numeric binding module, panel source,
+Python and Node tests, bundle and build record. Node 366 passed; V3 gates
+passed (6,664 Python tests, two skipped; Ruff, mypy, economy, diff check).
+E2e did not run: sandbox `listen EPERM` on `127.0.0.1`; escalation was rejected
+with `approval request failed`. C-08 mutmut exempt: typed staging errors and
+panel presentation. C-09: no changed compound decisions. No open spec question.
 
-`npm test` 366 passed; `npm run e2e` 6/6; `v3_gates.sh CA4-244` all blocking
-gates passed, pytest 6,655 passed, 2 skipped. Untracked lab repro (not
-committed): `playwright.repro.config.js`, `frontend/e2e-repro/` (template lux
-Sensor in Kitchen); after the fix it reaches the Fusion step with no console error.
-Deployed to prod 2026-12-16 12:18Z (backup `heima_v3_backups/20261216T121759Z-b44fec9e`).
+Pending (developer-approved 2026-12-16):
+1. FIX-HYST-SELF — done in this slice.
+2. FIX-DISCARD — discard by group membership after validate failure; show notice.
+3. FIX-ADV — null template-derived optional field belongs in Advanced.
+4. CA4-253 — nested producer Fusion id prefill; separate slice.
+Next: start FIX-DISCARD in a new chat. Preserve unrelated untracked audit/avatar
+and lab repro files.
 
-Pending, developer-approved 2026-12-16 (spec basis planning `dbbb8e4e`):
-1. FIX-HYST-SELF: the panel's producer Fusion (`_startFusionProducer`) has one
-   input; L2 §5.3 requires a second input, its own output with
-   `previous_cycle=True` (CA4-156), kept in sync with `produces`. Staging must
-   reject a missing self-reference as a StagingError; today
-   `numeric_formula_binding.py:109` raises ValueError and validate_edit returns
-   `unknown_error` (panel: "Validation is unavailable"). This affects ambient_dark
-   and hazard hysteresis.
-2. FIX-DISCARD: `_discardChangeGroup` returns silently when any validate_edit call
-   fails (panel.js ~509), and the changes page never shows `validation_unavailable`.
-   Fix: on failure, discard by group membership (keep shared keys) and show the notice.
-3. FIX-ADV (L8 §6.6 Advanced fields): in a template-prefilled form, a field whose
-   template-derived value is null and that is not a required decision goes to
-   Advanced (lux Sensor `physical_evidence_admission`). Plan: `isAdvanced`
-   in `_renderSchemaFields` treats a baseline key present with null value as
-   prefilled when `!field.required_decision`.
-4. New CA4 (planning, next free id after CA4-252), approved convention: nested
-   Fusion from a ProducerRequirement with fusion and no fixed fact_type, token =
-   capability (`ambient_dark`). Room: `fusion_id` `<room_id>_<token>`, produces
-   `room_signal.<token>.<fusion_id>`; casa: `outdoor_<token>`,
-   `external.<token>.<fusion_id>`; Zone: `<zone_id>_<token>`,
-   `zone_signal.<token>.<fusion_id>` (new namespace); suffix `_2`, `_3`.
-   `fusion_id` sits in Advanced; produces stays a required decision, prefilled and
-   confirmed by Add (CA4-241). Precedent: L2 §3.4 slot prefill (CA4-208).
-Untracked lab repro: `playwright.repro.config.js`, `frontend/e2e-repro/`
-(Kitchen template lux Sensor; run with `REPRO_OUT=<dir> npx playwright test -c
-playwright.repro.config.js`). Prod Discard case not reproduced in the lab.
-Next: new session; CA4 spec first (v3-ca4-issue), then fixes 1-3 + CA4 impl.
-
-Spec digest: planning `dbbb8e4e`. Layer 8 §5.6 V3 (CA4-244 S21–S22): a nested
-form opened from an accepted suggestion shows that suggestion's title and summary
-by effective name. A template prefill is not an accepted suggestion. CA4-209: an
-`ambient_dark` binding creates the lux Sensor and a `below` hysteresis Fusion with
-empty mandatory thresholds.
+Spec digest: planning `6500b23f`. L2 §5.3: numeric hysteresis has current
+numeric input, then its own previous-cycle boolean output at that Location;
+L2 §9 rejects missing/misplaced self, wrong Location and non-strict thresholds.
+CA4-156 declares with self position `None`, then validates the binding. L0
+CA4-180 requires coded `StagingError` with RFC 6901 path. L8 §6.6 producer
+Fusion preloads strategy, parameters and input; thresholds remain required.
 
 ## Relevant decisions and limits
 

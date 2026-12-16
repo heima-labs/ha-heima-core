@@ -37,6 +37,7 @@ from custom_components.heima.v3.runtime.registry_candidate import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -73,7 +74,7 @@ def _sensor(sensor_id, fact_type, where, unit, registry):
     )
 
 
-def _candidate(outdoor_unit="°C", source_unit="°C"):
+def _candidate(outdoor_unit="°C", source_unit="°C", missing_self=False):
     units = build_core_unit_conversion_registry(frozenset({"°C", "%", "W/m²"}), ())
     sensors = (
         _sensor("indoor", "lab.indoor", ROOM, source_unit, units),
@@ -88,7 +89,9 @@ def _candidate(outdoor_unit="°C", source_unit="°C"):
     )
     hysteresis = FusionRule(
         "hot",
-        (FactRef("lab.delta", ROOM), FactRef("lab.hot", ROOM, True)),
+        (FactRef("lab.delta", ROOM),)
+        if missing_self
+        else (FactRef("lab.delta", ROOM), FactRef("lab.hot", ROOM, True)),
         FormulaStrategy(
             "numeric.hysteresis_condition.v1",
             {
@@ -144,8 +147,31 @@ def test_numeric_difference_then_self_memory_hysteresis_resolve_in_dag_order():
 
 
 def test_numeric_difference_rejects_staged_input_unit_mismatch():
-    with pytest.raises(ValueError, match="canonical units"):
+    with pytest.raises(StagingFailure) as caught:
         _candidate(outdoor_unit="%")
+    failure = caught.value
+    assert (
+        failure.code,
+        failure.field_path,
+        failure.params,
+        failure.owner_layer,
+        failure.object_kind,
+        failure.object_id,
+    ) == ("invalid_value", "/inputs/1/fact_type", {}, "layer2", "fusion_rule", "delta")
+
+
+def test_hysteresis_requires_previous_cycle_self_input():
+    with pytest.raises(StagingFailure) as caught:
+        _candidate(missing_self=True)
+    failure = caught.value
+    assert (
+        failure.code,
+        failure.field_path,
+        failure.params,
+        failure.owner_layer,
+        failure.object_kind,
+        failure.object_id,
+    ) == ("required", "/inputs", {}, "layer2", "fusion_rule", "hot")
 
 
 @given(st.sampled_from(("°C", "%", "W/m²")))

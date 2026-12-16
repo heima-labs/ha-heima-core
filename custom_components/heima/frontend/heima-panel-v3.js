@@ -2839,7 +2839,7 @@ function hi(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:0c4cd5319dc20f61".slice(16), Z = "heima:v3:panel:session", ui = {
+var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:e0ff2598b862fcb6".slice(16), Z = "heima:v3:panel:session", ui = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -4223,7 +4223,11 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:0c4cd5319dc20f61".slice(16), 
   }
   _setDraftPayload(e, t) {
     let i = this._draft;
-    e === "/group_label" && i.variantSource && !(i.touchedPaths || []).includes("/display_name") && i.variantAxis && this._whenChoices({ payload: t })[i.variantAxis] != null && (t.display_name = he(
+    this._producerFlow?.step === "fusion" && i.kind === "fusion_rule" && (e === "/produces" || e === "/where" || e.startsWith("/where/")) && (t.inputs[1] = {
+      fact_type: t.produces,
+      where: structuredClone(t.where),
+      previous_cycle: !0
+    }), e === "/group_label" && i.variantSource && !(i.touchedPaths || []).includes("/display_name") && i.variantAxis && this._whenChoices({ payload: t })[i.variantAxis] != null && (t.display_name = he(
       t.group_label,
       i.descriptor,
       this._whenChoices({ payload: t }),
@@ -4886,7 +4890,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:0c4cd5319dc20f61".slice(16), 
       return this._replaceNested({ ...this._producerFlow, step: "sensor" }), this._startDraft("sensor"), this._chooseTemplate(i.template_id), this._prefillTemplateEntity(e);
   }
   _startFusionProducer(e) {
-    let t = this._producerFlow, i = t.requirement, a = this._formSchemas.fusion_rule, o = ce(a), s = t.consumer.payload.subject;
+    let t = this._producerFlow, i = t.requirement, a = this._formSchemas.fusion_rule, o = ce(a);
     o.strategy = {
       kind: "formula_strategy",
       formula_id: i.fusion.strategy_id,
@@ -4896,11 +4900,14 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:0c4cd5319dc20f61".slice(16), 
         entry_threshold: null,
         exit_threshold: null
       }
-    }, o.inputs = [{
-      fact_type: e.fact_type,
-      where: structuredClone(e.where),
-      previous_cycle: !1
-    }], o.where = i.location_kinds.includes(s?.scope) ? structuredClone(s) : o.where, o.produces = i.fact_type || "", o.fusion_id = "", this._pushNested({
+    }, o.where = structuredClone(e.where), o.produces = i.fact_type || "", o.inputs = [
+      {
+        fact_type: e.fact_type,
+        where: structuredClone(e.where),
+        previous_cycle: !1
+      },
+      { fact_type: o.produces, where: structuredClone(o.where), previous_cycle: !0 }
+    ], o.fusion_id = "", this._pushNested({
       ...t,
       step: "fusion",
       input: e,
@@ -4915,8 +4922,7 @@ var Ii = { en: be, it: Dt }, ue = "HEIMA_BUNDLE_ID:0c4cd5319dc20f61".slice(16), 
         "/fusion_id",
         ...i.fact_type ? [] : ["/produces"],
         "/strategy/configuration/entry_threshold",
-        "/strategy/configuration/exit_threshold",
-        ...i.location_kinds.includes(s?.scope) ? [] : ["/where"]
+        "/strategy/configuration/exit_threshold"
       ],
       decisionBaseline: structuredClone(o)
     }, this._errors = [], this._revealDraft();
