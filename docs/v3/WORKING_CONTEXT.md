@@ -156,53 +156,41 @@ HEAD changes.
   Sensors, name matching active/pending Sensors and add more after completion.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
+- FIX-ADV (`57c1f20c`): optional fields with a null own baseline key are
+  prefilled for Advanced placement; required decisions stay outside Advanced.
+- CA4-253-PANEL (`06b576fa`): nested Fusion `fusion_id`/`produces` prefill by
+  L2 §3.4; Location re-derivation keeps admin edits; `fusion_id` in Advanced.
 
 ## Current slice — CA4-253-PANEL, complete (2026-12-16)
 
-Base `33a6ea1c`; planning HEAD `6500b23f`. In
-`frontend/src/panel.js`, `_renderSchemaFields` treats an own baseline key with
-value `null` as prefilled for optional fields, while preserving required
-decision and visibility handling. Four tests were added in
-`frontend/test/schema-renderer.test.js`; the optional null-prefill test failed
-on the old implementation. Rebuilt `custom_components/heima/frontend/heima-panel-v3.js`
-and `build-record.json`. `npm test`: 372 passed. V3 gates: 6,664 passed, two
-skipped; Ruff format/check, mypy, economy, diff check and compound-decisions
-passed (0 changed decisions). CA4-198 coverage is informational; uncovered
-S2, S5, S6, S8, S9 and S12 are unchanged form validation, picker, pending
-reference and translation scenarios. C-08 mutmut exempt: panel presentation.
-No open spec question. Untracked audit/avatar/lab repro files remain untouched.
+Base `57c1f20c`; commit `06b576fa`; planning HEAD `6500b23f`. Panel only.
+`frontend/src/panel.js` `_fusionProducerPrefill` derives `fusion_id` and
+`produces` from the binding variant `capability_id` (from `conditionsProfile`
+in goal conditions) or the fixed `fact_type` last segment, at Room, casa or
+Zone, with `nextId` over active and pending Fusions. `_startFusionProducer`
+lists `/fusion_id` and `/produces` as required decisions only when empty
+(CA4-241). `_setDraftPayload` re-derives on Location change unless
+`idEdited`/`producesEdited`, and keeps `inputs[1]` in sync. Tests:
+`frontend/test/ca4-253.test.js` (S1–S7, goal condition); CA4-209/S2 updated in
+`schema-renderer.test.js`. Rebuilt bundle and `build-record.json`. `npm test`:
+380 passed. V3 gates: 6,664 passed, two skipped; all blocking checks passed.
+Coverage scanner reads only Python markers; S1–S7 are Node tests. C-08 mutmut
+exempt: panel presentation. Review (Claude): accepted, no code findings.
 
-CA4-253-PANEL implements Layer 2 §3.4 nested Fusion prefill. Initial prefill and
-Location re-derivation are panel-only. Preserve unrelated untracked audit/avatar
-and lab repro files.
+Pending:
+- Lab repro: `REPRO_OUT=<dir> npx playwright test -c playwright.repro.config.js` (untracked `frontend/e2e-repro/`).
+- Deploy of `57c1f20c`..`06b576fa` not done.
 
-Next: CA4-253 implementation (planning `6500b23f`, L2 §3.4 "Nested Fusion
-prefill"; L8 §6.6). Preserve unrelated untracked audit/avatar and lab repro
-files.
+Next: none approved; ask the developer. Preserve unrelated untracked
+audit/avatar and lab repro files.
 
-Spec digest: planning `6500b23f`. L2 §3.4 "Nested Fusion prefill": token is
-the bound capability id unless a fixed fact type supplies its last segment;
-Room/casa/Zone derive the specified id and output namespace; collision suffixes
-use `_2`, `_3`, ... . L8 §6.6: derived ids are editable; confirmed output is
-prefilled; thresholds remain required. L8 §6.5/CA4-241: only empty decisions
-are required. CA4-253: Fusion taken ids include active and pending objects;
-edited id/output survive Location re-derivation; previous-cycle self input
-tracks output and Location. Planning commit reviewed at `6500b23f`.
-
-Changed files: `frontend/src/panel.js` derives Fusion ids and outputs from the
-bound capability or fixed fact type at start and after Location changes; edits
-are preserved and the previous-cycle input stays synchronized.
-`frontend/test/ca4-253.test.js` covers S1–S7 plus goal-condition capability
-lookup. `frontend/test/schema-renderer.test.js` updates CA4-209/S2 and verifies
-the derived Fusion id renders in Advanced. Rebuilt
-`custom_components/heima/frontend/heima-panel-v3.js` and `build-record.json`.
-Focused Node tests passed; `npm test`: 380 passed. V3 gates passed: 6,664
-passed, two skipped; format, Ruff, mypy (350 files), economy, diff check and
-compound decisions passed. Coverage reports S1–S7 uncovered because its scanner
-reads Python `pytest.mark.spec` citations, not frontend Node tests; commit
-message records that reason. C-08 mutmut exempt: panel presentation. No open
-spec questions. No backend changes. Next: start the next approved slice in a
-new session; preserve untracked audit/avatar/lab repro files.
+Spec digest: planning `6500b23f`. L2 §3.4 "Nested Fusion prefill": token =
+variant `capability_id` unless a fixed `fact_type` gives its last segment;
+Room `<room_id>_<token>`/`room_signal.<token>.<fusion_id>`, casa
+`outdoor_<token>`/`external.<token>.<fusion_id>`, Zone
+`<zone_id>_<token>`/`zone_signal.<token>.<fusion_id>`; suffix `_2`, `_3`.
+L8 §6.6: `fusion_id` Advanced; thresholds empty required decisions.
+L8 §6.5 (CA4-241): a required decision is marked only while it has no value.
 
 ## Relevant decisions and limits
 
