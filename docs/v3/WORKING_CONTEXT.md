@@ -172,11 +172,36 @@ Changed `frontend/src/panel.js`, `frontend/test/ca4-244.test.js`, bundle and
 gates passed, pytest 6,655 passed, 2 skipped. Untracked lab repro (not
 committed): `playwright.repro.config.js`, `frontend/e2e-repro/` (template lux
 Sensor in Kitchen); after the fix it reaches the Fusion step with no console error.
-Open observations, not yet checked against the spec: the nested Fusion has empty
-Fusion ID and Output fact type; the lux Sensor form shows Physical evidence
-admission outside Advanced. Single-row Discard was not reproduced; it is likely
-the frozen render. Not deployed.
-Next: developer decides deploy; then spec-check the two observations.
+Deployed to prod 2026-12-16 12:18Z (backup `heima_v3_backups/20261216T121759Z-b44fec9e`).
+
+Pending, developer-approved 2026-12-16 (spec basis planning `dbbb8e4e`):
+1. FIX-HYST-SELF: the panel's producer Fusion (`_startFusionProducer`) has one
+   input; L2 §5.3 requires a second input, its own output with
+   `previous_cycle=True` (CA4-156), kept in sync with `produces`. Staging must
+   reject a missing self-reference as a StagingError; today
+   `numeric_formula_binding.py:109` raises ValueError and validate_edit returns
+   `unknown_error` (panel: "Validation is unavailable"). This affects ambient_dark
+   and hazard hysteresis.
+2. FIX-DISCARD: `_discardChangeGroup` returns silently when any validate_edit call
+   fails (panel.js ~509), and the changes page never shows `validation_unavailable`.
+   Fix: on failure, discard by group membership (keep shared keys) and show the notice.
+3. FIX-ADV (L8 §6.6 Advanced fields): in a template-prefilled form, a field whose
+   template-derived value is null and that is not a required decision goes to
+   Advanced (lux Sensor `physical_evidence_admission`). Plan: `isAdvanced`
+   in `_renderSchemaFields` treats a baseline key present with null value as
+   prefilled when `!field.required_decision`.
+4. New CA4 (planning, next free id after CA4-252), approved convention: nested
+   Fusion from a ProducerRequirement with fusion and no fixed fact_type, token =
+   capability (`ambient_dark`). Room: `fusion_id` `<room_id>_<token>`, produces
+   `room_signal.<token>.<fusion_id>`; casa: `outdoor_<token>`,
+   `external.<token>.<fusion_id>`; Zone: `<zone_id>_<token>`,
+   `zone_signal.<token>.<fusion_id>` (new namespace); suffix `_2`, `_3`.
+   `fusion_id` sits in Advanced; produces stays a required decision, prefilled and
+   confirmed by Add (CA4-241). Precedent: L2 §3.4 slot prefill (CA4-208).
+Untracked lab repro: `playwright.repro.config.js`, `frontend/e2e-repro/`
+(Kitchen template lux Sensor; run with `REPRO_OUT=<dir> npx playwright test -c
+playwright.repro.config.js`). Prod Discard case not reproduced in the lab.
+Next: new session; CA4 spec first (v3-ca4-issue), then fixes 1-3 + CA4 impl.
 
 Spec digest: planning `dbbb8e4e`. Layer 8 §5.6 V3 (CA4-244 S21–S22): a nested
 form opened from an accepted suggestion shows that suggestion's title and summary
