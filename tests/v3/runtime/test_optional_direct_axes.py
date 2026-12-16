@@ -17,6 +17,7 @@ from custom_components.heima.v3.contracts.fact_value_contract import FactValueCo
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
 from custom_components.heima.v3.runtime.fact_consumer_impact import ProducerValueSignature
+from custom_components.heima.v3.runtime.form_schema import ProducerRequirement, plain
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -197,15 +198,18 @@ def test_descriptor_projects_axis_buckets_scopes_and_boolean_requirement():
         for slot in ("quiet_hours", "privacy")
     ]
     assert [axis["legal_subject_scopes"] for axis in axes] == [["room", "zone", "casa"], ["room"]]
-    assert [axis["producer_requirement"]["fact_type"] for axis in axes] == [
-        "quiet_hours.active",
-        "privacy.active",
+    assert [axis["producer_requirement"] for axis in axes] == [
+        plain(
+            ProducerRequirement(
+                "quiet_hours.active", FactValueContract(kind="boolean"), frozenset({"casa"}), None
+            )
+        ),
+        plain(
+            ProducerRequirement(
+                "privacy.active", FactValueContract(kind="boolean"), frozenset({"room"}), None
+            )
+        ),
     ]
-    assert all(
-        axis["producer_requirement"]["value_contract"]
-        == {"kind": "boolean", "vocabulary": None, "canonical_unit": None, "schema_id": None}
-        for axis in axes
-    )
 
 
 @pytest.mark.spec("CA4-247/S20")

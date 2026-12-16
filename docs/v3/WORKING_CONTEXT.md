@@ -153,36 +153,37 @@ HEAD changes.
 - AV-1: the house avatar no longer selects casa activity states; CA4-249
   S1–S5 passed, full gate 6,601 passed and two skipped. Commit `d20d090a`.
 
-## Current slice — VAR-3 (CA4-247), complete (2026-12-16)
+## Current slice — VAR-3-FIX (CA4-247), complete (2026-12-16)
 
-Developer approved VAR-3. Base `8dfdd174`; planning `ea258768` adds
-safe-target and G1 one-axis variant rules. GPT-6 Sol Medium (explicit choice).
-Unrelated untracked `audit.json`, `audit_home.json`, and
-`docs/assets/heima-avatar-kit/` are preserved. Changed descriptor projection,
-safe-target warning, panel When/Add variant, en/it, built asset, CA4
-reconciliation and Python/Node tests. G1 chooses exactly one varied axis,
-keeps other choices and names every included bucket in canonical order.
-Focused Python: 41 passed. Focused Node: 10 passed. `npm run build` passed.
-V3 gate: 6,655 passed, two skipped; Ruff, mypy, economy, diff and compound
-decisions passed. `npm test`: 337 passed, three known base failures (lab kind
-starters, empty replace review row, Notifications section), no new failures.
-`npm run e2e` could not start in the sandbox (`listen EPERM`); automatic
-approval review rejected the outside-sandbox rerun (`approval request failed`).
-C-08 exempts descriptor projection, diagnostic overlap and panel presentation;
-C-09 lists no compound changed decisions. No open spec question. Next:
-start the next approved slice in a new chat after this focused commit.
+Developer approved VAR-3-FIX. Base `62d3c824`; planning `ea258768` unchanged.
+Prior VAR-3 is complete. Preserve unrelated untracked `audit.json`,
+`audit_home.json`, and `docs/assets/heima-avatar-kit/`. GPT-6 Luna High
+(explicit developer model). Changed `reaction_descriptors.py`, panel source and
+built asset/record, CA4-247 fixture/tests, and this handoff. Python and Node
+regressions failed on the old behavior for missing serializer fields and
+pending Fusion rejection, then passed. Focused Python: 1 passed; focused Node:
+2 passed. `npm run build` passed. `npm test`: 338 passed, 3 known base failures
+(lab kind starters, empty replace review row, Notifications section). V3 gate:
+6,655 passed, 2 skipped; Ruff format/check, mypy, economy, diff and compound
+decisions passed. CA4-247 coverage is informational; S7, S8, S13–S15, S19,
+S22, S25–S26, S34–S35 remain outside this fix. C-08 exempts descriptor
+projection and panel presentation. No open spec question. Next: commit this
+verified slice, then start the next approved slice in a new chat.
 
-Spec digest: L8 §6.5 Conditions: When chooses Always or one legal optional
-direct axis bucket; changes draft envelope only; missing producer exposes its
-field and blocks step completion. §6.6: axis producer is fixed boolean input.
-§6.1 Add variant copies source settings/profile, opens When, selects exactly one
-axis, complements an included axis or adds one with source replace checked by
-default; all other axes stay; names list included buckets in canonical order.
-§13 descriptor
-projection exposes optional axes, buckets, scopes, producer requirement.
-§6.3: preview warning appears below its field. L5 optional axes: identical
-complete canonical target and targeted facets on every common channel, with
-compiled safe-direction intent, suppresses overlap. S19–S22, S32–S34.
+Scope: shared `ProducerRequirement` serialization in
+`runtime/reaction_descriptors.py`; When accepts Sensor or Fusion for
+`quiet_hours`, Sensor only for `privacy`, with mapping interpretation checked
+only for Sensor results. Update the CA4-247 fixture shape, rebuild panel asset,
+run focused tests, V3 gate, `npm test`, and `npm run build`. No staging change,
+guard-profile `quiet_choices`, other descriptors/locales, or e2e.
+
+Spec digest: L8 §13 reaction descriptors: each optional axis carries a producer
+requirement. `ProducerRequirement` is serialized with `plain` (form_schema.py).
+L5 §3.2: `quiet_hours.v1` requires the casa Layer-2 producer of
+`quiet_hours.active` with boolean contract; HA schedule Sensor is one supported
+producer. L8 §6.5: missing producer exposes its field and blocks When
+completion. Staging accepts Sensor/Fusion for quiet_hours and Sensor only for
+privacy; registration rejects privacy Fusion (CA4-247 S17).
 
 ## Relevant decisions and limits
 

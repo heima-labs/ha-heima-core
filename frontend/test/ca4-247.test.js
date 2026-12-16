@@ -81,6 +81,22 @@ test('CA4-247/S21 missing quiet-hours producer blocks goal Conditions and offers
   assert.equal(view._goalConditionsDone(), true);
 });
 
+test('CA4-247/S21 pending quiet-hours Fusion satisfies When and shows its name', () => {
+  const view = panel();
+  view._startVariant(ROUTINE);
+  view._setVariantAxis('quiet_hours');
+  view._setWhen('quiet_hours', 'true');
+  view._draft.guardCapabilities = {required: []};
+  view._draft.conditionsProfile = {bindings: []};
+  view._edits = [{object_kind: 'fusion_rule', object_id: 'quiet_hours_rule', operation: 'add',
+    payload: {display_name: 'Quiet hours rule', produces: 'quiet_hours.active',
+      where: {scope: 'casa', room_id: null, zone_id: null, room_ids: null}}}];
+  assert.equal(view._goalConditionsDone(), true);
+  const when = markup(view._renderWhen());
+  assert.match(when, /Quiet hours rule/);
+  assert.doesNotMatch(when, /Create from an HA entity/);
+});
+
 test('CA4-247/S22 casa place offers no privacy choice', () => {
   const view = panel();
   view._startVariant(ROUTINE);

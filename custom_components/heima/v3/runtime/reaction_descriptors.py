@@ -1,10 +1,10 @@
 """Registered Initial-V3 Reaction descriptor versions."""
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from ..contracts.fact_value_contract import FactValueContract
-from .form_schema import plain
+from .form_schema import ProducerRequirement, plain
 from .light_state_translation import (
     LIGHT_STATE_ACTION_INTENT,
     ROOM_VACANCY_RETURN_DELAY,
@@ -62,11 +62,16 @@ class RegisteredReactionDescriptor:
                     "legal_subject_scopes": ["room"]
                     if axis["slot_id"] == "privacy"
                     else ["room", "zone", "casa"],
-                    "producer_requirement": {
-                        "fact_type": f"{axis['slot_id']}.active",
-                        "value_contract": plain(asdict(FactValueContract(kind="boolean"))),
-                        "location_kinds": ["room"] if axis["slot_id"] == "privacy" else ["casa"],
-                    },
+                    "producer_requirement": plain(
+                        ProducerRequirement(
+                            f"{axis['slot_id']}.active",
+                            FactValueContract(kind="boolean"),
+                            frozenset({"room"})
+                            if axis["slot_id"] == "privacy"
+                            else frozenset({"casa"}),
+                            None,
+                        )
+                    ),
                 }
                 for axis in self.optional_direct_axes
             ],

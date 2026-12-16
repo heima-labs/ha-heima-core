@@ -4143,13 +4143,13 @@ class HeimaV3Panel extends LitElement {
   }
 
   _whenProducer(axis, draft = this._draft) {
-    const where = this._whenPlace(axis, draft);
-    return candidateObjects('sensor', this._items, this._edits).find(item =>
-      item.definition?.fact_type === axis.producer_requirement.fact_type &&
-      this._goalPlaceKey(item.definition?.where) === this._goalPlaceKey(where) &&
-      item.definition?.interpretation?.kind === 'mapping_interpretation' &&
-      Object.values(item.definition.interpretation.mapping || {}).every(value =>
-        typeof value === 'boolean'));
+    const producer = this._conditionProducer({canonical_binding: {
+      fact_type: axis.producer_requirement.fact_type,
+      where: this._whenPlace(axis, draft)}});
+    if (producer?.kind !== 'sensor') return producer;
+    return producer.definition?.interpretation?.kind === 'mapping_interpretation' &&
+      Object.values(producer.definition.interpretation.mapping || {}).every(value =>
+        typeof value === 'boolean') ? producer : null;
   }
 
   _setVariantAxis(slot) {
@@ -4192,23 +4192,25 @@ class HeimaV3Panel extends LitElement {
             ?selected=${this._draft.variantAxis === axis.slot_id}>
             ${this._t(`when.axis.${axis.slot_id}`)}</option>`)}
         </ha-select></label>` : ''}
-      ${this._whenAxes().map(axis => html`<label>${this._t(`when.axis.${axis.slot_id}`)}
-        <ha-select .value=${choices[axis.slot_id] == null ? '' : String(choices[axis.slot_id])}
-          ?disabled=${this._draft.variantSource &&
-            (this._draft.variantAxis !== axis.slot_id ||
-              this._whenChoices({payload: this._draft.variantSource.definition})[axis.slot_id] != null)}
-          @change=${event => this._setWhen(axis.slot_id, event.target.value)}>
-          <option value="">${this._t('when.always')}</option>
-          ${axis.buckets.map(bucket => html`<option value=${String(bucket.value)}
-            ?selected=${choices[axis.slot_id] === bucket.value}>${this._t(bucket.label_key)}</option>`)}
-        </ha-select></label>
-        ${choices[axis.slot_id] != null ? this._whenProducer(axis)
-          ? html`<p>${this._objectName('sensor', this._whenProducer(axis).definition,
-            this._whenProducer(axis).id)}</p>`
-          : html`<p>${this._t('when.producer_needed',
-            {fact: axis.producer_requirement.fact_type})}</p><ha-button
-            @click=${() => this._startProducerFlow('/canonical_envelope',
-              axis.producer_requirement)}>${this._t('create_from_ha_entity')}</ha-button>` : ''}`)}
+      ${this._whenAxes().map(axis => {
+        const producer = choices[axis.slot_id] == null ? null : this._whenProducer(axis);
+        return html`<label>${this._t(`when.axis.${axis.slot_id}`)}
+          <ha-select .value=${choices[axis.slot_id] == null ? '' : String(choices[axis.slot_id])}
+            ?disabled=${this._draft.variantSource &&
+              (this._draft.variantAxis !== axis.slot_id ||
+                this._whenChoices({payload: this._draft.variantSource.definition})[axis.slot_id] != null)}
+            @change=${event => this._setWhen(axis.slot_id, event.target.value)}>
+            <option value="">${this._t('when.always')}</option>
+            ${axis.buckets.map(bucket => html`<option value=${String(bucket.value)}
+              ?selected=${choices[axis.slot_id] === bucket.value}>${this._t(bucket.label_key)}</option>`)}
+          </ha-select></label>
+          ${choices[axis.slot_id] != null ? producer
+            ? html`<p>${this._objectName(producer.kind, producer.definition, producer.id)}</p>`
+            : html`<p>${this._t('when.producer_needed',
+              {fact: axis.producer_requirement.fact_type})}</p><ha-button
+              @click=${() => this._startProducerFlow('/canonical_envelope',
+                axis.producer_requirement)}>${this._t('create_from_ha_entity')}</ha-button>` : ''}`;
+      })}
       ${this._renderErrors('/canonical_envelope')}
       ${(this._preview?.warnings || this._lastPreviewWarnings || []).filter(warning =>
         warning.object_kind === 'reaction' &&

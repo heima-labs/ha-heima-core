@@ -2,8 +2,10 @@ const axis = (slot, scopes) => ({slot_id: slot, partition_id: 'boolean.v1',
   value_kind: 'categorical', legal_subject_scopes: scopes,
   buckets: [true, false].map(value => ({kind: 'boolean', value,
     label_key: `when.${slot}.${value}`})),
-  producer_requirement: {fact_type: `${slot}.active`, value_contract: {kind: 'boolean'},
-    location_kinds: slot === 'privacy' ? ['room'] : ['casa']}});
+  producer_requirement: {fact_type: `${slot}.active`, value_contract: {kind: 'boolean',
+    vocabulary: null, canonical_unit: null, schema_id: null},
+    location_kinds: slot === 'privacy' ? ['room'] : ['casa'], slot: null,
+    device_classes: [], fusion: null}});
 
 const envelope = {axes: [], supported_cells: [{axis_values: [], support: null, calibrated: null}]};
 
