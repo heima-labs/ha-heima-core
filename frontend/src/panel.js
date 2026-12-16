@@ -3316,9 +3316,13 @@ class HeimaV3Panel extends LitElement {
       const path = this._schemaPath(prefix, field.field_path);
       if (/^\/bindings\/\d+\/canonical_binding\/where$/.test(path)) return true;
       const name = field.field_path.split('/').at(-1);
-      const prefilled = this._draft?.suggestion && this._draft?.decisionBaseline &&
-        path.slice(1).split('/').reduce((part, key) => part?.[key],
-          this._draft.decisionBaseline) != null;
+      const baselinePath = path.slice(1).split('/');
+      const baselineKey = baselinePath.pop();
+      const baselineParent = baselinePath.reduce((part, key) => part?.[key],
+        this._draft?.decisionBaseline);
+      const hasBaselineValue = baselineParent != null && Object.hasOwn(baselineParent, baselineKey) &&
+        (baselineParent[baselineKey] !== null || !field.required_decision);
+      const prefilled = this._draft?.suggestion && this._draft?.decisionBaseline && hasBaselineValue;
       const visible = this._draft?.deviceFlow && path === '/hold_duration' ||
         field.widget === 'variant' && value?.[name]?.scope === 'room' ||
         value?.scope === 'room' && ['room_id', 'scope'].includes(name);

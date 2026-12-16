@@ -1028,6 +1028,47 @@ test('prefilled required decisions stay outside Advanced', () => {
   assert.ok(templates(rendered).some(item => item.values.includes('field.hold_duration · required_field')));
 });
 
+test('template-prefilled null optional fields render inside Advanced', () => {
+  const panel = panelWith({physical_evidence_admission: null});
+  panel._draft.suggestion = {kind: 'template'};
+  panel._draft.decisionBaseline = {physical_evidence_admission: null};
+  const rendered = panel._renderSchemaFields([{field_path: '/physical_evidence_admission',
+    widget: 'choice', choices: ['admit'], default: null}], panel._draft.payload);
+  const expansion = templates(rendered).find(item => item.strings.join('').includes('<ha-expansion-panel'));
+  assert.ok(expansion);
+  assert.ok(templates(expansion.values).some(item =>
+    item.values.includes('field.physical_evidence_admission')));
+});
+
+test('template-prefilled null required decisions stay outside Advanced', () => {
+  const panel = panelWith({physical_evidence_admission: null});
+  panel._draft.suggestion = {kind: 'template'};
+  panel._draft.decisionBaseline = {physical_evidence_admission: null};
+  const rendered = panel._renderSchemaFields([{field_path: '/physical_evidence_admission',
+    widget: 'choice', choices: ['admit'], default: null, required_decision: true}], panel._draft.payload);
+  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('<ha-expansion-panel')).length, 0);
+  assert.ok(templates(rendered).some(item => item.values.includes('field.physical_evidence_admission')));
+});
+
+test('fields absent from the template baseline stay outside Advanced', () => {
+  const panel = panelWith({physical_evidence_admission: null});
+  panel._draft.suggestion = {kind: 'template'};
+  panel._draft.decisionBaseline = {};
+  const rendered = panel._renderSchemaFields([{field_path: '/physical_evidence_admission',
+    widget: 'choice', choices: ['admit'], default: null}], panel._draft.payload);
+  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('<ha-expansion-panel')).length, 0);
+  assert.ok(templates(rendered).some(item => item.values.includes('field.physical_evidence_admission')));
+});
+
+test('fields stay outside Advanced without a template suggestion', () => {
+  const panel = panelWith({physical_evidence_admission: null});
+  panel._draft.decisionBaseline = {physical_evidence_admission: null};
+  const rendered = panel._renderSchemaFields([{field_path: '/physical_evidence_admission',
+    widget: 'choice', choices: ['admit'], default: null}], panel._draft.payload);
+  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('<ha-expansion-panel')).length, 0);
+  assert.ok(templates(rendered).some(item => item.values.includes('field.physical_evidence_admission')));
+});
+
 test('variant and map values show one visual label per field', () => {
   const panel = panelWith({binding: {kind: 'state_read_binding', entity_id: 'sensor.x'},
     mapping: {on: true}});

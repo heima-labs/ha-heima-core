@@ -157,34 +157,35 @@ HEAD changes.
   Nested batch edits belong to the goal group; Node S1–S6 passed. FIX-GOAL-3-E2E
   updates E2 to select Movement Backyard through the batch form.
 
-## Current slice — FIX-DISCARD, complete (2026-12-16)
+## Current slice — FIX-ADV, complete (2026-12-16)
 
-Base `bf0b2993`; planning HEAD `6500b23f`. In
-`frontend/src/panel.js`, validation failure during group discard now falls back
-to the original edit list and removes unshared group edits; the change set page
-shows `validation_unavailable`. Successful validation clears the notice.
-Added two regression tests in `frontend/test/ca4-245.test.js`; both failed on
-the old code and pass now. Removed `testing/FIX_HYST_SELF_E2E_LIMIT.md`.
-Rebuilt `custom_components/heima/frontend/heima-panel-v3.js` and
-`build-record.json`. `npm test`: 368 passed. V3 gates: 6,664 passed, two
-skipped; Ruff, mypy, economy, diff check and compound-decisions passed. E2e not
-run (explicitly out of scope). C-08 mutmut exempt: panel presentation. No C-09
-changed compound decisions. No open spec question.
+Base `33a6ea1c`; planning HEAD `6500b23f`. In
+`frontend/src/panel.js`, `_renderSchemaFields` treats an own baseline key with
+value `null` as prefilled for optional fields, while preserving required
+decision and visibility handling. Four tests were added in
+`frontend/test/schema-renderer.test.js`; the optional null-prefill test failed
+on the old implementation. Rebuilt `custom_components/heima/frontend/heima-panel-v3.js`
+and `build-record.json`. `npm test`: 372 passed. V3 gates: 6,664 passed, two
+skipped; Ruff format/check, mypy, economy, diff check and compound-decisions
+passed (0 changed decisions). CA4-198 coverage is informational; uncovered
+S2, S5, S6, S8, S9 and S12 are unchanged form validation, picker, pending
+reference and translation scenarios. C-08 mutmut exempt: panel presentation.
+No open spec question. Untracked audit/avatar/lab repro files remain untouched.
 
 Pending:
-- FIX-ADV (L8 §6.6 Advanced fields): in a template-prefilled form, a field whose template-derived value is null and that is not a `required_decision` goes to Advanced (lux Sensor `physical_evidence_admission`). Plan: `isAdvanced` in `_renderSchemaFields` treats a baseline key present with a null value as prefilled when `!field.required_decision`.
 - CA4-253 implementation (planning `6500b23f`, L2 §3.4 "Nested Fusion prefill"; L8 §6.6).
 - Lab repro: `REPRO_OUT=<dir> npx playwright test -c playwright.repro.config.js` (untracked `frontend/e2e-repro/`).
 
-Next: start FIX-ADV in a new chat. Preserve unrelated untracked audit/avatar
-and lab repro files.
+Next: CA4-253 implementation (planning `6500b23f`, L2 §3.4 "Nested Fusion
+prefill"; L8 §6.6). Preserve unrelated untracked audit/avatar and lab repro
+files.
 
-Spec digest: planning `6500b23f`. L8 §5.6 V5: groups are session view state;
-discard removes the group's edits except those needed by another group and
-names kept edits; grouping changes no validation or preview. L8 §6.6 prefill:
-template-derived Fusion inputs and parameters prefill; thresholds remain
-required. FIX-ADV decision: a null template-derived optional field belongs in
-Advanced when its baseline key exists and it is not `required_decision`.
+Spec digest: planning `6500b23f`. L2 §2.4: Sensors outside reserved evidence
+namespaces leave `physical_evidence_admission` and `correlation_group` `None`.
+L8 §6.6: fields with defaults or template-derived values are Advanced unless
+`required_decision`; optional scalar, choice and `ha_picker` fields accept
+empty as `None`. A null template-derived optional field belongs in Advanced
+when its baseline key exists; required decisions remain outside Advanced.
 
 ## Relevant decisions and limits
 
