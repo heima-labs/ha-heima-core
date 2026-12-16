@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-252 — Goal generated-producer step: several occupancy Sensors at once
+
+**Status:** DONE (2026-12-16; specification readiness). **Severity:** P2 (a Room with several presence devices can bind only one in the goal flow). **Origin:** beta 0 home check, 2026-12-16. **References:** [Layer 8 §5.6 V3, §6.5, §16](specs/v3/layer8_administration_spec.md). **Review:** [CA4-252](specs/v3/reviews/CA4-252.md).
+
+**Problem.** The goal flow's generated-producer step offered each occupancy evidence suggestion with its own accept action and was done after the first; §6.5 "Multiple selection" applied only to the suggestion list, so the step had no way to add several Sensors.
+
+**Approved resolution (2026-12-16).** Layer 8 §5.6 V3 "Generated-producer step": suggestions as checkboxes with "Use this <step name>" / "Use selection (<n>)", which opens the §6.5 multiple-selection Sensor form as a nested level; `device_sibling` keeps its own accept; once met, the step names the Sensors and offers a secondary "Add another sensor". Precedent: the channel step checkboxes (CA4-244). See the [CA4-252 review](specs/v3/reviews/CA4-252.md); no V3 runtime test ran.
+
 #### CA4-251 — Session change set lost on a browser-started page reload
 
 **Status:** DONE (2026-12-16; specification readiness). **Severity:** P2 (an administrator loses a goal flow in progress when the browser discards an inactive tab). **Origin:** beta 0 home check, 2026-12-16 (Brave Memory Saver). **References:** [Layer 8 §6.2, §6.4, §5.1, §14.2, §16](specs/v3/layer8_administration_spec.md). **Review:** [CA4-251](specs/v3/reviews/CA4-251.md).

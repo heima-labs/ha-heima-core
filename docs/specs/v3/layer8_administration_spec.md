@@ -359,6 +359,18 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - **Done marker.** A channel step reads as done in the step list only when at least one of its
     members is bound; a need met by the Room's Actuators while the members are empty is not done. A
     generated-producer step reads as done when its need is met.
+  - **Generated-producer step (CA4-252).** The step lists the need's suggestions (§6.5 "Goal device
+    needs") as checkboxes, each labeled by its card title; a suggestion that §6.5 "Multiple
+    selection" never selects together with others (`device_sibling`) keeps its own accept action.
+    The primary action, "Use this <step name>" with one checked and "Use selection (<n>)" with more,
+    is disabled with none checked and opens the §6.5 "Multiple selection" Sensor form for the
+    checked suggestions (one row per entity, the Room given once) as a nested level; its "Add to the
+    automation" returns to the step after it ("Nested return" below). "Create from an HA entity"
+    is a secondary action beside it. When the need is met, the step names the Sensors, active or
+    pending `add`, that meet it at the Room; its primary action moves to the next step, and a
+    secondary "Add another sensor" lists the remaining suggestions as checkboxes with "Create from
+    an HA entity", as above. A staged Sensor is removed on the change set page (V5), not in the
+    step.
   - **Member already set.** A member the administrator has set is never rebound automatically; the
     step shows it as bound.
   - **Unmet.** With no choice, the step offers the need's suggestions or "Create from an HA entity"
@@ -2371,6 +2383,10 @@ the target of the `system.health` notification (CA4-109).
   update shows "reload the page" after reconnection, and the banner disappears after the reload;
   the §14.1 file carries the same `versions` section; a resident calling `system/info` is rejected;
   without a build record `source_revision` is unknown and the rest renders.
+- Generated-producer step (CA4-252): for an entry light goal in a Room with a motion and a
+  presence-radar suggestion, checking both and "Use selection (2)" opens one Sensor form with two
+  rows and the Room once; "Add to the automation" stages two `add` edits and moves to the next
+  step; going Back shows both Sensors and "Add another sensor".
 - Reload of the page (CA4-251): with two staged edits and a goal draft open at its Conditions step,
   a browser-started reload shows "Review changes (2)" and the draft at Conditions; after another
   administrator applies a change, the restored set is rebased (§6.4); after a Heima update the
