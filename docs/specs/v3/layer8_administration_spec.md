@@ -470,16 +470,20 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     stay read-only;
   - "Add variant" (CA4-247), on an admin-direct Reaction or group whose descriptor declares
     optional direct axes, adds a member as above, prefilled from the source (trigger, members,
-    settings, guard profile), and opens its form at "When". When the source includes an axis, the
-    new member's choice on it is preset to the other bucket; when it includes none, the
-    administrator picks the axis and bucket, and the form also offers the source's `replace` with
-    the complementary bucket (checked by default; it returns the source to trial, Layer 5 §4.2).
+    settings, guard profile), and opens its form at "When". A variant changes exactly one axis
+    (amended 2026-12-16, G1): the administrator picks it among the source's included axes or adds
+    one it omits, preselected when the source includes exactly one; every other axis keeps the
+    source's choice, so the two stay disjoint on the changed axis. On an included axis the new
+    member's choice is preset to the other bucket; on an added axis the administrator picks the
+    bucket, and the form also offers the source's `replace` with the complementary bucket (checked
+    by default; it returns the source to trial, Layer 5 §4.2).
     When the source has no `group_label`, the group label is prefilled with its `display_name` and
     set on the source by its checked `replace`, or by a `rename` when the `replace` is unchecked
     (§6.2: a Reaction renamed and revalidated together is one `replace`). The new member's
-    `display_name` is prefilled "<group_label> · <its bucket in house words>" and stays editable,
-    as a group member's is (above); a source without an explicit `display_name` gets
-    "<group_label> · <the complementary bucket>" in its checked `replace`, because two Reactions of
+    `display_name` is prefilled "<group_label> · <bucket>[ · <bucket>]", the house words of the
+    buckets of every axis it includes in canonical order, and stays editable, as a group member's
+    is (above); a source without an explicit `display_name` gets the same form from its own
+    buckets in its checked `replace`, because two Reactions of
     one descriptor and Room cannot both use the composed name (Layer 5 §4.2).
     The member targets stay editable: the variant differs in what it does, not only in when;
   - a group immediate action (promotion, disablement or household consent revocation, Layer 5
