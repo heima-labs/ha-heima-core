@@ -605,10 +605,27 @@ for a generated rule; the guard-profile reference alone for a learner-origin Rea
 CA4-201). The panel renders every other field read-only and never infers editability from an id
 or an `object_kind`; staging stays the authority and rejects any other change as above.
 
-The change set lives in the administrator's browser session; it is not persisted or shared, and
-leaving the page warns before losing it. Each edit is validated immediately by the owning layer's
+The change set lives in the administrator's browser session; it is not persisted on the server or
+shared, and leaving the page warns before losing it. Each edit is validated immediately by the owning layer's
 staging validator and its errors are shown next to the field: a `StagingError` (Layer 0 §4.7, CA4-180) with a `field_path` beside that field, one with `field_path=None` at the top of the object's form. Editing the same object again
 replaces its edit.
+
+**Reload of the page (CA4-251).** A page reload that the browser or HA starts (a discarded tab, a
+frontend reconnection) does not lose the session. The panel keeps the session change set (its
+`base_composed_generation_id` and edits), its groups (§5.6 V5) and the open goal draft (§5.6 V3
+"Exit and reopen", with its current step) in the browser tab's `sessionStorage`: never in
+`localStorage`, on the server or in another tab, and cleared by the browser when the tab closes.
+The panel writes the record after every change of these and removes it when an apply succeeds
+(§6.4) or when the change set becomes empty. On load it restores the record only when it belongs
+to the same HA user and the same `panel_bundle_id` (§14.2, CA4-206); otherwise it removes the
+record and, when the record held edits, states once that the unapplied changes were discarded.
+Restored edits are validated again at once, as above; a base generation that is no longer active
+is rebased as in §6.4. The goal draft reopens at the step its address names (§5.1 "Goal flow
+address"). An open nested level (§6.6 "Nested creation") and an object form whose edit is not yet
+in the change set are not kept: they reopen as §5.1 states. When `sessionStorage` is unavailable or
+a read or write fails, the panel works as without this record; a record that does not parse is
+removed. Closing the tab, or an app that the operating system ends, still loses the session: the
+leave warning above stays.
 
 **Guard capabilities of a Reaction edit (CA4-245 amendment 11).** For a Reaction edit, the
 validation result also carries, from the same Layer 5 staging validator,
@@ -2354,6 +2371,12 @@ the target of the `system.health` notification (CA4-109).
   update shows "reload the page" after reconnection, and the banner disappears after the reload;
   the §14.1 file carries the same `versions` section; a resident calling `system/info` is rejected;
   without a build record `source_revision` is unknown and the rest renders.
+- Reload of the page (CA4-251): with two staged edits and a goal draft open at its Conditions step,
+  a browser-started reload shows "Review changes (2)" and the draft at Conditions; after another
+  administrator applies a change, the restored set is rebased (§6.4); after a Heima update the
+  record is removed and the panel states that the unapplied changes were discarded; a different HA
+  user in the same tab sees an empty change set; a reload with a nested level open reopens its step;
+  after a successful apply a reload shows no change set.
 - First-start map check (CA4-114): after the topology step is applied, the map step shows the
   proposal with its map checks; "Fix" on "Orientation missing" opens the topology form inside the
   procedure, and after its apply the map redraws without the check; "Continue" with open checks

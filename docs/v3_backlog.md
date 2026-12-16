@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-251 — Session change set lost on a browser-started page reload
+
+**Status:** DONE (2026-12-16; specification readiness). **Severity:** P2 (an administrator loses a goal flow in progress when the browser discards an inactive tab). **Origin:** beta 0 home check, 2026-12-16 (Brave Memory Saver). **References:** [Layer 8 §6.2, §6.4, §5.1, §14.2, §16](specs/v3/layer8_administration_spec.md). **Review:** [CA4-251](specs/v3/reviews/CA4-251.md).
+
+**Problem.** Layer 8 §6.2 keeps the change set in the browser session only in panel memory and warns before the administrator leaves the page. A reload that the browser or HA starts (a discarded tab, a frontend reconnection) fires no warning and loses the change set and the open goal draft.
+
+**Approved resolution (2026-12-16, option A).** Layer 8 §6.2 "Reload of the page": the panel keeps the change set, its groups and the open goal draft in the tab's `sessionStorage`, restores them for the same HA user and `panel_bundle_id`, validates the edits again and rebases an outdated base as in §6.4; nested levels and form drafts not in the change set are not kept; storage failure falls back to the current behavior. Rejected: server-side persistence (B; contradicts "not persisted or shared" and needs a multi-administrator rule) and a warning only (C). See the [CA4-251 review](specs/v3/reviews/CA4-251.md); no V3 runtime test ran.
+
 #### CA4-250 — Learned scenario variants: optional context axes for the routine learner
 
 **Status:** TODO. **Severity:** P3. **Origin:** CA4-247 decision, 2026-12-15 (learner kept out of that slice). **References:** [Layer 3 §4.1.3, §4.4.3, §6.5](specs/v3/layer3_learning_spec.md), [Layer 5 §3 "Optional direct axes"](specs/v3/layer5_action_reactions_spec.md).
