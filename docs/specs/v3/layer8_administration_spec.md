@@ -474,7 +474,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     new member's choice on it is preset to the other bucket; when it includes none, the
     administrator picks the axis and bucket, and the form also offers the source's `replace` with
     the complementary bucket (checked by default; it returns the source to trial, Layer 5 §4.2).
-    When the source has no `group_label`, its `rename` sets one, prefilled with its `display_name`.
+    When the source has no `group_label`, the group label is prefilled with its `display_name` and
+    set on the source by its checked `replace`, or by a `rename` when the `replace` is unchecked
+    (§6.2: a Reaction renamed and revalidated together is one `replace`).
     The member targets stay editable: the variant differs in what it does, not only in when;
   - a group immediate action (promotion, disablement or household consent revocation, Layer 5
     §4.2 commands 4, 6 and 5) is one confirmation dialog that
@@ -2434,8 +2436,8 @@ the target of the `system.health` notification (CA4-109).
   choice (CA4-247).
 - Scenario variants (CA4-247): "Add variant" on a kitchen entry routine (light 100 %, no axis)
   with "Only during quiet hours" and the light at 20 % adds one `add` (the variant, `quiet_hours`
-  `true`), the source's `replace` (`quiet_hours` `false`) and, the source having no group, its
-  `rename` with the group label; both use the kitchen guard profile, unchanged. Unchecking the
+  `true`) and the source's `replace` (`quiet_hours` `false`, with the group label, since the source
+  had no group; one edit, §6.2); both use the kitchen guard profile, unchanged. Unchecking the
   source's `replace` stages both with the non-blocking overlap warning. With no casa
   `quiet_hours.active` producer, "When" shows the producer field and offers `schedule.casa`. A
   bathroom window `open_for_exchange` draft offers "Only while the room is not private"; a
