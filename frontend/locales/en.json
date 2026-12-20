@@ -345,6 +345,8 @@
   "staging_error.range_bounds": "Allowed: {min}–{max}.",
   "loading": "Loading…",
   "reaction_descriptor.routine.actuation_bundle.label": "Turn on lights when someone enters",
+  "goal_preset.routine.actuation_bundle.room_entry_light": "Light on when someone enters",
+  "goal_preset.routine.actuation_bundle.room_vacancy_off": "Light off when the room empties",
   "field.minimum_delay_seconds": "Minimum delay (seconds)",
   "field.seed_delay_seconds": "Initial delay (seconds)",
   "scope.room": "Room",

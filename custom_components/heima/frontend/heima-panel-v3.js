@@ -248,7 +248,7 @@ var R = class extends HTMLElement {
 R.elementStyles = [], R.shadowRootOptions = { mode: "open" }, R[te("elementProperties")] = /* @__PURE__ */ new Map(), R[te("finalized")] = /* @__PURE__ */ new Map(), $i?.({ ReactiveElement: R }), (me.reactiveElementVersions ??= []).push("2.1.2");
 
 // node_modules/lit-html/lit-html.js
-var Be = globalThis, $t = (n) => n, be = Be.trustedTypes, wt = be ? be.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, xt = "$lit$", q = `lit$${Math.random().toFixed(9).slice(2)}$`, Et = "?" + q, wi = `<${Et}>`, K = document, ae = () => K.createComment(""), oe = (n) => n === null || typeof n != "object" && typeof n != "function", Ke = Array.isArray, ki = (n) => Ke(n) || typeof n?.[Symbol.iterator] == "function", Fe = `[ \t\n\f\r]`, ie = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, kt = /-->/g, St = />/g, U = RegExp(`>|${Fe}(?:([^\\s"'>=/]+)(${Fe}*=${Fe}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), jt = /'/g, Ct = /"/g, Pt = /^(?:script|style|textarea|title)$/i, Me = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), c = Me(1), Ti = Me(2), Ui = Me(3), M = Symbol.for("lit-noChange"), C = Symbol.for("lit-nothing"), At = /* @__PURE__ */ new WeakMap(), B = K.createTreeWalker(K, 129);
+var Be = globalThis, $t = (n) => n, be = Be.trustedTypes, wt = be ? be.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, xt = "$lit$", F = `lit$${Math.random().toFixed(9).slice(2)}$`, Et = "?" + F, wi = `<${Et}>`, K = document, ae = () => K.createComment(""), oe = (n) => n === null || typeof n != "object" && typeof n != "function", Ke = Array.isArray, ki = (n) => Ke(n) || typeof n?.[Symbol.iterator] == "function", qe = `[ \t\n\f\r]`, ie = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, kt = /-->/g, St = />/g, U = RegExp(`>|${qe}(?:([^\\s"'>=/]+)(${qe}*=${qe}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), jt = /'/g, Ct = /"/g, Pt = /^(?:script|style|textarea|title)$/i, Me = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), c = Me(1), Ti = Me(2), Ui = Me(3), M = Symbol.for("lit-noChange"), C = Symbol.for("lit-nothing"), At = /* @__PURE__ */ new WeakMap(), B = K.createTreeWalker(K, 129);
 function Gt(n, e) {
   if (!Ke(n) || !n.hasOwnProperty("raw")) throw Error("invalid template strings array");
   return wt !== void 0 ? wt.createHTML(e) : e;
@@ -259,7 +259,7 @@ var Si = (n, e) => {
     let d = n[r], l, _, h = -1, u = 0;
     for (; u < d.length && (s.lastIndex = u, _ = s.exec(d), _ !== null); ) u = s.lastIndex, s === ie ? _[1] === "!--" ? s = kt : _[1] !== void 0 ? s = St : _[2] !== void 0 ? (Pt.test(_[2]) && (a = RegExp("</" + _[2], "g")), s = U) : _[3] !== void 0 && (s = U) : s === U ? _[0] === ">" ? (s = a ?? ie, h = -1) : _[1] === void 0 ? h = -2 : (h = s.lastIndex - _[2].length, l = _[1], s = _[3] === void 0 ? U : _[3] === '"' ? Ct : jt) : s === Ct || s === jt ? s = U : s === kt || s === St ? s = ie : (s = U, a = void 0);
     let p = s === U && n[r + 1].startsWith("/>") ? " " : "";
-    o += s === ie ? d + wi : h >= 0 ? (i.push(l), d.slice(0, h) + xt + d.slice(h) + q + p) : d + q + (h === -2 ? r : p);
+    o += s === ie ? d + wi : h >= 0 ? (i.push(l), d.slice(0, h) + xt + d.slice(h) + F + p) : d + F + (h === -2 ? r : p);
   }
   return [Gt(n, o + (n[t] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), i];
 }, se = class n {
@@ -274,11 +274,11 @@ var Si = (n, e) => {
     for (; (a = B.nextNode()) !== null && d.length < r; ) {
       if (a.nodeType === 1) {
         if (a.hasAttributes()) for (let h of a.getAttributeNames()) if (h.endsWith(xt)) {
-          let u = _[s++], p = a.getAttribute(h).split(q), f = /([.?@])?(.*)/.exec(u);
+          let u = _[s++], p = a.getAttribute(h).split(F), f = /([.?@])?(.*)/.exec(u);
           d.push({ type: 1, index: o, name: f[2], strings: p, ctor: f[1] === "." ? Oe : f[1] === "?" ? Le : f[1] === "@" ? Te : Y }), a.removeAttribute(h);
-        } else h.startsWith(q) && (d.push({ type: 6, index: o }), a.removeAttribute(h));
+        } else h.startsWith(F) && (d.push({ type: 6, index: o }), a.removeAttribute(h));
         if (Pt.test(a.tagName)) {
-          let h = a.textContent.split(q), u = h.length - 1;
+          let h = a.textContent.split(F), u = h.length - 1;
           if (u > 0) {
             a.textContent = be ? be.emptyScript : "";
             for (let p = 0; p < u; p++) a.append(h[p], ae()), B.nextNode(), d.push({ type: 2, index: ++o });
@@ -288,7 +288,7 @@ var Si = (n, e) => {
       } else if (a.nodeType === 8) if (a.data === Et) d.push({ type: 2, index: o });
       else {
         let h = -1;
-        for (; (h = a.data.indexOf(q, h + 1)) !== -1; ) d.push({ type: 7, index: o }), h += q.length - 1;
+        for (; (h = a.data.indexOf(F, h + 1)) !== -1; ) d.push({ type: 7, index: o }), h += F.length - 1;
       }
       o++;
     }
@@ -303,7 +303,7 @@ function Z(n, e, t = n, i) {
   let a = i !== void 0 ? t._$Co?.[i] : t._$Cl, o = oe(e) ? void 0 : e._$litDirective$;
   return a?.constructor !== o && (a?._$AO?.(!1), o === void 0 ? a = void 0 : (a = new o(n), a._$AT(n, t, i)), i !== void 0 ? (t._$Co ??= [])[i] = a : t._$Cl = a), a !== void 0 && (e = Z(n, a._$AS(n, e.values), a, i)), e;
 }
-var qe = class {
+var Fe = class {
   constructor(e, t) {
     this._$AV = [], this._$AN = void 0, this._$AD = e, this._$AM = t;
   }
@@ -363,7 +363,7 @@ var qe = class {
     let { values: t, _$litType$: i } = e, a = typeof i == "number" ? this._$AC(e) : (i.el === void 0 && (i.el = se.createElement(Gt(i.h, i.h[0]), this.options)), i);
     if (this._$AH?._$AD === a) this._$AH.p(t);
     else {
-      let o = new qe(a, this), s = o.u(this.options);
+      let o = new Fe(a, this), s = o.u(this.options);
       o.p(t), this.T(s), this._$AH = o;
     }
   }
@@ -832,6 +832,8 @@ var ye = {
   "staging_error.range_bounds": "Allowed: {min}\u2013{max}.",
   loading: "Loading\u2026",
   "reaction_descriptor.routine.actuation_bundle.label": "Turn on lights when someone enters",
+  "goal_preset.routine.actuation_bundle.room_entry_light": "Light on when someone enters",
+  "goal_preset.routine.actuation_bundle.room_vacancy_off": "Light off when the room empties",
   "field.minimum_delay_seconds": "Minimum delay (seconds)",
   "field.seed_delay_seconds": "Initial delay (seconds)",
   "scope.room": "Room",
@@ -1519,6 +1521,8 @@ var Dt = {
   "staging_error.range_bounds": "Consentito: {min}\u2013{max}.",
   loading: "Caricamento\u2026",
   "reaction_descriptor.routine.actuation_bundle.label": "Accendi le luci quando entra qualcuno",
+  "goal_preset.routine.actuation_bundle.room_entry_light": "Luce accesa quando entra qualcuno",
+  "goal_preset.routine.actuation_bundle.room_vacancy_off": "Luce spenta quando la stanza si svuota",
   "field.minimum_delay_seconds": "Ritardo minimo (secondi)",
   "field.seed_delay_seconds": "Ritardo iniziale (secondi)",
   "scope.room": "Stanza",
@@ -1930,7 +1934,7 @@ function Ve(n) {
 function Ei(n) {
   return n.object_kind === "room" || n.object_kind === "zone" ? "house" : n.object_kind === "person" ? "people" : "devices";
 }
-function Ft(n, e, t = /* @__PURE__ */ new Set()) {
+function qt(n, e, t = /* @__PURE__ */ new Set()) {
   let i = n.filter((r) => Ei(r) === e), a = /* @__PURE__ */ new Map(), o = (r, d) => {
     a.has(r) || a.set(r, /* @__PURE__ */ new Map()), a.get(r).set(`${d.key.source}\0${d.key.source_id}`, d);
   };
@@ -1985,7 +1989,7 @@ function V(n, e, t, i = !1, a = !1, o = void 0, s = null) {
   }
   return l;
 }
-function qt(n, e, t = /* @__PURE__ */ new Set()) {
+function Ft(n, e, t = /* @__PURE__ */ new Set()) {
   let i = new Set(t);
   return n.map((a) => {
     let o = $e(a);
@@ -2467,7 +2471,7 @@ function Ht(n, e) {
     typeof t[a] == "number" && (i.stability[a] = { seconds: t[a] });
   return i;
 }
-function F(n, e, t) {
+function q(n, e, t) {
   return {
     owner_layer: Xe(n),
     object_kind: n,
@@ -2760,7 +2764,7 @@ function di(n, e, t, i, a = []) {
   let o = new Set(t);
   return n.canonical_descriptor_configuration.bundle.map((s, r) => {
     let d = structuredClone(n);
-    return d.reaction_id = I(`${e}_${s.actuator_id}`, o), d.display_name = a[r] ?? `${n.group_label} \xB7 ${i(s.actuator_id)}`, d.canonical_descriptor_configuration.bundle = [structuredClone(s)], F("reaction", d.reaction_id, d);
+    return d.reaction_id = I(`${e}_${s.actuator_id}`, o), d.display_name = a[r] ?? `${n.group_label} \xB7 ${i(s.actuator_id)}`, d.canonical_descriptor_configuration.bundle = [structuredClone(s)], q("reaction", d.reaction_id, d);
   });
 }
 function ht(n) {
@@ -2839,7 +2843,7 @@ function hi(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), X = "heima:v3:panel:session", ui = {
+var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:bf5beff2fc99dafd".slice(16), X = "heima:v3:panel:session", ui = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -3343,7 +3347,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
     let i = this._descriptors.find((l) => l.reaction_descriptor_id === t.reaction_descriptor_id && l.version === t.version);
     if (!i) return;
     let a = structuredClone(t.configuration), o = a.canonical_descriptor_configuration.guard_profile_id, r = k("guard_profile", this._items, this._edits).some((l) => l.id === o);
-    r || (this._edits = S(this._edits, F("guard_profile", o, {
+    r || (this._edits = S(this._edits, q("guard_profile", o, {
       guard_profile_id: o,
       subject: { scope: "room", room_id: e, zone_id: null, room_ids: null },
       bindings: t.required_guard_bindings
@@ -3921,7 +3925,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
     ].filter(Boolean).join(" \xB7 ") : "";
   }
   _renderSuggestions(e) {
-    let t = new Set(["sensor", "actuator"].flatMap((a) => (this._items[a] || []).map((o) => o.definition?.device_id).filter(Boolean))), i = Ft(this._suggestions, e, t);
+    let t = new Set(["sensor", "actuator"].flatMap((a) => (this._items[a] || []).map((o) => o.definition?.device_id).filter(Boolean))), i = qt(this._suggestions, e, t);
     return ["house", "devices", "people"].includes(e) ? e === "devices" ? c`<ha-card><section class="suggestions">
       <h3>${this._t("suggestions")}</h3>
       <label class="suggestion-toggle"><ha-checkbox aria-label=${this._t("show_dismissed")}
@@ -4144,7 +4148,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
     }
     if (!(this._draft.question && !this._draft.questionAnswer))
       try {
-        let a = qt(e, t, this._takenSuggestionIds("actuator")), o = this._edits;
+        let a = Ft(e, t, this._takenSuggestionIds("actuator")), o = this._edits;
         for (let s of a) {
           o = S(o, s);
           let r = await this.hass.callWS({
@@ -4256,7 +4260,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
       this._errors = [];
       return;
     }
-    let i = e.current ? D(e.current, "replace", e.payload) : F(e.kind, t, e.payload), a = this._variantSourceEdit(e), o = a ? S(S(this._edits, i), a) : S(this._edits, i), s = ++this._validateSerial;
+    let i = e.current ? D(e.current, "replace", e.payload) : q(e.kind, t, e.payload), a = this._variantSourceEdit(e), o = a ? S(S(this._edits, i), a) : S(this._edits, i), s = ++this._validateSerial;
     this._validationUnavailable = !1;
     try {
       let r = await this.hass.callWS({
@@ -4285,7 +4289,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
         subject: structuredClone(s),
         bindings: i.map((N) => N.default_binding).filter(Boolean)
       };
-      f = S(f, F("guard_profile", p, J)), m = !0;
+      f = S(f, q("guard_profile", p, J)), m = !0;
     }
     if (_ && _ !== p) {
       let v = f.find(($) => $.object_kind === "guard_profile" && $.object_id === _ && $.operation === "add");
@@ -4355,7 +4359,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
     }
     let a = t.payload, o = { reaction_id: a.reaction_id, room_id: a.subject.room_id };
     this._needMatchesDraft(this._draftNeedBinding) || (this._draftNeed = null), this._draftNeedBinding = o, this._draftNeedsLoading = !!t.goalLabel && !t.needsAnswered;
-    let s = F("reaction", a.reaction_id, a);
+    let s = q("reaction", a.reaction_id, a);
     try {
       let r = await this.hass.callWS({
         type: "heima/v3/goals/list",
@@ -4773,7 +4777,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
       this._errors = [{ object_kind: t, object_id: s, field_path: null, code: "required", params: {} }];
       return;
     }
-    let r = this._draft.current ? D(this._draft.current, "replace", a) : F(t, s, a), d = this._variantSourceEdit(this._draft), l = d ? S(S(this._edits, r), d) : S(this._edits, r);
+    let r = this._draft.current ? D(this._draft.current, "replace", a) : q(t, s, a), d = this._variantSourceEdit(this._draft), l = d ? S(S(this._edits, r), d) : S(this._edits, r);
     try {
       let _ = await this.hass.callWS({
         type: "heima/v3/change_set/validate_edit",
@@ -6316,7 +6320,7 @@ var Ii = { en: ye, it: Dt }, pe = "HEIMA_BUNDLE_ID:2a1b5a959fd1cef9".slice(16), 
     if (!this._goalConditionsDone()) return;
     let e = this._draft.conditionsProfile, t = (this._items.guard_profile || []).find((o) => o.object_id === e.guard_profile_id), i = this._edits.find((o) => o.object_kind === "guard_profile" && o.object_id === e.guard_profile_id), a = this._goalConditionsChanged();
     if (a || i?.operation === "add") {
-      let o = i?.operation === "add" || !t ? F("guard_profile", e.guard_profile_id, e) : D(t, "replace", e), s = S(this._edits, o), r = /* @__PURE__ */ new Set([
+      let o = i?.operation === "add" || !t ? q("guard_profile", e.guard_profile_id, e) : D(t, "replace", e), s = S(this._edits, o), r = /* @__PURE__ */ new Set([
         ...this._draft.stagedEditKeys || [],
         this._goalEditKey(o)
       ]);

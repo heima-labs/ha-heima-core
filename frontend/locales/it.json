@@ -345,6 +345,8 @@
   "staging_error.range_bounds": "Consentito: {min}–{max}.",
   "loading": "Caricamento…",
   "reaction_descriptor.routine.actuation_bundle.label": "Accendi le luci quando entra qualcuno",
+  "goal_preset.routine.actuation_bundle.room_entry_light": "Luce accesa quando entra qualcuno",
+  "goal_preset.routine.actuation_bundle.room_vacancy_off": "Luce spenta quando la stanza si svuota",
   "field.minimum_delay_seconds": "Ritardo minimo (secondi)",
   "field.seed_delay_seconds": "Ritardo iniziale (secondi)",
   "scope.room": "Stanza",

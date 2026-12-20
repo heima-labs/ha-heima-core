@@ -26,3 +26,19 @@ test('every backend reference kind and edit object kind has a glossary label', (
   for (const kind of kinds) assert.ok(en[`reference_kind.${kind}`], kind);
   for (const kind of Object.values(formKinds).flat()) assert.ok(en[`kind.${kind}`], kind);
 });
+
+test('every registered goal preset has a label in both panel locales', () => {
+  const descriptors = readFileSync(new URL('../../custom_components/heima/v3/runtime/reaction_descriptors.py', import.meta.url), 'utf8');
+  const registrations = [...descriptors.matchAll(/\b[A-Z_]+ = RegisteredReactionDescriptor\(\s*"([^"]+)"/g)];
+  assert.ok(registrations.length > 0, 'registered Reaction descriptors');
+  const keys = registrations.flatMap((registration, index) => {
+    const section = descriptors.slice(registration.index, registrations[index + 1]?.index ?? descriptors.length);
+    return [...section.matchAll(/\bGoalPreset\(\s*"([^"]+)"/g)]
+      .map(match => `goal_preset.${registration[1]}.${match[1]}`);
+  });
+  assert.ok(keys.length > 0, 'registered goal presets');
+  for (const key of keys) {
+    assert.ok(en[key], `missing English label: ${key}`);
+    assert.ok(it[key], `missing Italian label: ${key}`);
+  }
+});
