@@ -5,7 +5,6 @@ from typing import cast
 from ..contracts.location import Location
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from .configuration_suggestions import ConfigurationSuggestion, SuggestionGeneration
-from .fusion_staging import FormulaStrategy
 from .light_state_translation import core_translation_pairs
 from .reaction_descriptors import (
     REGISTERED_REACTION_DESCRIPTORS,
@@ -15,8 +14,7 @@ from .reaction_descriptors import (
 )
 from .reaction_guard_capabilities import (
     AMBIENT_DARK_BINDING_VERSION,
-    AMBIENT_DARK_PARAMETERS,
-    AMBIENT_DARK_STRATEGY_ID,
+    ambient_dark_producer_failure,
     public_default_guard_binding,
     routine_required_capabilities,
 )
@@ -45,29 +43,12 @@ def _preset_binding(
         return None
     subject = Location("room", room_id=room_id)
     casa = Location("casa")
-    sensor_sources = {(sensor.fact_type, sensor.where) for sensor in definitions.sensors}
     matches: list[dict[str, object]] = []
     for rule in definitions.fusions:
         if rule.where not in (subject, casa):
             continue
-        if not isinstance(rule.strategy, FormulaStrategy):
+        if ambient_dark_producer_failure(rule, definitions.sensors) is not None:
             continue
-        if rule.strategy.formula_id != AMBIENT_DARK_STRATEGY_ID:
-            continue
-        config = cast(dict[str, object], rule.strategy.configuration)
-        if config.get("direction") != AMBIENT_DARK_PARAMETERS["direction"]:
-            continue
-        source = rule.inputs[0]
-        if (source.fact_type, source.where) not in sensor_sources:
-            continue
-        source_unit = config.get("source_unit")
-        if source_unit != "lx":
-            if (source.fact_type, source.where, source_unit) != (
-                "external.solar_elevation",
-                casa,
-                "rad",
-            ):
-                continue
         matches.append(
             {
                 "capability": {
@@ -118,7 +99,7 @@ def _resolved_goal_configuration(
                 for channel in actuator.channels
                 if (channel.channel_kind, channel.actuation_adapter_id) in pairs
             ]
-            actuator_id, channel = choices[0] if len(choices) == 1 else ("", "on_off")
+            actuator_id, channel = choices[0] if len(choices) == 1 else ("", "")
             bundle.append(
                 {
                     "actuator_id": actuator_id,

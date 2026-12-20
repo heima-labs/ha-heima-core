@@ -963,6 +963,54 @@ def test_goals_list_returns_resolved_preset_drafts(monkeypatch):
     ] == {"power": False}
 
 
+@pytest.mark.spec("CA4-259/S15")
+def test_goals_list_pending_reaction_remove_keeps_id_reserved(monkeypatch):
+    change_set = routine_change_set()
+    reaction = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    reaction_id = "living_routine_actuation_bundle"
+    reaction["object_id"] = reaction_id
+    reaction["payload"]["reaction_id"] = reaction_id
+    base = stage_routine(change_set)
+    definition = next(
+        item
+        for item in json.loads(base.records[3].definition_bytes)["definitions"]
+        if item["reaction_id"] == reaction_id
+    )
+    remove = {
+        "owner_layer": "layer5",
+        "object_kind": "reaction",
+        "object_id": reaction_id,
+        "operation": "remove",
+        "expected_fingerprint": object_definition_fingerprint("reaction", definition),
+        "payload": None,
+    }
+    monkeypatch.setattr(
+        object_websocket,
+        "snapshot_suggestion_ha",
+        lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
+    )
+    commands, hass = _commands(monkeypatch, active_composition=base)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass,
+            admin,
+            {
+                "id": 1,
+                "room_id": "living",
+                "change_set": {
+                    "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                    "edits": [remove],
+                },
+            },
+        )
+    )
+    assert admin.errors == []
+    assert admin.results[0][1]["goals"][0]["configuration"]["reaction_id"] == (
+        "living_routine_actuation_bundle_2"
+    )
+
+
 def _successor_goals(monkeypatch, edits, *, room_id="living"):
     base = stage_routine(routine_change_set())
     monkeypatch.setattr(

@@ -5,6 +5,7 @@
 Approved 2026-12-20: GP-1 (CA4-259 descriptor goal presets and resolved goal drafts),
 then CA4-254, CA4-255, CA4-256, CA4-257, CA4-258, then GP-2
 (goal-preset cards of the confirmation page).
+Goal preset registration (`reaction_descriptors.py` `__post_init__`) checks the trigger and the `power` parameters directly; move it to the routine staging validators when a preset with another trigger or translation entry is added (L5 §3 Goal presets).
 
 ## Reordering 2026-10-28 — integrate before extending (P-16)
 

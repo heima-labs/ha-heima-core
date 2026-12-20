@@ -164,17 +164,17 @@ HEAD changes.
   drafts and guard bindings, and panel flow from the core draft. The
   confirmation cards and derived candidates remain later slices.
 
-## Current slice — GP-1 (CA4-259), complete (2026-12-20)
+## Current slice — GP-1-FIX (CA4-259), complete (2026-12-20)
 
-Base `e20d1b45`; planning HEAD `d8572e35`. Changed descriptor registration,
-goal resolver, websocket generation inputs, panel goal start and Conditions,
-labels, bundle, plan, focused Python/Node tests. GP-1 S15/S16/S17/S20 covered.
-V3 gates: 6,673 passed, 2 skipped; Ruff, mypy, economy, diff and compound
-decisions passed. `npm test`: 383 passed. Mutmut stopped at 571 selected
-changed-function mutants (>300); E2E local bind failed, escalation review
-rejected. Evidence: `testing/GP1_VERIFICATION_LIMITS.md`. No open spec question.
-Next: CA4-254 in a new session. Preserve unrelated untracked audit/avatar/lab
-repro files and planning untracked files. Do not start CA4-254 here.
+Base `42902b93`; planning HEAD `d8572e35`. Shared `ambient_dark` producer
+checks, blank unbound channel, reserved active Reaction id during pending remove;
+removed unrelated S16 translation assertion and redundant evidence file, added
+registration follow-up to the plan. Regression cases failed before the fixes;
+focused Python tests: 119 passed, then 8 producer decision rows passed. Full V3
+gate: 6,682 passed, 2 skipped; Ruff, mypy, economy and diff passed. `npm test`:
+383 passed. Mutmut exempt under C-08: suggestions and registration are not
+persistence, safety or authority logic. No open spec question. Next: CA4-254
+in a new session. Preserve unrelated untracked files.
 
 Spec digest: L5 §3 "Goal presets": frozen registration data, canonical id
 order; validate trigger, members, envelope, unique legal intents, member max,

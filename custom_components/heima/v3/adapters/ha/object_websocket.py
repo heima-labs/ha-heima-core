@@ -425,9 +425,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         )
         for edit in layer5_edits:
             if edit["object_kind"] == "reaction":
-                if edit["operation"] == "remove":
-                    reaction_ids.discard(cast(str, edit["object_id"]))
-                else:
+                if edit["operation"] == "add":
                     reaction_ids.add(cast(str, edit["object_id"]))
             if edit["object_kind"] == "guard_profile":
                 profiles = [

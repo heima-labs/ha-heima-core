@@ -22,6 +22,7 @@ from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
 from custom_components.heima.v3.runtime.fusion_staging import (
+    DirectStrategy,
     FactRef,
     FormulaStrategy,
     FusionRule,
@@ -35,6 +36,7 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     freeze_reaction_authority,
 )
 from custom_components.heima.v3.runtime.reaction_guard_capabilities import (
+    ambient_dark_producer_failure,
     routine_required_capabilities,
     validate_ambient_dark_binding,
 )
@@ -523,6 +525,45 @@ def test_solar_binding_rejects_above_and_azimuth(kwargs, message):
         "invalid_value",
         "/bindings/0/fact_type",
     )
+
+
+@pytest.mark.spec("CA4-259/S20")
+@pytest.mark.parametrize(
+    ("strategy", "source", "unit", "sensor_staged", "failure"),
+    [
+        ("hysteresis", "external.solar_elevation", "rad", True, None),
+        ("direct", "external.solar_elevation", "rad", True, "strategy"),
+        ("other_formula", "external.solar_elevation", "rad", True, "strategy"),
+        ("hysteresis", "external.solar_elevation", "lx", True, None),
+        ("hysteresis", "external.solar_elevation", "lx", False, "source"),
+        ("hysteresis", "external.solar_elevation", "deg", True, "source"),
+        ("hysteresis", "external.solar_azimuth", "rad", True, "source"),
+        ("hysteresis", "external.solar_azimuth", "lx", True, None),
+    ],
+)
+def test_ambient_dark_producer_requirements(strategy, source, unit, sensor_staged, failure):
+    candidate = _solar_candidate()
+    rule = candidate.fusions.rules[-1]
+    sensor = next(
+        item for item in candidate.sensors.sensors if item.fact_type == "external.solar_elevation"
+    )
+    if source != "external.solar_elevation":
+        rule = replace(rule, inputs=(replace(rule.inputs[0], fact_type=source), *rule.inputs[1:]))
+        sensor = replace(sensor, fact_type=source)
+    if strategy == "direct":
+        rule = replace(rule, strategy=DirectStrategy())
+    elif strategy == "other_formula":
+        rule = replace(rule, strategy=FormulaStrategy("other.formula", {}))
+    else:
+        rule = replace(
+            rule,
+            strategy=replace(
+                rule.strategy,
+                configuration={**rule.strategy.configuration, "source_unit": unit},
+            ),
+        )
+    sensors = (sensor,) if sensor_staged else ()
+    assert ambient_dark_producer_failure(rule, sensors) == failure
 
 
 @pytest.mark.spec("CA4-192/S7")

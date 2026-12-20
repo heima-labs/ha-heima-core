@@ -22,10 +22,7 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
 )
 from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
 from custom_components.heima.v3.runtime.goal_device_needs import derive_goal_device_needs
-from custom_components.heima.v3.runtime.light_state_translation import (
-    core_translation_pairs,
-    translate_light_state,
-)
+from custom_components.heima.v3.runtime.light_state_translation import core_translation_pairs
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
     stage_quantitative_unit_contract,
@@ -475,6 +472,12 @@ def test_preset_goals_resolve_member_and_reaction_ids():
         ]
         == ""
     )
+    assert (
+        ambiguous[0]["configuration"]["canonical_descriptor_configuration"]["bundle"][0][
+            "controlled_channel"
+        ]
+        == ""
+    )
 
 
 @pytest.mark.spec("CA4-259/S15")
@@ -578,6 +581,31 @@ def test_preset_guard_bindings_follow_member_variant_and_unique_casa_producer():
         "living",
     )
     assert ambiguous[0]["preset_guard_bindings"][0]["binding"] is None
+    above = replace(
+        rule,
+        strategy=replace(
+            rule.strategy,
+            configuration={**rule.strategy.configuration, "direction": "above"},
+        ),
+    )
+    invalid_casa, _ = _needs(replace(generation, fusions=(above,)), _snapshot(), "living")
+    assert invalid_casa[0]["preset_guard_bindings"][0]["binding"] is None
+    room_rule = replace(
+        rule,
+        fusion_id="room_dark",
+        produces="environment.room_dark",
+        where=Location("room", room_id="living"),
+        inputs=(
+            FactRef("environment.room_lux", Location("room", room_id="living")),
+            *rule.inputs[1:],
+        ),
+        strategy=replace(
+            rule.strategy,
+            configuration={**rule.strategy.configuration, "source_unit": "lx"},
+        ),
+    )
+    missing_sensor, _ = _needs(replace(generation, fusions=(room_rule,)), _snapshot(), "living")
+    assert missing_sensor[0]["preset_guard_bindings"][0]["binding"] is None
 
 
 @pytest.mark.spec("CA4-259/S16")
@@ -606,9 +634,6 @@ def test_vacancy_draft_stages_as_ordinary_notification_only_reaction():
     assert "preset_id" not in reaction["payload"]
     archive = json.loads(preview.records[3].definition_bytes)
     assert archive["definitions"][0]["execution_mode"] == "notification_only"
-    assert translate_light_state("light_state", "light", "ha_switch_v1", False).service == (
-        "switch.turn_off"
-    )
 
 
 def test_all_device_suggestion_sources_carry_group_room():

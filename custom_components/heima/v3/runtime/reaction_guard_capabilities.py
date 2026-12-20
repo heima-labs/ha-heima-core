@@ -1,6 +1,6 @@
 """Closed Initial-V3 Reaction guard capabilities used by routine bundles (Layer 5 §3.2)."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from math import isfinite
 from typing import cast
 
@@ -8,9 +8,9 @@ from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
 from ..contracts.location import Location
-from .fusion_staging import FormulaStrategy
+from .fusion_staging import FormulaStrategy, FusionRule
 from .registry_candidate import RegistryCandidate
-from .sensor_staging import qualifying_weather_sensor
+from .sensor_staging import SensorDefinition, qualifying_weather_sensor
 from .staging_error import StagingFailure
 
 OCCUPANCY_BINDING: dict[str, object] = {
@@ -148,6 +148,24 @@ def opening_security_passes(
     )
 
 
+def ambient_dark_producer_failure(
+    rule: FusionRule, sensors: Iterable[SensorDefinition]
+) -> str | None:
+    """Return the failed producer requirement, or None for a valid producer."""
+    strategy = rule.strategy
+    if not isinstance(strategy, FormulaStrategy) or strategy.formula_id != _HYSTERESIS:
+        return "strategy"
+    configuration = cast(Mapping[str, object], strategy.configuration)
+    if configuration["direction"] != AMBIENT_DARK_PARAMETERS["direction"]:
+        return "direction"
+    source = (rule.inputs[0].fact_type, rule.inputs[0].where)
+    sensor = any((item.fact_type, item.where) == source for item in sensors)
+    unit = configuration["source_unit"]
+    if not sensor or not (unit == "lx" or (source == _SOLAR_ELEVATION and unit == "rad")):
+        return "source"
+    return None
+
+
 def validate_ambient_dark_binding(
     binding: Mapping[str, object],
     path: str,
@@ -195,22 +213,18 @@ def validate_ambient_dark_binding(
             "ambient_dark needs a staged Fusion output",
             {"reference_kind": "fusion_rule"},
         )
-    strategy = rule.strategy
-    if not isinstance(strategy, FormulaStrategy) or strategy.formula_id != _HYSTERESIS:
+    failure = ambient_dark_producer_failure(rule, registry.sensors.sensors)
+    if failure == "strategy":
         raise StagingFailure(
             "invalid_value",
             f"{path}/fact_type",
             "ambient_dark needs a hysteresis condition",
         )
-    configuration = cast(Mapping[str, object], strategy.configuration)
-    if configuration["direction"] != AMBIENT_DARK_PARAMETERS["direction"]:
+    if failure == "direction":
         raise StagingFailure(
             "invalid_value", f"{path}/fact_type", "ambient_dark needs direction below"
         )
-    source = (rule.inputs[0].fact_type, rule.inputs[0].where)
-    sensor = any((item.fact_type, item.where) == source for item in registry.sensors.sensors)
-    unit = configuration["source_unit"]
-    if not sensor or not (unit == "lx" or (source == _SOLAR_ELEVATION and unit == "rad")):
+    if failure == "source":
         raise StagingFailure(
             "invalid_value",
             f"{path}/fact_type",
