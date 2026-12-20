@@ -770,41 +770,28 @@ class HeimaV3Panel extends LitElement {
     const descriptor = this._descriptors.find(item =>
       item.reaction_descriptor_id === goal.reaction_descriptor_id && item.version === goal.version);
     if (!descriptor) return;
-    const reactionId = nextId(`${roomId}_${descriptor.reaction_descriptor_id.replaceAll('.', '_')}`,
-      new Set(candidateObjects('reaction', this._items, this._edits).map(item => item.id)));
+    const configuration = structuredClone(goal.configuration);
+    const guardProfileId = configuration.canonical_descriptor_configuration.guard_profile_id;
     const profiles = candidateObjects('guard_profile', this._items, this._edits);
-    const roomProfiles = profiles.filter(profile => profile.definition?.subject?.scope === 'room' &&
-      profile.definition.subject.room_id === roomId);
-    let guardProfileId;
-    if (roomProfiles.length === 1) guardProfileId = roomProfiles[0].id;
-    else {
-      const taken = new Set(profiles.map(profile => profile.id));
-      const base = `${roomId}_guards`;
-      guardProfileId = base;
-      for (let suffix = 2; taken.has(guardProfileId); suffix++)
-        guardProfileId = `${base}_${suffix}`;
+    const profileExists = profiles.some(profile => profile.id === guardProfileId);
+    if (!profileExists) {
       this._edits = putEdit(this._edits, makeEdit('guard_profile', guardProfileId, {
         guard_profile_id: guardProfileId,
         subject: {scope: 'room', room_id: roomId, zone_id: null, room_ids: null},
         bindings: goal.required_guard_bindings,
       }));
     }
-    this._startDraft('reaction', descriptor, null, false);
+    this._startDraft('reaction', descriptor, null, false, configuration);
     this._goalStep = 1;
     this._goalCheckedPairs = {};
     this._goalCheckedSensors = {};
     this._goalAddSensorStep = null;
-    this._draft = {...this._draft, payload: {...this._draft.payload, reaction_id: reactionId},
+    this._draft = {...this._draft,
       goalLabel: this._t(goal.label_key),
-      goalKey: `${roomId}\0${goal.reaction_descriptor_id}\0${goal.version}`,
-      goal: goal, stagedEditKeys: guardProfileId && roomProfiles.length !== 1
+      goalKey: `${roomId}\0${goal.reaction_descriptor_id}\0${goal.version}\0${goal.preset_id ?? ''}`,
+      goal: goal, stagedEditKeys: !profileExists
         ? [`guard_profile\0${guardProfileId}`] : []};
-    const subject = {scope: 'room', room_id: roomId, zone_id: null, room_ids: null};
-    const configuration = structuredClone(this._draft.payload.canonical_descriptor_configuration);
-    if (configuration.trigger?.where?.room_id === '') configuration.trigger.where = {...subject};
-    configuration.guard_profile_id = guardProfileId;
-    this._setDraftPayload('/subject', {...this._draft.payload, subject,
-      canonical_descriptor_configuration: configuration});
+    this._setDraftPayload('/subject', this._draft.payload);
     this._draft = {...this._draft, touchedPaths: []};
     const changeGroupId = this._draft.changeGroupId;
     this._changeGroups ||= [];
@@ -870,7 +857,7 @@ class HeimaV3Panel extends LitElement {
 
   _selectGoalChoice(choice) {
     const key = choice.goal ? `${choice.roomId}\0${choice.goal.reaction_descriptor_id}\0${
-      choice.goal.version}` : `other\0${choice.descriptor.reaction_descriptor_id}\0${
+      choice.goal.version}\0${choice.goal.preset_id ?? ''}` : `other\0${choice.descriptor.reaction_descriptor_id}\0${
       choice.descriptor.version}\0${this._goalPlaceKey(choice.place)}`;
     if (this._openGoalDraft) {
       if (this._openGoalDraft.goalKey === key) return;
@@ -1119,11 +1106,11 @@ class HeimaV3Panel extends LitElement {
     }
   }
 
-  _startDraft(kind, descriptor = null, variant = null, loadDraftNeed = true) {
+  _startDraft(kind, descriptor = null, variant = null, loadDraftNeed = true, resolvedPayload = null) {
     if (!this._nestedStack?.length && !this._deviceFlow?.consumer) this._deviceFlow = null;
     this._addedToConsumer = null;
     const schema = this._formSchemas[kind];
-    const payload = schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant);
+    const payload = resolvedPayload || (schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant));
     if (!payload) return;
     const parentGroupId = this._consumerChangeGroupId();
     const changeGroupId = parentGroupId || this._newChangeGroup('object', {
@@ -1928,6 +1915,13 @@ class HeimaV3Panel extends LitElement {
         const binding = item.default_binding || variant?.default;
         if (binding) bindings.push(structuredClone(binding));
       }
+    }
+    for (const item of draft.goal?.preset_guard_bindings || []) {
+      const id = item.capability.capability_id;
+      if (bindings.some(binding => binding.capability.capability_id === id)) continue;
+      const variant = this._conditionVariants().find(row => row.variant === id);
+      const binding = item.binding || variant?.default;
+      if (binding) bindings.push(structuredClone(binding));
     }
     bindings.sort((a, b) => a.capability.capability_id.localeCompare(b.capability.capability_id));
     const stagedEditKeys = [...new Set([...(draft.stagedEditKeys || []),
@@ -4233,7 +4227,7 @@ class HeimaV3Panel extends LitElement {
         @click=${() => this._selectGoalPlace(item)}>${this._goalPlaceName(item)}</ha-button>`)}
       ${place ? html`<h3>${this._t('goal_choose_goal')}</h3>
         ${goals.map(goal => {
-          const goalKey = `${place.room_id}\0${goal.reaction_descriptor_id}\0${goal.version}`;
+          const goalKey = `${place.room_id}\0${goal.reaction_descriptor_id}\0${goal.version}\0${goal.preset_id ?? ''}`;
           return html`<ha-button aria-current=${this._openGoalDraft?.goalKey === goalKey
             ? 'true' : 'false'} @click=${() => this._selectGoalChoice({goal,
             roomId: place.room_id, place})}><span>${this._t(goal.label_key)}</span>

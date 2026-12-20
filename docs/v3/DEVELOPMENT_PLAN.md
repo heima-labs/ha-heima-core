@@ -1,5 +1,11 @@
 # Heima V3 — development plan by dependency
 
+## Inverted configuration (CA4-254..259)
+
+Approved 2026-12-20: GP-1 (CA4-259 descriptor goal presets and resolved goal drafts),
+then CA4-254, CA4-255, CA4-256, CA4-257, CA4-258, then GP-2
+(goal-preset cards of the confirmation page).
+
 ## Reordering 2026-10-28 — integrate before extending (P-16)
 
 **This section overrides the C1→C2→C3→D1 order described below.** Sections A–D remain the

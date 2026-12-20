@@ -7,6 +7,7 @@ from typing import Literal, cast
 from ..contracts.timing import Window
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorDefaults, ActuatorDefinition
 from .form_schema import form_schema
+from .fusion_staging import FusionRule
 from .layer2_definition_json import encode_layer2_definition
 from .layer2_source_tables import ATTRIBUTE_ROWS
 from .layer2_suggestion_prefill import (
@@ -52,6 +53,7 @@ class SuggestionGeneration:
     sensors: tuple[SensorDefinition, ...] = ()
     actuators: tuple[ActuatorDefinition, ...] = ()
     actuator_defaults: ActuatorDefaults | None = None
+    fusions: tuple[FusionRule, ...] = ()
 
     @property
     def hold_duration(self) -> Window:

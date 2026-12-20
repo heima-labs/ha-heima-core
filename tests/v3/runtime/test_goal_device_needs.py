@@ -1,5 +1,6 @@
 """Goal needs follow the registered translation, catalog and Room evidence."""
 
+import json
 from copy import deepcopy
 from dataclasses import replace
 
@@ -16,19 +17,36 @@ from custom_components.heima.v3.runtime.configuration_suggestions import (
     SuggestionGeneration,
     compute_configuration_suggestions,
 )
+from custom_components.heima.v3.runtime.core_formula_bootstrap import (
+    build_initial_core_unit_registry,
+)
+from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
 from custom_components.heima.v3.runtime.goal_device_needs import derive_goal_device_needs
 from custom_components.heima.v3.runtime.light_state_translation import (
     core_translation_pairs,
     translate_light_state,
 )
+from custom_components.heima.v3.runtime.numeric_interpretation import (
+    NumericInterpretation,
+    stage_quantitative_unit_contract,
+)
+from custom_components.heima.v3.runtime.reaction_descriptors import (
+    ReactionGuardCapabilityRef,
+)
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
 from custom_components.heima.v3.runtime.room_staging import Room
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
 from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
     DeviceSnapshot,
     EntitySnapshot,
     SuggestionHASnapshot,
 )
-from tests.v3.support.first_start_builders import routine_change_set
+from tests.v3.support.first_start_builders import routine_change_set, stage_routine
 
 
 def _snapshot(*entities, devices=()):
@@ -64,9 +82,9 @@ def test_light_goal_uses_only_current_room_offers():
     )
     goals, staged = _needs(generation, snapshot)
     assert staged == []
-    assert [goal["reaction_descriptor_id"] for goal in goals] == ["routine.actuation_bundle"]
+    assert [goal["preset_id"] for goal in goals] == ["room_entry_light", "room_vacancy_off"]
     assert goals[0]["version"] == "1"
-    assert goals[0]["label_key"] == "reaction_descriptor.routine.actuation_bundle.label"
+    assert goals[0]["label_key"] == "goal_preset.routine.actuation_bundle.room_entry_light"
     need = goals[0]["needs"][0]
     assert need == {
         "kind": "channel",
@@ -390,6 +408,7 @@ def test_goal_descriptors_are_filtered_and_sorted(monkeypatch):
         routine,
         reaction_descriptor_id="a.unavailable",
         legal_action_intents=("not_indexed",),
+        goal_presets=(),
     )
     learner_only = replace(
         routine, reaction_descriptor_id="0.learner", authoring_modes=("learner_proposal",)
@@ -403,6 +422,8 @@ def test_goal_descriptors_are_filtered_and_sorted(monkeypatch):
     goals, _ = _needs(generation, _snapshot(_entity("light.one", "light")))
     assert [goal["reaction_descriptor_id"] for goal in goals] == [
         "a.first",
+        "a.first",
+        "routine.actuation_bundle",
         "routine.actuation_bundle",
     ]
 
@@ -413,6 +434,178 @@ def test_translation_pairs_are_the_translator_pairs():
         ("light", "ha_switch_v1"),
     }
     assert core_translation_pairs("unknown") == frozenset()
+
+
+@pytest.mark.spec("CA4-259/S15")
+def test_preset_goals_resolve_member_and_reaction_ids():
+    room = Room("cucina", "kitchen", None, 0)
+    light = ActuatorDefinition(
+        "lamp",
+        "light.lamp",
+        Location("room", room_id="cucina"),
+        channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
+    )
+    generation = SuggestionGeneration(rooms=(room,), actuators=(light,))
+    goals, _ = _needs(
+        generation,
+        _snapshot(_entity("binary_sensor.motion", "binary_sensor", device_class="motion")),
+    )
+    assert [goal["preset_id"] for goal in goals] == ["room_entry_light", "room_vacancy_off"]
+    entry, vacancy = goals
+    entry_config = entry["configuration"]
+    assert entry_config["reaction_id"] == "cucina_routine_actuation_bundle"
+    assert entry_config["subject"]["room_id"] == "cucina"
+    assert entry_config["canonical_descriptor_configuration"]["bundle"] == [
+        {
+            "actuator_id": "lamp",
+            "controlled_channel": "on_off",
+            "action_intent": "light_state",
+            "parameters": {"power": True},
+        }
+    ]
+    vacancy_config = vacancy["configuration"]["canonical_descriptor_configuration"]
+    assert vacancy_config["trigger"]["from_value"] == "present"
+    assert vacancy_config["trigger"]["to_value"] == "absent"
+    assert vacancy_config["bundle"][0]["parameters"] == {"power": False}
+    second = replace(light, actuator_id="other", entity_id="light.other")
+    ambiguous, _ = _needs(replace(generation, actuators=(light, second)), _snapshot())
+    assert (
+        ambiguous[0]["configuration"]["canonical_descriptor_configuration"]["bundle"][0][
+            "actuator_id"
+        ]
+        == ""
+    )
+
+
+@pytest.mark.spec("CA4-259/S15")
+def test_no_preset_goal_resolves_null_trigger_and_bundle(monkeypatch):
+    descriptor = replace(goal_device_needs.REGISTERED_REACTION_DESCRIPTORS[0], goal_presets=())
+    monkeypatch.setattr(goal_device_needs, "REGISTERED_REACTION_DESCRIPTORS", (descriptor,))
+    goals, _ = _needs(
+        SuggestionGeneration(rooms=(Room("cucina", "kitchen", None, 0),)),
+        _snapshot(_entity("light.one", "light")),
+    )
+    assert goals[0]["preset_id"] is None
+    assert goals[0]["configuration"]["canonical_descriptor_configuration"]["trigger"] is None
+    assert goals[0]["configuration"]["canonical_descriptor_configuration"]["bundle"] is None
+
+
+@pytest.mark.spec("CA4-259/S17")
+@pytest.mark.parametrize("mutation", ["illegal", "duplicate", "too_many", "required_guard"])
+def test_preset_registration_rejects_invalid_bundle_or_guard(mutation):
+    descriptor = goal_device_needs.REGISTERED_REACTION_DESCRIPTORS[0]
+    preset = descriptor.goal_presets[0]
+    member = preset.members[0]
+    if mutation == "illegal":
+        changed = replace(preset, members=(replace(member, action_intent="unknown"),))
+    elif mutation == "duplicate":
+        changed = replace(preset, members=(member, member))
+    elif mutation == "too_many":
+        changed = replace(preset, members=(member, member))
+        descriptor = replace(descriptor, goal_presets=(), max_actuation_members=1)
+    else:
+        changed = replace(
+            preset, guard_capabilities=frozenset({ReactionGuardCapabilityRef("occupancy", "1")})
+        )
+    with pytest.raises(ValueError):
+        replace(descriptor, goal_presets=(changed,))
+
+
+@pytest.mark.spec("CA4-259/S20")
+def test_preset_guard_bindings_follow_member_variant_and_unique_casa_producer():
+    casa = Location("casa")
+    rule = FusionRule(
+        "sun_dark",
+        (
+            FactRef("external.solar_elevation", casa),
+            FactRef("external.sun_dark", casa, previous_cycle=True),
+        ),
+        FormulaStrategy(
+            "numeric.hysteresis_condition.v1",
+            {
+                "source_unit": "rad",
+                "direction": "below",
+                "entry_threshold": -0.1,
+                "exit_threshold": 0.1,
+            },
+        ),
+        "external.sun_dark",
+        casa,
+    )
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("solar_elevation", StateReadBinding("sensor.solar_elevation")),
+            NumericInterpretation(),
+            unit_contract=stage_quantitative_unit_contract(
+                source_unit="rad",
+                canonical_unit="rad",
+                source_unit_authority="ha_state_metadata",
+                conversion_ref=None,
+                registry=build_initial_core_unit_registry(),
+            ),
+            expected_unit="rad",
+            staged_source_unit="rad",
+        ),
+        casa,
+        "external.solar_elevation",
+    )
+    room = Room("living", None, "Living", 0)
+    light = ActuatorDefinition(
+        "lamp",
+        "light.lamp",
+        Location("room", room_id="living"),
+        channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
+    )
+    generation = SuggestionGeneration(
+        rooms=(room,), sensors=(sensor,), actuators=(light,), fusions=(rule,)
+    )
+    goals, _ = _needs(generation, _snapshot(), "living")
+    entry, vacancy = goals
+    assert entry["required_guard_bindings"][0]["capability"]["capability_id"] == "occupancy"
+    assert entry["required_guard_bindings"][0]["canonical_binding"]["where"]["scope"] == "casa"
+    assert entry["preset_guard_bindings"][0]["capability"]["capability_id"] == "ambient_dark"
+    assert entry["preset_guard_bindings"][0]["binding"]["canonical_binding"]["fact_type"] == (
+        "external.sun_dark"
+    )
+    assert vacancy["required_guard_bindings"] == []
+    assert vacancy["preset_guard_bindings"] == []
+    ambiguous, _ = _needs(
+        replace(
+            generation,
+            fusions=(rule, replace(rule, fusion_id="sun_dark_2", produces="external.sun_dark_2")),
+        ),
+        _snapshot(),
+        "living",
+    )
+    assert ambiguous[0]["preset_guard_bindings"][0]["binding"] is None
+
+
+@pytest.mark.spec("CA4-259/S16")
+def test_vacancy_draft_stages_as_ordinary_notification_only_reaction():
+    change_set = routine_change_set(power=False)
+    decoded = decode_change_set(change_set)
+    generation = SuggestionGeneration(
+        decoded.definitions.rooms,
+        decoded.definitions.zones,
+        decoded.definitions.persons,
+        decoded.definitions.sensors,
+        decoded.definitions.actuators,
+        decoded.definitions.actuator_defaults,
+        decoded.definitions.fusions,
+    )
+    goals, _ = _needs(generation, _snapshot(), "living")
+    vacancy = next(goal for goal in goals if goal["preset_id"] == "room_vacancy_off")
+    reaction = next(edit for edit in change_set["edits"] if edit["object_kind"] == "reaction")
+    profile = next(edit for edit in change_set["edits"] if edit["object_kind"] == "guard_profile")
+    profile["payload"]["bindings"] = []
+    draft = deepcopy(vacancy["configuration"])
+    draft["reaction_id"] = reaction["object_id"]
+    draft["canonical_descriptor_configuration"]["guard_profile_id"] = profile["object_id"]
+    reaction["payload"] = draft
+    preview = stage_routine(change_set)
+    assert "preset_id" not in reaction["payload"]
+    archive = json.loads(preview.records[3].definition_bytes)
+    assert archive["definitions"][0]["execution_mode"] == "notification_only"
     assert translate_light_state("light_state", "light", "ha_switch_v1", False).service == (
         "switch.turn_off"
     )

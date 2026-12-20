@@ -378,6 +378,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     definitions.sensors,
                     definitions.actuators,
                     definitions.actuator_defaults,
+                    definitions.fusions,
                 )
                 layer5_edits = decoded.layer5_edits
             else:
@@ -392,6 +393,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                         registry.sensors.sensors,
                         registry.actuators.actuators,
                         registry.actuator_defaults,
+                        registry.fusions.rules,
                     )
                 )
                 layer5_edits = ()
@@ -408,12 +410,41 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             return
         snapshot = snapshot_suggestion_ha(_hass)
         suggestions = compute_configuration_suggestions(generation, snapshot)
+        profiles = (
+            []
+            if active is None
+            else [
+                cast(dict[str, object], item["definition"])
+                for item in _objects(active, "guard_profile")
+            ]
+        )
+        reaction_ids = (
+            set()
+            if active is None
+            else {cast(str, item["object_id"]) for item in _objects(active, "reaction")}
+        )
+        for edit in layer5_edits:
+            if edit["object_kind"] == "reaction":
+                if edit["operation"] == "remove":
+                    reaction_ids.discard(cast(str, edit["object_id"]))
+                else:
+                    reaction_ids.add(cast(str, edit["object_id"]))
+            if edit["object_kind"] == "guard_profile":
+                profiles = [
+                    profile
+                    for profile in profiles
+                    if profile["guard_profile_id"] != edit["object_id"]
+                ]
+                if edit["operation"] in ("add", "replace"):
+                    profiles.append(cast(dict[str, object], edit["payload"]))
         goals, staged = derive_goal_device_needs(
             generation,
             layer5_edits,
             suggestions,
             snapshot,
             cast(str, message["room_id"]),
+            reaction_ids=reaction_ids,
+            guard_profiles=tuple(profiles),
         )
         connection.send_result(
             message_id,

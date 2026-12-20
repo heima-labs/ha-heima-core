@@ -9,7 +9,50 @@ from .light_state_translation import (
     LIGHT_STATE_ACTION_INTENT,
     ROOM_VACANCY_RETURN_DELAY,
     core_translation_pairs,
+    light_safe_direction,
+    translate_light_state,
 )
+from .reaction_guard_capabilities import (
+    ROUTINE_PERMITTED_CAPABILITIES,
+    routine_required_capabilities,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ReactionGuardCapabilityRef:
+    capability_id: str
+    version: str
+
+
+@dataclass(frozen=True, slots=True)
+class GoalPresetMember:
+    action_intent: str
+    parameters: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class GoalPreset:
+    preset_id: str
+    trigger: dict[str, object]
+    members: tuple[GoalPresetMember, ...]
+    guard_capabilities: frozenset[ReactionGuardCapabilityRef]
+
+
+def preset_member_variant(member: GoalPresetMember) -> str:
+    """Use the registered light translation to classify a preset member."""
+    variants = {
+        "safe_direction"
+        if light_safe_direction(
+            translate_light_state(
+                member.action_intent, channel, adapter, member.parameters["power"] is True
+            )
+        )
+        else "default"
+        for channel, adapter in core_translation_pairs(member.action_intent)
+    }
+    if len(variants) != 1:
+        raise ValueError("Goal preset member variants differ by channel")
+    return variants.pop()
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +69,51 @@ class RegisteredReactionDescriptor:
     single_member_timing_paths: tuple[str, ...]
     max_actuation_members: int
     optional_direct_axes: tuple[dict[str, str], ...] = ()
+    goal_presets: tuple[GoalPreset, ...] = ()
+
+    def __post_init__(self) -> None:
+        ids = tuple(preset.preset_id for preset in self.goal_presets)
+        if ids != tuple(sorted(set(ids))):
+            raise ValueError("Goal presets need unique ids in canonical order")
+        for preset in self.goal_presets:
+            intents = tuple(member.action_intent for member in preset.members)
+            if not intents:
+                raise ValueError("Goal preset bundle is empty")
+            if len(intents) > self.max_actuation_members:
+                raise ValueError("Goal preset bundle size is invalid")
+            if len(set(intents)) != len(intents):
+                raise ValueError("Goal preset intents must be unique and legal")
+            if any(intent not in self.legal_action_intents for intent in intents):
+                raise ValueError("Goal preset intent is illegal")
+            if preset.trigger.keys() != {"kind", "fact_type", "from_value", "to_value"}:
+                raise ValueError("Goal preset trigger is invalid")
+            if preset.trigger["kind"] != "state_transition":
+                raise ValueError("Goal preset trigger is invalid")
+            if preset.trigger["fact_type"] != "occupancy":
+                raise ValueError("Goal preset trigger is invalid")
+            if (preset.trigger["from_value"], preset.trigger["to_value"]) not in (
+                ("absent", "present"),
+                ("present", "absent"),
+            ):
+                raise ValueError("Goal preset trigger is invalid")
+            for member in preset.members:
+                if member.parameters.keys() != {"power"}:
+                    raise ValueError("Goal preset member parameters are invalid")
+                if not isinstance(member.parameters["power"], bool):
+                    raise ValueError("Goal preset member parameters are invalid")
+                if not core_translation_pairs(member.action_intent):
+                    raise ValueError("Goal preset member parameters are invalid")
+                preset_member_variant(member)
+            required = routine_required_capabilities(
+                tuple(preset_member_variant(member) for member in preset.members)
+            )
+            for ref in preset.guard_capabilities:
+                if ref.version != "1":
+                    raise ValueError("Goal preset guard version is invalid")
+                if ref.capability_id not in ROUTINE_PERMITTED_CAPABILITIES:
+                    raise ValueError("Goal preset guard capability is invalid")
+                if ref.capability_id in required:
+                    raise ValueError("Goal preset guard capability is already required")
 
     def admin_projection(self) -> dict[str, object]:
         return {
@@ -96,6 +184,30 @@ ROUTINE_ACTUATION_BUNDLE = RegisteredReactionDescriptor(
     (
         {"slot_id": "quiet_hours", "partition_id": "boolean.v1", "value_kind": "categorical"},
         {"slot_id": "privacy", "partition_id": "boolean.v1", "value_kind": "categorical"},
+    ),
+    (
+        GoalPreset(
+            "room_entry_light",
+            {
+                "kind": "state_transition",
+                "fact_type": "occupancy",
+                "from_value": "absent",
+                "to_value": "present",
+            },
+            (GoalPresetMember(LIGHT_STATE_ACTION_INTENT, {"power": True}),),
+            frozenset({ReactionGuardCapabilityRef("ambient_dark", "1")}),
+        ),
+        GoalPreset(
+            "room_vacancy_off",
+            {
+                "kind": "state_transition",
+                "fact_type": "occupancy",
+                "from_value": "present",
+                "to_value": "absent",
+            },
+            (GoalPresetMember(LIGHT_STATE_ACTION_INTENT, {"power": False}),),
+            frozenset(),
+        ),
     ),
 )
 

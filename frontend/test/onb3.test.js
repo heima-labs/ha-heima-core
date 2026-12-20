@@ -302,6 +302,19 @@ test('CA4-229/S1: staged goal need shows disabled staged button', () => {
   assert.deepEqual(templateValues(view, '?disabled='), [true]);
 });
 
+function resolvedRoomGoal(profileId = 'cucina_guards') {
+  const subject = {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null};
+  return {reaction_descriptor_id: 'routine.actuation_bundle', version: '1',
+    preset_id: 'room_entry_light', required_guard_bindings: [], preset_guard_bindings: [],
+    configuration: {reaction_id: 'cucina_routine_actuation_bundle',
+      reaction_descriptor_id: 'routine.actuation_bundle', reaction_descriptor_version: '1',
+      subject, canonical_descriptor_configuration: {
+        trigger: {kind: 'state_transition', fact_type: 'occupancy', where: subject,
+          from_value: 'absent', to_value: 'present'}, bundle: [],
+        canonical_envelope: {}, guard_profile_id: profileId,
+        timing_path_id: null, maximum_delay_seconds: null}}};
+}
+
 test('CA4-229/S1: goal choice sets Room subject before the second needs query', async () => {
   const instance = panel('automations');
   instance._descriptors = [{reaction_descriptor_id: 'routine.actuation_bundle', version: '1',
@@ -310,7 +323,7 @@ test('CA4-229/S1: goal choice sets Room subject before the second needs query', 
   const calls = [];
   instance.hass.callWS = async request => { calls.push(request); return {errors: [], goals: [],
     staged_reactions: []}; };
-  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle', version: '1'});
+  instance._chooseGoal('cucina', resolvedRoomGoal());
   await new Promise(resolve => setImmediate(resolve));
   const location = {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null};
   assert.deepEqual(instance._draft.payload.subject, location);
@@ -332,8 +345,7 @@ for (const [scenario, profiles, expectedId, added] of [
     permitted_direct_envelope: {}, legal_action_intents: ['light_state']}];
   instance._items.guard_profile = profiles.map(id => ({object_id: id,
     definition: {guard_profile_id: id, subject: {scope: 'room', room_id: 'cucina'}, bindings: []}}));
-  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle',
-    version: '1', required_guard_bindings: bindings});
+  instance._chooseGoal('cucina', {...resolvedRoomGoal(expectedId), required_guard_bindings: bindings});
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id, expectedId);
   const edits = instance._edits.filter(edit => edit.object_kind === 'guard_profile');
   assert.equal(edits.length, added ? 1 : 0);
@@ -348,7 +360,7 @@ test('CA4-239/S6: pending add supplies the only Room guard profile', () => {
   instance._edits = [{owner_layer: 'layer5', object_kind: 'guard_profile',
     object_id: 'pending', operation: 'add', payload: {guard_profile_id: 'pending',
       subject: {scope: 'room', room_id: 'cucina'}, bindings: []}}];
-  instance._chooseGoal('cucina', {reaction_descriptor_id: 'routine.actuation_bundle', version: '1'});
+  instance._chooseGoal('cucina', resolvedRoomGoal('pending'));
   assert.equal(instance._draft.payload.canonical_descriptor_configuration.guard_profile_id, 'pending');
   assert.equal(instance._edits.length, 1);
 });

@@ -2,17 +2,151 @@
 
 from typing import cast
 
+from ..contracts.location import Location
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from .configuration_suggestions import ConfigurationSuggestion, SuggestionGeneration
+from .fusion_staging import FormulaStrategy
 from .light_state_translation import core_translation_pairs
-from .reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
+from .reaction_descriptors import (
+    REGISTERED_REACTION_DESCRIPTORS,
+    GoalPreset,
+    RegisteredReactionDescriptor,
+    preset_member_variant,
+)
 from .reaction_guard_capabilities import (
+    AMBIENT_DARK_BINDING_VERSION,
+    AMBIENT_DARK_PARAMETERS,
+    AMBIENT_DARK_STRATEGY_ID,
     public_default_guard_binding,
     routine_required_capabilities,
 )
 from .suggestion_snapshot import SuggestionHASnapshot
 
 _OCCUPANCY_TEMPLATE = "layer2.occupancy_evidence"
+
+
+def _room_subject(room_id: str) -> dict[str, object]:
+    return {"scope": "room", "room_id": room_id, "zone_id": None, "room_ids": None}
+
+
+def _next_id(base: str, taken: set[str]) -> str:
+    value = base
+    suffix = 2
+    while value in taken:
+        value = f"{base}_{suffix}"
+        suffix += 1
+    return value
+
+
+def _preset_binding(
+    capability: str, definitions: SuggestionGeneration, room_id: str
+) -> dict[str, object] | None:
+    if capability != "ambient_dark":
+        return None
+    subject = Location("room", room_id=room_id)
+    casa = Location("casa")
+    sensor_sources = {(sensor.fact_type, sensor.where) for sensor in definitions.sensors}
+    matches: list[dict[str, object]] = []
+    for rule in definitions.fusions:
+        if rule.where not in (subject, casa):
+            continue
+        if not isinstance(rule.strategy, FormulaStrategy):
+            continue
+        if rule.strategy.formula_id != AMBIENT_DARK_STRATEGY_ID:
+            continue
+        config = cast(dict[str, object], rule.strategy.configuration)
+        if config.get("direction") != AMBIENT_DARK_PARAMETERS["direction"]:
+            continue
+        source = rule.inputs[0]
+        if (source.fact_type, source.where) not in sensor_sources:
+            continue
+        source_unit = config.get("source_unit")
+        if source_unit != "lx":
+            if (source.fact_type, source.where, source_unit) != (
+                "external.solar_elevation",
+                casa,
+                "rad",
+            ):
+                continue
+        matches.append(
+            {
+                "capability": {
+                    "capability_id": capability,
+                    "version": AMBIENT_DARK_BINDING_VERSION,
+                },
+                "canonical_binding": {
+                    "fact_type": rule.produces,
+                    "where": {
+                        "scope": rule.where.scope,
+                        "room_id": rule.where.room_id,
+                        "zone_id": rule.where.zone_id,
+                        "room_ids": None,
+                    },
+                },
+            }
+        )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _resolved_goal_configuration(
+    descriptor: RegisteredReactionDescriptor,
+    preset: GoalPreset | None,
+    definitions: SuggestionGeneration,
+    room_id: str,
+    reaction_ids: set[str],
+    guard_profiles: tuple[dict[str, object], ...],
+) -> dict[str, object]:
+    subject = _room_subject(room_id)
+    room_profiles = [profile for profile in guard_profiles if profile.get("subject") == subject]
+    profile_ids = {cast(str, profile["guard_profile_id"]) for profile in guard_profiles}
+    profile_id = (
+        cast(str, room_profiles[0]["guard_profile_id"])
+        if len(room_profiles) == 1
+        else _next_id(f"{room_id}_guards", profile_ids)
+    )
+    bundle: list[dict[str, object]] | None = None
+    trigger: dict[str, object] | None = None
+    if preset is not None:
+        trigger = {**preset.trigger, "where": subject}
+        bundle = []
+        for member in preset.members:
+            pairs = core_translation_pairs(member.action_intent)
+            choices = [
+                (actuator.actuator_id, channel.controlled_channel)
+                for actuator in definitions.actuators
+                if actuator.where == Location("room", room_id=room_id)
+                for channel in actuator.channels
+                if (channel.channel_kind, channel.actuation_adapter_id) in pairs
+            ]
+            actuator_id, channel = choices[0] if len(choices) == 1 else ("", "on_off")
+            bundle.append(
+                {
+                    "actuator_id": actuator_id,
+                    "controlled_channel": channel,
+                    "action_intent": member.action_intent,
+                    "parameters": dict(member.parameters),
+                }
+            )
+    reaction_id = _next_id(
+        f"{room_id}_{descriptor.reaction_descriptor_id.replace('.', '_')}", reaction_ids
+    )
+    return {
+        "reaction_id": reaction_id,
+        "reaction_descriptor_id": descriptor.reaction_descriptor_id,
+        "reaction_descriptor_version": descriptor.version,
+        "relation_profile": None,
+        "display_name": None,
+        "group_label": None,
+        "subject": subject,
+        "canonical_descriptor_configuration": {
+            "trigger": trigger,
+            "canonical_envelope": descriptor.permitted_direct_envelope,
+            "bundle": bundle,
+            "guard_profile_id": profile_id,
+            "timing_path_id": None,
+            "maximum_delay_seconds": None,
+        },
+    }
 
 
 def _key(suggestion: ConfigurationSuggestion) -> dict[str, str]:
@@ -115,6 +249,9 @@ def derive_goal_device_needs(
     suggestions: tuple[ConfigurationSuggestion, ...],
     snapshot: SuggestionHASnapshot,
     room_id: str,
+    *,
+    reaction_ids: set[str] | None = None,
+    guard_profiles: tuple[dict[str, object], ...] = (),
 ) -> tuple[list[dict[str, object]] | None, list[dict[str, object]]]:
     """Return offered descriptor goals and current needs of pending Reaction adds."""
     if room_id not in {room.room_id for room in definitions.rooms}:
@@ -136,19 +273,72 @@ def derive_goal_device_needs(
             for need in needs
         ):
             continue
-        goals.append(
-            {
-                "reaction_descriptor_id": descriptor.reaction_descriptor_id,
-                "version": descriptor.version,
-                "label_key": descriptor.label_key,
-                "needs": needs,
-                "required_guard_bindings": [
-                    binding
-                    for capability in routine_required_capabilities(descriptor.legal_action_intents)
-                    if (binding := public_default_guard_binding(capability)) is not None
-                ],
-            }
-        )
+        presets: tuple[GoalPreset | None, ...] = descriptor.goal_presets
+        if not presets:
+            presets = (None,)
+        for preset in presets:
+            variants = (
+                tuple(preset_member_variant(member) for member in preset.members)
+                if preset is not None
+                else ()
+            )
+            preset_needs = (
+                [*needs]
+                if preset is None
+                else [
+                    need
+                    for member in preset.members
+                    if (
+                        need := _channel_need(
+                            member.action_intent, definitions, suggestions, snapshot, room_id
+                        )
+                    )
+                    is not None
+                ]
+            )
+            if preset is not None:
+                if preset.trigger.get("fact_type") == "occupancy":
+                    preset_needs.append(_occupancy_need(definitions, suggestions, room_id))
+            goals.append(
+                {
+                    "reaction_descriptor_id": descriptor.reaction_descriptor_id,
+                    "version": descriptor.version,
+                    "preset_id": None if preset is None else preset.preset_id,
+                    "label_key": (
+                        descriptor.label_key
+                        if preset is None
+                        else f"goal_preset.{descriptor.reaction_descriptor_id}.{preset.preset_id}"
+                    ),
+                    "needs": preset_needs,
+                    "required_guard_bindings": [
+                        binding
+                        for capability in routine_required_capabilities(variants)
+                        if (binding := public_default_guard_binding(capability)) is not None
+                    ],
+                    "preset_guard_bindings": [
+                        {
+                            "capability": {
+                                "capability_id": ref.capability_id,
+                                "version": ref.version,
+                            },
+                            "binding": _preset_binding(ref.capability_id, definitions, room_id),
+                        }
+                        for ref in sorted(
+                            preset.guard_capabilities, key=lambda item: item.capability_id
+                        )
+                    ]
+                    if preset is not None
+                    else [],
+                    "configuration": _resolved_goal_configuration(
+                        descriptor,
+                        preset,
+                        definitions,
+                        room_id,
+                        set() if reaction_ids is None else reaction_ids,
+                        guard_profiles,
+                    ),
+                }
+            )
     staged: list[dict[str, object]] = []
     for edit in layer5_edits:
         if edit["object_kind"] != "reaction" or edit["operation"] != "add":

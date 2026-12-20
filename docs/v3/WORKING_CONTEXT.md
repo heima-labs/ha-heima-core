@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `6500b23f`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `d8572e35`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -160,37 +160,30 @@ HEAD changes.
   prefilled for Advanced placement; required decisions stay outside Advanced.
 - CA4-253-PANEL (`06b576fa`): nested Fusion `fusion_id`/`produces` prefill by
   L2 §3.4; Location re-derivation keeps admin edits; `fusion_id` in Advanced.
+- GP-1 (CA4-259): two descriptor goal presets, per-preset resolved `goals/list`
+  drafts and guard bindings, and panel flow from the core draft. The
+  confirmation cards and derived candidates remain later slices.
 
-## Current slice — CA4-253-PANEL, complete (2026-12-16)
+## Current slice — GP-1 (CA4-259), complete (2026-12-20)
 
-Base `57c1f20c`; commit `06b576fa`; planning HEAD `6500b23f`. Panel only.
-`frontend/src/panel.js` `_fusionProducerPrefill` derives `fusion_id` and
-`produces` from the binding variant `capability_id` (from `conditionsProfile`
-in goal conditions) or the fixed `fact_type` last segment, at Room, casa or
-Zone, with `nextId` over active and pending Fusions. `_startFusionProducer`
-lists `/fusion_id` and `/produces` as required decisions only when empty
-(CA4-241). `_setDraftPayload` re-derives on Location change unless
-`idEdited`/`producesEdited`, and keeps `inputs[1]` in sync. Tests:
-`frontend/test/ca4-253.test.js` (S1–S7, goal condition); CA4-209/S2 updated in
-`schema-renderer.test.js`. Rebuilt bundle and `build-record.json`. `npm test`:
-380 passed. V3 gates: 6,664 passed, two skipped; all blocking checks passed.
-Coverage scanner reads only Python markers; S1–S7 are Node tests. C-08 mutmut
-exempt: panel presentation. Review (Claude): accepted, no code findings.
+Base `e20d1b45`; planning HEAD `d8572e35`. Changed descriptor registration,
+goal resolver, websocket generation inputs, panel goal start and Conditions,
+labels, bundle, plan, focused Python/Node tests. GP-1 S15/S16/S17/S20 covered.
+V3 gates: 6,673 passed, 2 skipped; Ruff, mypy, economy, diff and compound
+decisions passed. `npm test`: 383 passed. Mutmut stopped at 571 selected
+changed-function mutants (>300); E2E local bind failed, escalation review
+rejected. Evidence: `testing/GP1_VERIFICATION_LIMITS.md`. No open spec question.
+Next: CA4-254 in a new session. Preserve unrelated untracked audit/avatar/lab
+repro files and planning untracked files. Do not start CA4-254 here.
 
-Pending:
-- Lab repro: `REPRO_OUT=<dir> npx playwright test -c playwright.repro.config.js` (untracked `frontend/e2e-repro/`).
-- Deploy of `57c1f20c`..`06b576fa` not done.
-
-Next: none approved; ask the developer. Preserve unrelated untracked
-audit/avatar and lab repro files.
-
-Spec digest: planning `6500b23f`. L2 §3.4 "Nested Fusion prefill": token =
-variant `capability_id` unless a fixed `fact_type` gives its last segment;
-Room `<room_id>_<token>`/`room_signal.<token>.<fusion_id>`, casa
-`outdoor_<token>`/`external.<token>.<fusion_id>`, Zone
-`<zone_id>_<token>`/`zone_signal.<token>.<fusion_id>`; suffix `_2`, `_3`.
-L8 §6.6: `fusion_id` Advanced; thresholds empty required decisions.
-L8 §6.5 (CA4-241): a required decision is marked only while it has no value.
+Spec digest: L5 §3 "Goal presets": frozen registration data, canonical id
+order; validate trigger, members, envelope, unique legal intents, member max,
+permitted non-required guard capabilities. L5 §7.0.4: entry light and vacancy
+off presets. L8 §6.5 "Goal presets": one goal per preset; core resolves draft,
+unique Room channel choice or empty actuator id, required bindings from member
+variants, optional preset bindings from unique Room/casa producer. L8 §6.5
+"Goal Reaction id" and "Goal guard profile" resolve ids; panel retains
+post-validation compatibility re-evaluation. L8 §13: goals/list fields.
 
 ## Relevant decisions and limits
 

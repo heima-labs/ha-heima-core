@@ -933,6 +933,36 @@ def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
     assert admin.results[1][1]["staged_reactions"] == []
 
 
+@pytest.mark.spec("CA4-259/S15")
+def test_goals_list_returns_resolved_preset_drafts(monkeypatch):
+    monkeypatch.setattr(
+        object_websocket,
+        "snapshot_suggestion_ha",
+        lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
+    )
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass, admin, {"id": 1, "room_id": "living", "change_set": routine_change_set()}
+        )
+    )
+    entry, vacancy = admin.results[0][1]["goals"]
+    assert [entry["preset_id"], vacancy["preset_id"]] == ["room_entry_light", "room_vacancy_off"]
+    assert entry["configuration"]["reaction_id"] == "living_routine_actuation_bundle"
+    assert (
+        entry["configuration"]["canonical_descriptor_configuration"]["guard_profile_id"]
+        == "living_occupancy"
+    )
+    assert (
+        entry["configuration"]["canonical_descriptor_configuration"]["bundle"][0]["actuator_id"]
+        == "lamp"
+    )
+    assert vacancy["configuration"]["canonical_descriptor_configuration"]["bundle"][0][
+        "parameters"
+    ] == {"power": False}
+
+
 def _successor_goals(monkeypatch, edits, *, room_id="living"):
     base = stage_routine(routine_change_set())
     monkeypatch.setattr(
