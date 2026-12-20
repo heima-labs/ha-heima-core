@@ -15,15 +15,21 @@ CA4-254 alone derives nothing (review S19), so its mechanisms would have no prod
 Person derivation and its Layer-6 recipients; CA4-256 extends `DerivationAnswer` to Sensors and
 Actuators. Order:
 
-1. **RC-1 Snapshot and derived Room.** `HaInventorySnapshot` in the Layer-2 generation (codec,
-   definition fingerprint, restage); Room derived from the snapshot areas (`("ha_area", <area_id>)`,
-   id rule, floor rule, floor to indicate); `add`/`remove` of a Room is `conflict`; Room
-   `DerivationAnswer` for `display_name`, `floor`, `enclosure`; migration of stored Rooms of the
-   released beta. Mutmut: persistence.
+1. **RC-1a Snapshot, derived Room and system commit (backend).** `HaInventorySnapshot` in the
+   Layer-2 generation (codec, definition fingerprint, restage); Room derived from the snapshot
+   areas (`("ha_area", <area_id>)`, id rule, floor rule, floor to indicate); `add`/`remove` of a
+   Room is `conflict`; a Room `replace` stores its `DerivationAnswer` (`display_name`, `floor`,
+   `enclosure`); Room staging reads no live HA name (Layer 2 §2.7); the system reconciliation
+   commit as a pure staging-and-commit function under the closed system actor with base comparison
+   (base `None` at first start); migration D-RC1-1/D-RC1-2; test builders. Panel E2E stays red
+   until RC-2 ends (no Room source in the lab). Mutmut: persistence.
+1b. **RC-1b Panel and suggestions.** Room suggestions and the Room add form removed (Layer 8
+   §6.5); `objects/get` carries `derivation_key` and the Room `editable_fields`. Labels in
+   `frontend/locales/{en,it}.json`.
 2. **RC-2 Adapter snapshot and reconciler.** In-memory snapshot updates on registry events and
    state-object metadata, after HA has started; one reconciliation at a time with a changed flag,
-   no timer; no commit when nothing derived changes; system commit with base comparison (base
-   `None` at first start); `persistence_write_failing` retained work; restage-mismatch rejection.
+   no timer; no commit when nothing derived changes; rerun on a stale base;
+   `persistence_write_failing` retained work; restage-mismatch rejection. Panel E2E runs here.
    Scenarios S1–S6, S14–S16, S19, S20. Mutmut: persistence.
 3. **RC-3 Holds.** Stored `ReconciliationHold`, restage rounds in canonical order, held definition
    emission, missing-HA-reference staging diagnostic, automatic end, `remove` with preview.
