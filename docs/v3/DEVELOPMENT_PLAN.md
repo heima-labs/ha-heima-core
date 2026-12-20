@@ -7,6 +7,34 @@ then CA4-254, CA4-255, CA4-256, CA4-257, CA4-258, then GP-2
 (goal-preset cards of the confirmation page).
 Goal preset registration (`reaction_descriptors.py` `__post_init__`) checks the trigger and the `power` parameters directly; move it to the routine staging validators when a preset with another trigger or translation entry is added (L5 §3 Goal presets).
 
+### CA4-254 sub-slices (approved 2026-12-20)
+
+CA4-254 alone derives nothing (review S19), so its mechanisms would have no production consumer
+(P-13). The first consumer is the Room derivation of CA4-255 (Layer 2 §2.6), with
+`DerivationAnswer` (Layer 2 §2.11, CA4-256) for the Room fields only. CA4-255 then keeps the
+Person derivation and its Layer-6 recipients; CA4-256 extends `DerivationAnswer` to Sensors and
+Actuators. Order:
+
+1. **RC-1 Snapshot and derived Room.** `HaInventorySnapshot` in the Layer-2 generation (codec,
+   definition fingerprint, restage); Room derived from the snapshot areas (`("ha_area", <area_id>)`,
+   id rule, floor rule, floor to indicate); `add`/`remove` of a Room is `conflict`; Room
+   `DerivationAnswer` for `display_name`, `floor`, `enclosure`; migration of stored Rooms of the
+   released beta. Mutmut: persistence.
+2. **RC-2 Adapter snapshot and reconciler.** In-memory snapshot updates on registry events and
+   state-object metadata, after HA has started; one reconciliation at a time with a changed flag,
+   no timer; no commit when nothing derived changes; system commit with base comparison (base
+   `None` at first start); `persistence_write_failing` retained work; restage-mismatch rejection.
+   Scenarios S1–S6, S14–S16, S19, S20. Mutmut: persistence.
+3. **RC-3 Holds.** Stored `ReconciliationHold`, restage rounds in canonical order, held definition
+   emission, missing-HA-reference staging diagnostic, automatic end, `remove` with preview.
+   Scenarios S7–S10, S18. Mutmut: authority and safety.
+4. **RC-4 Exclusions.** `derivation_exclusion` `add`/`remove`; panel "Exclude" and excluded entries
+   in "Show dismissed"; labels in `frontend/locales/{en,it}.json`. Scenarios S11, S12, S17.
+   Mutmut: persistence.
+5. **RC-5 Notification.** `ConfigurationReconciliationOccurrence`, Layer-6 kind
+   `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items. Scenario
+   S13. Mutmut exempt: presentation.
+
 ## Reordering 2026-10-28 — integrate before extending (P-16)
 
 **This section overrides the C1→C2→C3→D1 order described below.** Sections A–D remain the

@@ -173,10 +173,9 @@ and `build-record.json`, and extended `frontend/test/resources.test.js` to
 check registered preset labels. The new test failed on the missing English
 label before the fix. `npm test`: 384 passed. V3 gate: 6,682 passed, 2 skipped;
 Ruff, mypy, economy, diff and compound decisions passed; CA4-259 coverage
-informational. Mutmut exempt under C-08: presentation. E2E did not run here
-by developer direction; run it in a separate session after this commit. No
-open spec question or new decision. Next: E2E E2/E3, then CA4-254 in a new
-session. Preserve unrelated untracked files.
+informational. Mutmut exempt under C-08: presentation. Panel E2E: 6/6 passed
+on `3f1a90aa` in a separate session. GP-1 is not deployed. No open spec
+question or new decision. Next: CA4-254. Preserve unrelated untracked files.
 
 Spec digest: L5 §3 "Goal presets": frozen registration data, canonical id
 order; validate trigger, members, envelope, unique legal intents, member max,
