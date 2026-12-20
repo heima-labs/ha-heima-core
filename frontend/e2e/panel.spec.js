@@ -3,11 +3,10 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {test, expect} from '@playwright/test';
 import en from '../locales/en.json' with {type: 'json'};
-import goalEn from '../../custom_components/heima/v3/resources/en.json' with {type: 'json'};
 
 const results = resolve('test-results');
 const label = key => en[key];
-const entryLightGoal = goalEn['goal_preset.routine.actuation_bundle.room_entry_light'];
+const entryLightGoal = en['goal_preset.routine.actuation_bundle.room_entry_light'];
 const button = (page, key) => page.getByRole('button', {name: label(key), exact: true});
 async function select(page, field, option) {
   await page.getByLabel(label(field)).click();
