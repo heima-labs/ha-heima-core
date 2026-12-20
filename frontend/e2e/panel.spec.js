@@ -3,9 +3,11 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {test, expect} from '@playwright/test';
 import en from '../locales/en.json' with {type: 'json'};
+import goalEn from '../../custom_components/heima/v3/resources/en.json' with {type: 'json'};
 
 const results = resolve('test-results');
 const label = key => en[key];
+const entryLightGoal = goalEn['goal_preset.routine.actuation_bundle.room_entry_light'];
 const button = (page, key) => page.getByRole('button', {name: label(key), exact: true});
 async function select(page, field, option) {
   await page.getByLabel(label(field)).click();
@@ -109,7 +111,7 @@ test.describe('clean HA panel', () => {
     await expect(page.getByRole('button', {name: label('goal_step_goal')})).toBeVisible();
     await page.getByRole('button', {name: 'Kitchen', exact: true}).click();
     await page.getByRole('button', {
-      name: new RegExp(label('reaction_descriptor.routine.actuation_bundle.label')),
+      name: new RegExp(entryLightGoal),
     }).click();
     const needs = page.locator('section.goal-steps');
     await expect(needs).toBeVisible();
@@ -140,9 +142,13 @@ test.describe('clean HA panel', () => {
     await button(page, 'add_to_consumer').click();
     await page.getByRole('button', {name: label('goal_step_conditions')}).click();
     await expect(page.getByText(label('goal_conditions_intro'))).toBeVisible();
+    const ambientDark = page.locator('section.goal-conditions .condition')
+      .filter({hasText: label('choice.capability.ambient_dark')}).getByRole('checkbox');
+    await expect(ambientDark).toBeChecked();
+    await ambientDark.uncheck({force: true}); // ha-checkbox hides its input under an icon
     await button(page, 'goal_step_next').click();
     await expect(page.getByRole('heading', {name:
-      `${label('reaction_descriptor.routine.actuation_bundle.label')} · Kitchen`})).toBeVisible();
+      `${entryLightGoal} · Kitchen`})).toBeVisible();
     await button(page, 'advanced').click();
     await expect(page.getByLabel(label('field.guard_profile_id'))).toHaveValue('kitchen_guards');
     await page.getByLabel(label('field.reaction_id')).fill('kitchen_light_on');

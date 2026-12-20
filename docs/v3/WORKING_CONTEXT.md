@@ -164,17 +164,19 @@ HEAD changes.
   drafts and guard bindings, and panel flow from the core draft. The
   confirmation cards and derived candidates remain later slices.
 
-## Current slice — GP-1-FIX (CA4-259), complete (2026-12-20)
+## Current slice — GP-1-E2E (CA4-259), complete (2026-12-20)
 
-Base `42902b93`; planning HEAD `d8572e35`. Shared `ambient_dark` producer
-checks, blank unbound channel, reserved active Reaction id during pending remove;
-removed unrelated S16 translation assertion and redundant evidence file, added
-registration follow-up to the plan. Regression cases failed before the fixes;
-focused Python tests: 119 passed, then 8 producer decision rows passed. Full V3
-gate: 6,682 passed, 2 skipped; Ruff, mypy, economy and diff passed. `npm test`:
-383 passed. Mutmut exempt under C-08: suggestions and registration are not
-persistence, safety or authority logic. No open spec question. Next: CA4-254
-in a new session. Preserve unrelated untracked files.
+Base `0972d4d7`; planning HEAD `d8572e35`. `frontend/e2e/panel.spec.js` E2
+selects `room_entry_light` by its resource label and unchecks optional
+`ambient_dark` without a lux producer. E3's missing classified Person followed
+the E2 timeout before its staged Person was applied; no E3 product change.
+`npm test`: 383 passed; Node syntax check passed. Full V3 gate: 6,682 passed,
+2 skipped; Ruff, mypy, economy, diff and compound decisions passed; CA4-259
+coverage informational. Mutmut exempt under C-08: test-only repair. E2E cannot
+run in this sandbox; an elevated session will run it after the commit. No open
+spec question. Next: elevated E2E run, then CA4-254 in a new session. Preserve
+unrelated untracked files, including `frontend/e2e-repro/` and
+`playwright.repro.config.js`.
 
 Spec digest: L5 §3 "Goal presets": frozen registration data, canonical id
 order; validate trigger, members, envelope, unique legal intents, member max,
