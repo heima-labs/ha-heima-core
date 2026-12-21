@@ -37,9 +37,14 @@ artificially.
    authority and persistence-integrity logic needs parametrized MC/DC rows and a
    `MC/DC: <test id>` line. For other logic, the mutmut line is the evidence when no
    non-equivalent survivor remains on the decision.
-5. Usual equivalents: `cast(None, …)` and `cast` type arguments (runtime no-op), a label
+5. After you strengthen tests for the printed survivors, copy the changed test files into
+   `mutants/tests/...` and rerun once, only the survivor mutants by full name
+   (`mutmut run <name> <name> ...`), never the function glob. Report that result. Do not
+   iterate further: a survivor still alive after that rerun gets an equivalence or contract-gap
+   explanation in the commit message.
+6. Usual equivalents: `cast(None, …)` and `cast` type arguments (runtime no-op), a label
    used only in the message, `None` for a falsy default. Explain each in the commit message.
-6. To check one mutant by hand: `cd mutants && MUTANT_UNDER_TEST=<full mutant name>
+7. To check one mutant by hand: `cd mutants && MUTANT_UNDER_TEST=<full mutant name>
    ../.venv-v3/bin/python -m pytest -c pytest-v3.ini -p no:randomly <test file>`;
    `mutmut show` also needs the full mutant name.
 
@@ -49,4 +54,8 @@ artificially.
   and fuzz guards).
 - Adding an artificial test to kill an unreachable survivor instead of removing the code.
 - Reading the mutmut progress counters as the slice result.
+- Rerunning the whole function glob after each test fix (2026-12-21, RC-1a: 3 runs on the
+  migration, 4 on the system commit). The full V3 suite in `v3-slice-gates` already covers
+  regressions in callers; mutmut measures only whether the tests detect faults in the changed
+  lines.
 - Running the triage without `--base`, or reviewing survivors on lines the slice did not change.
