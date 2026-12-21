@@ -76,6 +76,10 @@ async def test_first_system_commit_stores_five_areas_under_system_actor(tmp_path
         )
         assert all(room.floor == 0 for room in runtime.active_composition.registry.rooms.rooms)
         assert _count(path) == 1
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM reaction_authority_transitions_v1"
+            ).fetchone() == (0,)
     finally:
         await runtime.aclose()
 
@@ -261,6 +265,10 @@ async def test_system_successor_preserves_authored_declarations_and_reactions(tm
             assert connection.execute(
                 "SELECT count(*) FROM recovery_checkpoint_targets_v1"
             ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT count(*) FROM reaction_authority_transitions_v1 "
+                "WHERE reaction_id='living_lights' AND actor_ref='system'"
+            ).fetchone() == (1,)
     finally:
         await runtime.aclose()
 

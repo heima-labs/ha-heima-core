@@ -100,6 +100,13 @@ async def restage_bootstrap_composition(
             unit_registry=unit_registry,
             formulas=build_core_formula_registry(),
         )
+    for diagnostic in registry.rooms.diagnostics:
+        _LOGGER.warning(
+            "Heima V3 Room answer diagnostics: %s %s %s",
+            diagnostic.code,
+            diagnostic.object_id,
+            diagnostic.field_path,
+        )
     for index in (1,):
         restage_empty_layer_generation(stored.layers[index])
     semantic = stage_semantic_static_candidate(

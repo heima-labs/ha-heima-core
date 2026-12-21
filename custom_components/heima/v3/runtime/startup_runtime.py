@@ -82,6 +82,14 @@ _LOGGER = logging.getLogger(__name__)
 AUTHORITY_RELOAD_RETRY_SECONDS = 5
 
 
+def _reaction_invalidation_hooks(
+    manifest: ComposedGenerationManifest, reaction_ids: frozenset[str]
+) -> tuple[Callable[[Connection], None], ...]:
+    if not reaction_ids:
+        return ()
+    return (lambda connection: disable_removed_reactions(connection, manifest, reaction_ids),)
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryBootstrapSnapshot:
     """Untrusted durable trace to validate against the staged active generation."""
@@ -372,16 +380,8 @@ class StartupRuntimeCore:
                             if successor_profiles
                             else ()
                         )
-                        + (
-                            (
-                                lambda connection: disable_removed_reactions(
-                                    connection,
-                                    manifest,
-                                    removed_reactions | newly_invalidated,
-                                ),
-                            )
-                            if removed_reactions or newly_invalidated
-                            else ()
+                        + _reaction_invalidation_hooks(
+                            manifest, removed_reactions | newly_invalidated
                         ),
                     ),
                     committed.impact,
@@ -523,6 +523,14 @@ class StartupRuntimeCore:
                             lambda connection: invalidate_recovery_targets_for_generation(
                                 connection, dict(committed.registry.recovery.active_channels)
                             ),
+                        )
+                        + _reaction_invalidation_hooks(
+                            manifest,
+                            layer5_invalidations(
+                                committed.current_invalidated - active.current_invalidated
+                            ).reactions
+                            if active is not None
+                            else frozenset(),
                         ),
                     ),
                     committed.impact,

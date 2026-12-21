@@ -35,7 +35,7 @@ from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
-from .room_staging import Room, stage_rooms
+from .room_staging import Room
 from .staging_error import StagingFailure, StaleChangeSetBase
 
 
@@ -57,6 +57,21 @@ def consent_authority_person_failure(
         "Remove the Person from household consent authority first",
         {"reference_kind": "household_consent_authority"},
     )
+
+
+def _record_room_changes(
+    key: DerivationKey,
+    previous_answer: DerivationAnswer | None,
+    previous_room: Room,
+    replacement_room: Room,
+) -> DerivationAnswer | None:
+    values = dict(previous_answer.values) if previous_answer is not None else {}
+    for field in ("display_name", "floor", "enclosure"):
+        previous_value = getattr(previous_room, field)
+        replacement_value = getattr(replacement_room, field)
+        if replacement_value != previous_value:
+            values["/" + field] = cast(str | int | None, replacement_value)
+    return DerivationAnswer(key, values) if values else None
 
 
 def decode_successor_change_set(
@@ -210,19 +225,12 @@ def decode_successor_change_set(
                         "/" + field,
                         "Only Room presentation and placement are editable",
                     ).bind_edit(raw)
-            default_room = stage_rooms(
-                (previous_room,), inventory=inventory_snapshot.snapshot
-            ).by_id[object_id]
             key = DerivationKey("ha_area", previous_room.ha_area_id)
-            answer_values = {
-                "/" + field: after_room[field]
-                for field in ("display_name", "floor", "enclosure")
-                if after_room[field] != getattr(default_room, field)
-            }
-            if answer_values:
-                answers_by_key[key] = DerivationAnswer(
-                    key, cast(dict[str, str | int | None], answer_values)
-                )
+            updated_answer = _record_room_changes(
+                key, answers_by_key.get(key), previous_room, replacement_room
+            )
+            if updated_answer is not None:
+                answers_by_key[key] = updated_answer
             else:
                 answers_by_key.pop(key, None)
             rooms_by_id[object_id] = replacement_room

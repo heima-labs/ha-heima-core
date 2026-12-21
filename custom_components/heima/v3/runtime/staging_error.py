@@ -53,10 +53,15 @@ class StagingWarning:
     params: dict[str, str | int | float | bool]
 
     def __post_init__(self) -> None:
-        if self.code != "overlap":
-            raise ValueError("Invalid staging warning")
-        if self.params.keys() != {"reference_kind", "reference_id"}:
-            raise ValueError("Invalid staging warning")
+        if self.code == "overlap":
+            if self.params.keys() != {"reference_kind", "reference_id"}:
+                raise ValueError("Invalid staging warning")
+            return
+        if self.code == "invalid_value":
+            if self.params:
+                raise ValueError("Invalid staging warning")
+            return
+        raise ValueError("Invalid staging warning")
 
     def as_dict(self) -> dict[str, object]:
         return {

@@ -459,5 +459,16 @@ def stage_change_set_preview(
         removed_reaction_ids,
         renamed_reaction_ids,
         invalidated,
-        _overlap_warnings(layer5, layer5_edits),
+        _overlap_warnings(layer5, layer5_edits)
+        + tuple(
+            StagingWarning(
+                diagnostic.owner_layer,
+                diagnostic.object_kind,
+                diagnostic.object_id,
+                diagnostic.field_path,
+                diagnostic.code,
+                diagnostic.params,
+            )
+            for diagnostic in registry.rooms.diagnostics
+        ),
     )

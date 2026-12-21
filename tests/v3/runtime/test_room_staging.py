@@ -4,10 +4,18 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.runtime.actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
+from custom_components.heima.v3.runtime.change_set_preview import stage_change_set_preview
+from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     DerivationAnswer,
     DerivationKey,
     HaInventorySnapshot,
+)
+from custom_components.heima.v3.runtime.registry_candidate import (
+    RegistryDefinitions,
+    RegistryHASnapshot,
+    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.room_staging import stage_rooms
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
@@ -73,6 +81,44 @@ def test_invalid_answer_reverts_to_default_with_staging_diagnostic():
     assert staged.by_id["a"].floor == 0
     assert [(item.object_id, item.field_path, item.code) for item in staged.diagnostics] == [
         ("a", "/floor", "invalid_value")
+    ]
+
+
+@pytest.mark.spec("CA4-255/S3")
+def test_invalid_room_answer_reaches_preview_warning():
+    inventory = HaInventorySnapshot(areas=(("a", None),))
+    answer = DerivationAnswer(DerivationKey("ha_area", "a"), {"/floor": "unknown"})
+    definitions = RegistryDefinitions(
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        GuestStayDefaults(()),
+        inventory_snapshot=inventory,
+        derivation_answers=(answer,),
+    )
+    candidate = stage_registry_candidate(
+        "rooms",
+        definitions,
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+        core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
+    )
+    preview = stage_change_set_preview(candidate, labels={})
+    assert preview.registry.rooms.by_id["a"].floor == 0
+    assert [warning.as_dict() for warning in preview.warnings] == [
+        {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "a",
+            "field_path": "/floor",
+            "code": "invalid_value",
+            "params": {},
+        }
     ]
 
 

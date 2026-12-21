@@ -164,32 +164,31 @@ HEAD changes.
   drafts and guard bindings, and panel flow from the core draft. The
   confirmation cards and derived candidates remain later slices.
 
-## Current slice — RC-1a (CA4-254/255/256 partial), complete (2026-12-21)
+## Current slice — RC-1a-FIX (CA4-254/255 partial), complete (2026-12-21)
 
-Base `595639d6`; planning HEAD `d8572e35`. Sol Medium: persisted generations
-and commit authority. Stored HA inventory and Room answers now own Room derivation;
-Layer-2 archive/restage, admin edits, system commit and beta migration are done.
-Floorless Rooms join no floor Zone; beta orphan dependents are invalidated in Layers
-2, 4 and 5. No open gap. Panel RC-1b and adapter RC-2 follow.
+Base `d700b527`; planning HEAD `d8572e35`. Sol Medium was the explicit choice.
+Room replace keeps prior answers and records changed values even at defaults;
+system commits disable newly invalidated Reactions; Room answer diagnostics reach
+preview warnings and bootstrap logging. No open spec question. Changed runtime
+successor, commit, preview, staging warning and bootstrap paths plus focused tests.
+Regressions failed before the fix; focused tests 32 passed. Final gates: Ruff,
+mypy, economy and diff check passed; 6,699 passed, 2 skipped. Mutmut: 45 scoped
+mutants, 44 killed, one equivalent cast type-argument survivor. CA4-254/255
+coverage informational. Preserve unrelated untracked files listed below.
+Next: RC-3 holds in a fresh session; read its approved scope and contract digest.
 
-Changed: Layer-2 runtime/storage, HA object websocket, builders and tests.
-Final gates: Ruff, mypy, economy, diff check passed; 6,690 passed, 2 skipped.
-Coverage informational. Mutmut: archive 161 killed, 4 message-only,
-55 unchanged-line; migration 249 killed, 20 cast no-ops, 1 message-only; system
-commit 182 killed, 3 cast no-ops, 10 message-only. Preserve unrelated untracked
-`audit*.json`, `docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`, and
-`playwright.repro.config.js`. Next: RC-1b in a fresh session after the signed commit.
+Spec digest: L2 §2.6 recorded floor precedes HA level; L2 §2.11 an answer
+closes a decision even at its default, invalid answers revert with a diagnostic.
+L8 §6.2 replace carries the complete Room definition. L0 §4.7 system commit
+writes ordinary records and invalidations. D-RC1-1 migrated floor, enclosure
+and non-null name are recorded answers.
 
-Spec digest: L2 §2.11 snapshot exact five inventories, ordered, no names; stored
-in definition fingerprint only. L2 §2.6 one Room per area (including empty),
-key `(ha_area, area_id)`, stable id, reserved `outside`/`casa` suffix; editable
-name/floor/enclosure; floor answer, no-floor snapshot 0, HA level, else None.
-L2 §2.6 Opening to floorless Room fails at that field; Location remains valid.
-L2 §2.7 only explicit display names participate in uniqueness. L2 §2.11
-answer is pointer/value map; invalid value reverts with diagnostic. L8 §6.2
-Room add/remove conflict, complete replace with fingerprint, editable only.
-L0 §4.7 system actor/base comparison, same records and invalidations; restage
-mismatch blocks commit. D-RC1-1/2 own beta migration and orphan Room removal.
+## Previous slice — RC-1a (CA4-254/255/256 partial), complete (2026-12-21)
+
+RC-1a (`7c06a86c`) stored HA inventory, derived Rooms, migrated beta archives
+and added system reconciliation; full gate 6,690 passed, 2 skipped. Untracked:
+`audit*.json`, `docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`,
+`playwright.repro.config.js`.
 
 ## Relevant decisions and limits
 
