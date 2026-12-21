@@ -10,10 +10,10 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
     stage_core_registry_candidate,
 )
 from custom_components.heima.v3.runtime.fusion_staging import FormulaStrategy
-from custom_components.heima.v3.runtime.registry_candidate import stage_registry_candidate
 from tests.v3.support.registry_solar_candidate import definitions as _definitions
 from tests.v3.support.registry_solar_candidate import snapshot as _snapshot
 from tests.v3.support.registry_solar_candidate import units as _units
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 
 def _stage(*, solar=True, units=None, snapshot=None):
@@ -39,7 +39,7 @@ def test_zero_formula_candidate_uses_same_core_entry_without_sun_pair():
     assert candidate.fusions.rules == ()
     assert (
         candidate.definition_fingerprint
-        == stage_registry_candidate(
+        == stage_test_registry_candidate(
             "g1",
             _definitions(solar=False),
             _snapshot(),

@@ -18,9 +18,8 @@ from custom_components.heima.v3.runtime.person_staging import Person, stage_pers
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.storage.decode_layer2_context import (
     decode_layer2_context_definitions,
 )
@@ -31,16 +30,17 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate, stage_test_rooms
 
 
 def _archive(keyword="guest"):
     person = Person("alex", "resident", "u1")
     source = DeclaredContextCalendarSource("household.guest_stay", ("calendar.guests",), (keyword,))
     defaults = GuestStayDefaults(("living",))
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),
@@ -74,7 +74,7 @@ def test_context_archive_decodes_exact_typed_declarations_and_restages():
     assert decoded.calendar_sources == (source,)
     assert decoded.guest_stay_defaults == defaults
     stage_persons(decoded.persons, ha_person_ids=frozenset({"alex"}), ha_user_ids=frozenset({"u1"}))
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     stage_declared_context(
         decoded.calendar_sources,
         decoded.guest_stay_defaults,

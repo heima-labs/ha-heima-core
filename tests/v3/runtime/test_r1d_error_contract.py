@@ -10,6 +10,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
@@ -36,6 +37,7 @@ _SNAPSHOT = RegistryHASnapshot(
 
 def _first_start():
     request = lab_change_set()
+    request["edits"] = [edit for edit in request["edits"] if edit["object_kind"] != "room"]
     request["edits"].append(
         {
             "owner_layer": "layer2",
@@ -113,9 +115,9 @@ def test_every_r1_payload_mutation_fails_typed_and_bound():
 
 
 def _successor(edits=None):
-    base, original = successor_base()
+    base, _ = successor_base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
+    payload = encode_layer2_definition("room", room)
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": edits or [successor_edit("room", "living", room, "replace", payload)],
@@ -173,10 +175,10 @@ def test_successor_change_set_level_failures_have_no_object():
     ("change", "code", "path"),
     [
         ({"object_kind": "zone_role_binding"}, "unsupported", "/object_kind"),
-        ({"operation": "add"}, "invalid_value", None),
+        ({"operation": "add"}, "conflict", "/object_kind"),
         ({"object_id": "missing"}, "unknown_reference", "/object_id"),
         ({"expected_fingerprint": "0" * 64}, "conflict", "/expected_fingerprint"),
-        ({"operation": "remove"}, "invalid_value", "/payload"),
+        ({"operation": "remove"}, "conflict", "/object_kind"),
     ],
 )
 def test_successor_edit_failures_are_bound_to_their_edit(change, code, path):

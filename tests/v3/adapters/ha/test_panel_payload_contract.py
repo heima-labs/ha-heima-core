@@ -17,7 +17,6 @@ from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_d
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.runtime.change_set_preview import stage_change_set_preview
 from custom_components.heima.v3.runtime.change_set_staging import (
-    decode_change_set,
     fingerprint_change_set,
     stage_change_set,
 )
@@ -26,6 +25,9 @@ from custom_components.heima.v3.runtime.reaction_descriptors import (
     REGISTERED_REACTION_DESCRIPTORS,
 )
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+from custom_components.heima.v3.runtime.room_staging import Room
+from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from tests.v3.support.room_builders import room_inputs
 
 BUILDER = Path(__file__).parents[2] / "support" / "panel_change_set.mjs"
 SNAPSHOT = RegistryHASnapshot(
@@ -75,16 +77,35 @@ async def test_panel_built_kitchen_change_set_stages_and_commits(tmp_path, casa)
         "guard_profile",
         "reaction",
     }
-    decoded = decode_change_set(change_set)
-    preview = stage_change_set_preview(
-        stage_change_set(decoded, SNAPSHOT),
-        layer5_edits=decoded.layer5_edits,
-        labels=reaction_descriptor_labels(),
-    )
     runtime = await start_ha_runtime(tmp_path / "contract.sqlite3")
     try:
-        manifest = await runtime.commit_first_start(
+        room_edit = next(edit for edit in change_set["edits"] if edit["object_kind"] == "room")
+        room_id = room_edit["payload"]["room_id"]
+        inventory, _ = room_inputs((Room(room_id, room_id, None, 0),))
+        base = await runtime.commit_system_reconciliation(
+            inventory,
+            SNAPSHOT,
+            base_composed_generation_id=None,
+            operation_id=f"panel-room-{casa}",
+        )
+        change_set["base_composed_generation_id"] = base.composed_generation_id
+        change_set["edits"] = [
+            edit for edit in change_set["edits"] if edit["object_kind"] != "room"
+        ]
+        active = runtime.active_composition
+        assert active is not None
+        decoded = decode_successor_change_set(change_set, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, SNAPSHOT),
+            layer5_edits=decoded.layer5_edits,
+            labels=reaction_descriptor_labels(),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=base.composed_generation_id,
+        )
+        manifest = await runtime.commit_successor(
             preview,
+            base_composed_generation_id=base.composed_generation_id,
             actor_ref="panel-contract",
             operation_id=f"panel-contract-{casa}",
             change_set_fingerprint=fingerprint_change_set(change_set),

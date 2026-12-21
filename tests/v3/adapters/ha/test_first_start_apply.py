@@ -36,7 +36,6 @@ from custom_components.heima.v3.runtime.active_cycle_configuration import (
     build_active_cycle_configuration,
 )
 from custom_components.heima.v3.runtime.change_set_staging import (
-    decode_change_set,
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
@@ -80,7 +79,9 @@ from custom_components.heima.v3.storage.sqlite_reaction_governance import (
 from tests.v3.support import first_start_builders as change_set_tests
 from tests.v3.support.active_cycle_writer import run_cycle
 from tests.v3.support.first_start_builders import (
+    decode_first_start_with_rooms,
     make_change_set,
+    make_edit,
     physical_room_and_casa_change_set,
     physical_room_change_set,
     routine_change_set,
@@ -168,16 +169,24 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
         assert (
             "layer2:fusion_rule:living_physical" in active.producers.manifest.invalidated_dependents
         )
-        assert "room_occupancy.living" in active.registry.fusions.by_id
+        assert "living" not in active.registry.rooms.by_id
+        assert "room_occupancy.living" not in active.registry.fusions.by_id
         assert active.records[0].ref.generation_id == (
             "layer2-" + active.records[0].ref.definition_fingerprint
         )
-        assert "Bootstrap invalidated layer2 fusion_rule living_physical: conflict" in caplog.text
+        assert (
+            "Bootstrap invalidated layer2 fusion_rule living_physical: unknown_reference"
+            in caplog.text
+        )
+        assert (
+            "Bootstrap invalidated layer5 consumer living_lights: configuration_invalid"
+            in caplog.text
+        )
         assert active.records[3].ref == records[3].ref
         assert any(
             entry.layer == "layer5"
             and entry.consumer_id == "living_lights"
-            and entry.classification == "semantic_only"
+            and entry.classification == "breaking"
             for entry in active.impact.entries
         )
         system_id = active.producers.manifest.composed_generation_id
@@ -194,7 +203,9 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
         )
         assert system_id == "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest()
         with connect(path) as connection:
-            assert read_reaction_authority(connection, "living_lights") == old_authority
+            authority = read_reaction_authority(connection, "living_lights")
+            assert authority.authority_transition_id is not None
+            assert replace(authority, authority_transition_id=None) == old_authority
     finally:
         await restarted.aclose()
     again = await start_ha_runtime(path)
@@ -267,6 +278,69 @@ async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypa
             assert connection.execute(
                 "SELECT COUNT(*) FROM composed_generations_v1"
             ).fetchone() == (2,)
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.parametrize("orphan", (False, True))
+@pytest.mark.asyncio
+async def test_beta_room_archive_migrates_or_invalidates_orphan_dependents(
+    tmp_path, monkeypatch, caplog, orphan
+):
+    zone = make_edit(
+        "zone",
+        "orphan_zone",
+        {"zone_id": "orphan_zone", "display_name": "Orphan zone", "room_ids": ["orphan"]},
+    )
+    request = {"base_composed_generation_id": None, "edits": [zone] if orphan else []}
+    candidate = stage_first_start_change_set(
+        request,
+        area_names={"living": "Living", **({"orphan": "Orphan"} if orphan else {})},
+        states=sample_states(),
+    )
+    preview = stage_first_start_preview(candidate)
+    fixture = Path(__file__).parents[2] / "fixtures" / "layer2_beta_room_archive.json"
+    legacy = json.loads(fixture.read_bytes())
+    if not orphan:
+        fields = legacy["definitions"]["$fields"]
+        fields["rooms"] = [
+            item for item in fields["rooms"] if item["$fields"]["room_id"] == "living"
+        ]
+        fields["zones"] = []
+    raw = canonical_json_bytes(legacy)
+    digest = sha256(raw).hexdigest()
+    layer2 = stage_layer_record(LayerGenerationRef("layer2", "layer2-beta-room", digest), legacy)
+    path = tmp_path / "beta-room.sqlite3"
+    seeded = await _seed_stored_composition(path, (layer2, *preview.records[1:]))
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=sample_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        assert (
+            active.producers.manifest.previous_composed_generation_id
+            == seeded.composed_generation_id
+        )
+        assert active.registry.rooms.by_id["living"].display_name == "Living"
+        assert active.registry.rooms.by_id["living"].floor == 0
+        assert "orphan" not in active.registry.rooms.by_id
+        assert active.producers.manifest.invalidated_dependents == (
+            ("layer2:room:orphan", "layer2:zone:orphan_zone") if orphan else ()
+        )
+        if orphan:
+            assert active.registry.zones.by_id == {}
+            assert (
+                sum(
+                    "Bootstrap invalidated layer2 zone orphan_zone" in line
+                    for line in caplog.messages
+                )
+                == 1
+            )
     finally:
         await restarted.aclose()
 
@@ -818,7 +892,7 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
     request["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
-    decoded = decode_change_set(request)
+    decoded = decode_first_start_with_rooms(request)
     snapshot = RegistryHASnapshot(
         {},
         (HAPersonSource("resident", "person.resident", 1),),
@@ -1173,23 +1247,9 @@ async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
 
 
 def _preview():
-    edit = {
-        "owner_layer": "layer2",
-        "object_kind": "room",
-        "object_id": "living",
-        "operation": "add",
-        "expected_fingerprint": None,
-        "payload": {
-            "room_id": "living",
-            "ha_area_id": None,
-            "display_name": "Living",
-            "floor": 0,
-            "enclosure": "interior",
-        },
-    }
     registry = stage_first_start_change_set(
-        {"base_composed_generation_id": None, "edits": [edit]},
-        area_names={},
+        {"base_composed_generation_id": None, "edits": []},
+        area_names={"living": "Living"},
         states=SimpleNamespace(get=lambda _entity_id: None),
     )
     return stage_first_start_preview(registry)

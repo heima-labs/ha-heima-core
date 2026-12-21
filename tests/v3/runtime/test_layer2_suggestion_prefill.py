@@ -324,7 +324,7 @@ def test_actuator_id_suffix_and_missing_room():
     [(None, None), ("unmatched_entity", "unmatched_device")],
 )
 def test_unlinked_room_does_not_supply_missing_entity_location(entity_area, device_area):
-    generation = SuggestionGeneration(rooms=(Room("cantina", None, "Cantina", 0),))
+    generation = SuggestionGeneration(rooms=(Room("cantina", "cantina", "Cantina", 0),))
     device_id = None if device_area is None else "dev"
     snapshot = _snapshot(
         _entity("binary_sensor.motion", "motion", device_id=device_id, area_id=entity_area),

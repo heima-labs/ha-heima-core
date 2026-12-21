@@ -199,7 +199,7 @@ def _persist_impact(
 
 @dataclass(frozen=True, slots=True)
 class SystemComposedGenerationWrite:
-    """Apply an unreviewed bootstrap upgrade against the latest stored base."""
+    """Apply an unreviewed system composition against its exact stored base."""
 
     write: "ComposedGenerationWrite"
     impact: ComposedImpactRecord
@@ -212,7 +212,7 @@ class SystemComposedGenerationWrite:
             or manifest.layers != self.impact.candidate_layers
             or manifest.impact_fingerprint != self.impact.fingerprint
         ):
-            raise ValueError("System manifest differs from its bootstrap impact")
+            raise ValueError("System manifest differs from its impact")
         if (
             stage_composed_impact(
                 self.impact.base_composed_generation_id,
@@ -221,7 +221,7 @@ class SystemComposedGenerationWrite:
             )
             != self.impact
         ):
-            raise ValueError("Bootstrap impact is not canonical")
+            raise ValueError("System impact is not canonical")
 
     def __call__(self, connection: Connection) -> ComposedGenerationWriteResult:
         self.__post_init__()

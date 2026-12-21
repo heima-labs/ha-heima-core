@@ -8,9 +8,6 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
-from custom_components.heima.v3.runtime.registry_candidate import (
-    stage_registry_candidate,
-)
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -25,6 +22,7 @@ from tests.v3.support.registry_solar_candidate import definitions as _definition
 from tests.v3.support.registry_solar_candidate import snapshot as _snapshot
 from tests.v3.support.registry_solar_candidate import stage as _stage
 from tests.v3.support.registry_solar_candidate import units as _units
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 
 def test_solar_candidate_installs_exact_pair_and_claims():
@@ -70,7 +68,7 @@ def test_solar_candidate_rejects_missing_conversion_or_registry():
     with pytest.raises(ValueError):
         _stage(units=_units(conversion=False))
     with pytest.raises(ValueError, match="core unit registry"):
-        stage_registry_candidate(
+        stage_test_registry_candidate(
             "g1",
             _definitions(),
             _snapshot(),

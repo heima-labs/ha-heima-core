@@ -31,8 +31,12 @@ def build_definitions(*, solar=True):
         "environment.solar_incidence_proxy.shade",
         Location("room", room_id="living"),
     )
+    rooms = (Room("living", "living", "Living", 0),)
+    from tests.v3.support.room_builders import room_inputs
+
+    inventory, answers = room_inputs(rooms)
     return RegistryDefinitions(
-        rooms=(Room("living", None, "Living", 0),),
+        rooms=rooms,
         zones=(),
         zone_roles=(),
         openings=(Opening("window", "living", "window", "south"),),
@@ -42,6 +46,8 @@ def build_definitions(*, solar=True):
         actuators=(),
         declared_context_sources=(),
         guest_stay_defaults=GuestStayDefaults(("living",)),
+        inventory_snapshot=inventory,
+        derivation_answers=answers,
     )
 
 

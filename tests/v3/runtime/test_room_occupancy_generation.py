@@ -219,7 +219,7 @@ def test_insufficient_room_does_not_stop_later_room_derivation():
     garden = Location("room", room_id="garden")
     candidate = stage(
         definitions(
-            rooms=(Room("garden", None, "Garden", 0), Room("living", None, "Living", 0)),
+            rooms=(Room("garden", "garden", "Garden", 0), Room("living", "living", "Living", 0)),
             sensors=(
                 replace(_sensor("garden_door", "corroborating"), where=garden),
                 _sensor("pir"),

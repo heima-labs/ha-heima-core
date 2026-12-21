@@ -8,6 +8,11 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime import registry_candidate as candidate_module
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
 from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
+    DerivationAnswer,
+    DerivationKey,
+    HaInventorySnapshot,
+)
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
     build_core_unit_conversion_registry,
@@ -39,55 +44,31 @@ def assert_failure(action, code, path, params=None, identity=None):
 @pytest.mark.parametrize(
     ("action", "code", "path", "params"),
     [
-        (lambda: Room("", None, "A", 0), "required", "/room_id", {}),
+        (lambda: Room("", "", "A", 0), "required", "/room_id", {}),
         (lambda: Room("a", "", "A", 0), "required", "/ha_area_id", {}),
-        (lambda: Room("a", None, None, 0), "required", "/display_name", {}),
-        (lambda: Room("a", None, "  ", 0), "required", "/display_name", {}),
-        (lambda: Room("a", None, "x" * 65, 0), "out_of_range", "/display_name", {"max": 64}),
-        (lambda: Room("a", None, "A", True), "invalid_type", "/floor", {}),
-        (lambda: Room("a", None, "A", 0, "other"), "invalid_value", "/enclosure", {}),
-        (lambda: Room("\ud800", None, "A", 0), "invalid_value", "/room_id", {}),
-        (lambda: Room("a", None, "\ud800", 0), "invalid_value", "/display_name", {}),
-        (lambda: stage_rooms((), ha_area_names=None), "invalid_type", None, {}),
-        (lambda: stage_rooms((), ha_area_names={"": "A"}), "required", None, {}),
-        (lambda: stage_rooms((), ha_area_names={"a": " "}), "required", None, {}),
-        (lambda: stage_rooms((), ha_area_names={"a": "\ud800"}), "invalid_value", None, {}),
+        (lambda: Room("a", "a", "  ", 0), "required", "/display_name", {}),
+        (lambda: Room("a", "a", "x" * 65, 0), "out_of_range", "/display_name", {"max": 64}),
+        (lambda: Room("a", "a", "A", True), "invalid_type", "/floor", {}),
+        (lambda: Room("a", "a", "A", 0, "other"), "invalid_value", "/enclosure", {}),
+        (lambda: Room("\ud800", "\ud800", "A", 0), "invalid_value", "/room_id", {}),
+        (lambda: Room("a", "a", "\ud800", 0), "invalid_value", "/display_name", {}),
         (
-            lambda: stage_rooms(
-                (Room("a", None, "A", 0), Room("a", None, "B", 0)), ha_area_names={}
-            ),
-            "duplicate",
-            "/room_id",
-            {},
-        ),
-        (
-            lambda: stage_rooms((Room("a", "missing", "A", 0),), ha_area_names={}),
-            "unknown_reference",
-            "/ha_area_id",
-            {"reference_kind": "ha_area"},
-        ),
-        (
-            lambda: stage_rooms(
-                (Room("a", "x", "A", 0), Room("b", "x", "B", 0)), ha_area_names={"x": "X"}
-            ),
-            "duplicate",
+            lambda: stage_rooms((), inventory=HaInventorySnapshot(areas=(("", None),))),
+            "required",
             "/ha_area_id",
             {},
         ),
         (
             lambda: stage_rooms(
-                (Room("a", None, "A", 0), Room("b", None, "a", 0)), ha_area_names={}
+                (),
+                inventory=HaInventorySnapshot(areas=(("a", None), ("b", None))),
+                answers=(
+                    DerivationAnswer(DerivationKey("ha_area", "a"), {"/display_name": "A"}),
+                    DerivationAnswer(DerivationKey("ha_area", "b"), {"/display_name": "a"}),
+                ),
             ),
             "duplicate",
-            None,
-            {},
-        ),
-        (
-            lambda: stage_rooms(
-                (Room("a", "x", None, 0), Room("b", None, "x", 0)), ha_area_names={"x": "X"}
-            ),
-            "duplicate",
-            None,
+            "/display_name",
             {},
         ),
     ],
@@ -175,11 +156,17 @@ def test_person_codes_paths_and_params(action, code, path, params):
 
 def test_room_and_person_stage_failures_keep_object_identity():
     assert_failure(
-        lambda: stage_rooms((Room("r", "missing", None, 0),), ha_area_names={}),
-        "unknown_reference",
-        "/ha_area_id",
-        {"reference_kind": "ha_area"},
-        ("layer2", "room", "r"),
+        lambda: stage_rooms(
+            (),
+            inventory=HaInventorySnapshot(areas=(("a", None), ("b", None))),
+            answers=(
+                DerivationAnswer(DerivationKey("ha_area", "a"), {"/display_name": "A"}),
+                DerivationAnswer(DerivationKey("ha_area", "b"), {"/display_name": "a"}),
+            ),
+        ),
+        "duplicate",
+        "/display_name",
+        identity=("layer2", "room", "b"),
     )
     assert_failure(
         lambda: stage_persons(
@@ -193,38 +180,18 @@ def test_room_and_person_stage_failures_keep_object_identity():
 
 
 def test_every_room_stage_failure_binds_the_offending_room():
-    cases = (
-        ((Room("r", None, "A", 0), Room("r", None, "B", 0)), {}, "duplicate", "/room_id", "r"),
-        (
-            (Room("a", "x", "A", 0), Room("b", "x", "B", 0)),
-            {"x": "X"},
-            "duplicate",
-            "/ha_area_id",
-            "b",
-        ),
-        ((Room("a", None, "A", 0), Room("b", None, "a", 0)), {}, "duplicate", None, "b"),
-        (
-            (Room("a", "x", None, 0), Room("b", "y", None, 0)),
-            {"x": "A", "y": "a"},
-            "duplicate",
-            None,
-            "b",
-        ),
-    )
-    for rooms, names, code, path, object_id in cases:
-        assert_failure(
-            lambda: stage_rooms(rooms, ha_area_names=names),
-            code,
-            path,
-            identity=("layer2", "room", object_id),
-        )
-    invalid = Room("r", None, "R", 0)
-    object.__setattr__(invalid, "floor", True)
     assert_failure(
-        lambda: stage_rooms((invalid,), ha_area_names={}),
-        "invalid_type",
-        "/floor",
-        identity=("layer2", "room", "r"),
+        lambda: stage_rooms(
+            (),
+            inventory=HaInventorySnapshot(areas=(("a", None), ("b", None))),
+            answers=(
+                DerivationAnswer(DerivationKey("ha_area", "a"), {"/display_name": "Same"}),
+                DerivationAnswer(DerivationKey("ha_area", "b"), {"/display_name": "same"}),
+            ),
+        ),
+        "duplicate",
+        "/display_name",
+        identity=("layer2", "room", "b"),
     )
 
 
@@ -273,10 +240,10 @@ def test_every_person_stage_failure_binds_the_offending_person():
     )
 
 
-def test_long_ha_room_name_is_valid_for_staging():
-    assert stage_rooms(
-        (Room("r", "area", None, 0),), ha_area_names={"area": "A" * 65}
-    ).room_ids == {"r"}
+def test_unset_room_display_name_is_valid_for_staging():
+    assert stage_rooms((), inventory=HaInventorySnapshot(areas=(("area", None),))).room_ids == {
+        "area"
+    }
 
 
 def test_nested_room_error_is_bound_to_its_edit():
@@ -296,8 +263,8 @@ def test_nested_room_error_is_bound_to_its_edit():
     }
     assert_failure(
         lambda: decode_change_set({"base_composed_generation_id": None, "edits": [edit]}),
-        "required",
-        "/display_name",
+        "conflict",
+        "/object_kind",
         identity=("layer2", "room", "r"),
     )
 
@@ -316,11 +283,20 @@ def test_registry_candidate_own_codes_and_propagated_room_error():
         None,
     )
     assert_failure(
-        lambda: stage("g", replace(base, rooms=(Room("r", "missing", None, 0),))),
-        "unknown_reference",
-        "/ha_area_id",
-        {"reference_kind": "ha_area"},
-        ("layer2", "room", "r"),
+        lambda: stage(
+            "g",
+            replace(
+                base,
+                inventory_snapshot=HaInventorySnapshot(areas=(("a", None), ("b", None))),
+                derivation_answers=(
+                    DerivationAnswer(DerivationKey("ha_area", "a"), {"/display_name": "A"}),
+                    DerivationAnswer(DerivationKey("ha_area", "b"), {"/display_name": "a"}),
+                ),
+            ),
+        ),
+        "duplicate",
+        "/display_name",
+        identity=("layer2", "room", "b"),
     )
     solar = FusionRule(
         "solar",

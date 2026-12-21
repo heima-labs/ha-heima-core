@@ -1,88 +1,86 @@
-"""Room ids and semantic attributes remain Heima-owned candidate records."""
+"""Stored HA area inventory determines the staged Room generation."""
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
-from custom_components.heima.v3.runtime.staging_error import StagingFailure
-
-
-def test_explicit_room_without_ha_area_and_linked_room_stage_together():
-    inside = Room("living", "area-living", None, 0)
-    outside = Room("terrace", None, "Terrace", 0, "exterior")
-    candidate = stage_rooms((inside, outside), ha_area_names={"area-living": "Living"})
-    assert candidate.room_ids == frozenset({"living", "terrace"})
-    assert candidate.by_id["terrace"].enclosure == "exterior"
-    assert candidate.by_id["living"].floor == 0
-    with pytest.raises(TypeError):
-        candidate.by_id["living"] = outside
-
-
-def test_no_area_requires_explicit_name_but_area_can_supply_fallback():
-    with pytest.raises(ValueError, match="explicit name"):
-        Room("orphan", None, None, 0)
-    assert stage_rooms((Room("linked", "area-one", None, 0),), ha_area_names={"area-one": "One"})
-    assert stage_rooms((Room("named", None, "One", 0),), ha_area_names={})
-
-
-@pytest.mark.parametrize(
-    ("rooms", "area_names", "message"),
-    [
-        ((Room("a", None, "A", 0), Room("a", None, "B", 0)), {}, "Duplicate Room id"),
-        (
-            (Room("a", "area", "A", 0), Room("b", "area", "B", 0)),
-            {"area": "Area"},
-            "Duplicate Room HA area",
-        ),
-        ((Room("a", "missing", "A", 0),), {}, "absent"),
-        (
-            (Room("a", None, " Café ", 0), Room("b", None, "CAFE\u0301", 1)),
-            {},
-            "Duplicate effective Room name",
-        ),
-        (
-            (Room("a", "area", None, 0), Room("b", None, " LIVING ", 1)),
-            {"area": "Living"},
-            "Duplicate effective Room name",
-        ),
-    ],
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
+    DerivationAnswer,
+    DerivationKey,
+    HaInventorySnapshot,
 )
-def test_candidate_rejects_duplicate_identity_area_or_effective_name(rooms, area_names, message):
-    with pytest.raises(ValueError, match=message):
-        stage_rooms(rooms, ha_area_names=area_names)
+from custom_components.heima.v3.runtime.room_staging import stage_rooms
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
+from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 
 
-def test_explicit_name_length_uses_nfc_characters_after_trim():
-    assert Room("exact", None, "é" * 64, 0)
-    assert Room("decomposed", None, "e\u0301" * 64, 0)
-    with pytest.raises(ValueError, match="64"):
-        Room("too-long", None, "é" * 65, 0)
-    with pytest.raises(ValueError, match="empty"):
-        Room("blank", None, "  \t  ", 0)
+@pytest.mark.spec("CA4-255/S1")
+@pytest.mark.spec("CA4-255/S7")
+def test_snapshot_areas_create_rooms_even_when_empty_and_no_floors():
+    areas = ("bed", "hall", "kitchen", "living", "store")
+    staged = stage_rooms(
+        (), inventory=HaInventorySnapshot(areas=tuple((area, None) for area in areas))
+    )
+    assert tuple(room.room_id for room in staged.rooms) == areas
+    assert all(room.floor == 0 and room.enclosure == "interior" for room in staged.rooms)
 
 
-@pytest.mark.parametrize("floor", [True, 1.0, "0"])
-def test_floor_must_be_a_nonboolean_integer(floor):
-    with pytest.raises(StagingFailure, match="floor"):
-        Room("room", None, "Room", floor)
+@pytest.mark.spec("CA4-255/S2")
+def test_floorless_room_is_valid_location_but_opening_stops_at_its_field():
+    snapshot = HaInventorySnapshot(
+        areas=(("taverna", "basement"), ("unplaced", None)),
+        floors=(("basement", -1),),
+    )
+    staged = stage_rooms((), inventory=snapshot)
+    assert staged.by_id["taverna"].floor == -1
+    assert staged.by_id["unplaced"].floor is None
+    assert "unplaced" in staged.room_ids
+    with pytest.raises(StagingFailure, match="floor to indicate") as failure:
+        stage_topology((Opening("door", "taverna", "door", None, "unplaced", None),), rooms=staged)
+    assert failure.value.field_path == "/other_side"
 
 
-@pytest.mark.parametrize("enclosure", ["roofed", None, True])
-def test_enclosure_uses_closed_vocabulary(enclosure):
-    with pytest.raises(ValueError, match="enclosure"):
-        Room("room", None, "Room", 0, enclosure)
+@pytest.mark.spec("CA4-255/S3")
+def test_recorded_floor_wins_over_changed_ha_level():
+    answer = DerivationAnswer(DerivationKey("ha_area", "taverna"), {"/floor": 2})
+    snapshot = HaInventorySnapshot(areas=(("taverna", "basement"),), floors=(("basement", -1),))
+    assert stage_rooms((), inventory=snapshot, answers=(answer,)).by_id["taverna"].floor == 2
 
 
-def test_empty_candidate_is_valid_and_does_not_invent_a_room():
-    assert stage_rooms((), ha_area_names={}).room_ids == frozenset()
+@pytest.mark.spec("CA4-255/S6")
+def test_reserved_outside_id_takes_first_suffix():
+    staged = stage_rooms((), inventory=HaInventorySnapshot(areas=(("outside", None),)))
+    assert staged.by_id["outside_2"].ha_area_id == "outside"
+
+
+@pytest.mark.spec("CA4-255/S18")
+def test_staging_uses_no_live_area_name_and_checks_only_explicit_names():
+    snapshot = HaInventorySnapshot(areas=(("a", None), ("b", None)))
+    assert stage_rooms((), inventory=snapshot).room_ids == frozenset({"a", "b"})
+    answers = (
+        DerivationAnswer(DerivationKey("ha_area", "a"), {"/display_name": "Same"}),
+        DerivationAnswer(DerivationKey("ha_area", "b"), {"/display_name": "same"}),
+    )
+    with pytest.raises(StagingFailure) as failure:
+        stage_rooms((), inventory=snapshot, answers=answers)
+    assert (failure.value.code, failure.value.field_path) == ("duplicate", "/display_name")
+
+
+def test_invalid_answer_reverts_to_default_with_staging_diagnostic():
+    snapshot = HaInventorySnapshot(areas=(("a", None),))
+    answer = DerivationAnswer(DerivationKey("ha_area", "a"), {"/floor": "unknown"})
+    staged = stage_rooms((), inventory=snapshot, answers=(answer,))
+    assert staged.by_id["a"].floor == 0
+    assert [(item.object_id, item.field_path, item.code) for item in staged.diagnostics] == [
+        ("a", "/floor", "invalid_value")
+    ]
 
 
 @given(ids=st.lists(st.text(alphabet="abc", min_size=1, max_size=4), unique=True, max_size=8))
 @settings(max_examples=25)
-def test_property_distinct_named_rooms_preserve_exact_ids_across_reordering(ids):
-    rooms = tuple(Room(room_id, None, f"Room {room_id}", 0) for room_id in ids)
-    first = stage_rooms(rooms, ha_area_names={})
-    reversed_candidate = stage_rooms(tuple(reversed(rooms)), ha_area_names={})
-    assert first.room_ids == reversed_candidate.room_ids == frozenset(ids)
-    assert all(first.by_id[room_id] == reversed_candidate.by_id[room_id] for room_id in ids)
+def test_area_order_derives_the_same_room_ids(ids):
+    ordered = tuple(sorted(ids))
+    snapshot = HaInventorySnapshot(areas=tuple((area, None) for area in ordered))
+    staged = stage_rooms((), inventory=snapshot)
+    restaged = stage_rooms(staged.rooms, inventory=snapshot)
+    assert staged.rooms == restaged.rooms

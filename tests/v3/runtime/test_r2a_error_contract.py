@@ -1,5 +1,7 @@
 """R2a: every Fusion staging check raises a typed StagingFailure with its payload pointer."""
 
+from dataclasses import replace
+
 import pytest
 
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
@@ -31,13 +33,14 @@ from custom_components.heima.v3.runtime.physical_evidence_formula import (
     validate_physical_evidence_binding,
 )
 from custom_components.heima.v3.runtime.producer_staging import StaticStateClaim
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_staging import stage_sensor_candidates
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import Zone, stage_zones
 from tests.v3.runtime.test_fusion_staging import BED, HOUSE, LIVING, _formulas, _rule, _sensor
 from tests.v3.runtime.test_r1d_error_contract import _SNAPSHOT, _apply, _first_start, _pointers
+from tests.v3.support.room_builders import room_inputs, stage_test_rooms
 
 _MOTION = FactRef("motion.seen", LIVING)
 _DOOR = FactRef("door.open", BED)
@@ -62,8 +65,8 @@ def _failure(action, code, path, object_id=None, params=None):
 
 
 def _candidate(*rules, formulas=None, topology=True, person_plan=None, claims=(), shared=True):
-    rooms = stage_rooms(
-        (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
+    rooms = stage_test_rooms(
+        (Room("living", "living", "Living", 0), Room("bed", "bed", "Bedroom", 0)),
         ha_area_names={},
     )
     zones = stage_zones((Zone("ground", "Ground", frozenset({"living", "bed"})),), (), rooms=rooms)
@@ -74,7 +77,7 @@ def _candidate(*rules, formulas=None, topology=True, person_plan=None, claims=()
         zones=zones,
         topology=staged_topology,
     )
-    other_rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    other_rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     return stage_fusion_candidates(
         tuple(rules),
         sensors=sensors,
@@ -655,7 +658,15 @@ def test_every_fusion_payload_mutation_fails_typed_and_bound_to_its_edit():
         _apply(edit["payload"], pointer, name, value)
         tried += 1
         try:
-            stage_change_set(decode_change_set(request), _SNAPSHOT)
+            decoded = decode_change_set(request)
+            inventory, answers = room_inputs((Room("lab_room", "lab_room", "Lab Room", 0),))
+            decoded = replace(
+                decoded,
+                definitions=replace(
+                    decoded.definitions, inventory_snapshot=inventory, derivation_answers=answers
+                ),
+            )
+            stage_change_set(decoded, _SNAPSHOT)
         except StagingFailure as failure:
             identity = (failure.owner_layer, failure.object_kind, failure.object_id)
             assert identity == ("layer2", "fusion_rule", edit["object_id"]), (pointer, name)

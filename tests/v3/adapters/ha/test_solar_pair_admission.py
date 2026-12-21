@@ -42,7 +42,6 @@ from custom_components.heima.v3.runtime.producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
-from custom_components.heima.v3.runtime.registry_candidate import stage_registry_candidate
 from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
 from custom_components.heima.v3.runtime.state_producers import (
     FixedStateProducerRegistration,
@@ -51,6 +50,7 @@ from custom_components.heima.v3.runtime.state_producers import (
 )
 from tests.v3.support.registry_solar_candidate import definitions as _definitions
 from tests.v3.support.registry_solar_candidate import snapshot as _snapshot
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 WHEN = EvidenceInstant("2026-10-28T12:00:00.000000+00:00")
 REPORTED = datetime(2026, 10, 28, 12, tzinfo=UTC)
@@ -242,7 +242,7 @@ def _binding_setup(latitude=45.0):
     units = build_core_unit_conversion_registry(
         frozenset({"deg", "rad"}), (solar_angle_conversion(),)
     )
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "g1",
         _definitions(),
         snapshot,

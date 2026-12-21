@@ -4,20 +4,21 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.zone_staging import (
     Zone,
     ZoneRoleBinding,
     stage_zones,
 )
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 def _rooms():
-    return stage_rooms(
+    return stage_test_rooms(
         (
-            Room("living", None, "Living", 0),
-            Room("bed", None, "Bedroom", 1),
-            Room("garden", None, "Garden", 0, "exterior"),
+            Room("living", "living", "Living", 0),
+            Room("bed", "bed", "Bedroom", 1),
+            Room("garden", "garden", "Garden", 0, "exterior"),
         ),
         ha_area_names={},
     )

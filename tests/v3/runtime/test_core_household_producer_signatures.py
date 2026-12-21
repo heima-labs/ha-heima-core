@@ -23,7 +23,8 @@ from custom_components.heima.v3.runtime.person_producers import (
     derive_person_producers,
 )
 from custom_components.heima.v3.runtime.person_staging import Person, stage_persons
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
+from tests.v3.support.room_builders import stage_test_rooms
 
 HOUSE = Location("casa")
 GUEST = ("household.guest_stay", HOUSE)
@@ -39,7 +40,7 @@ def _staged(
     guest_source=True,
     absence_source=True,
 ):
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     sources = []
     ids = set()
     if guest_source:

@@ -24,7 +24,6 @@ from .registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
 )
-from .room_staging import Room
 from .sensor_staging import SensorDefinition
 from .staging_error import StagingFailure
 from .topology_staging import Opening
@@ -74,22 +73,6 @@ def _string(value: object, label: str, path: str | None = None) -> str:
     return value
 
 
-def room_from_edit(raw: object) -> Room:
-    edit = _record(raw, _EDIT_FIELDS, "Edit")
-    if (edit["owner_layer"], edit["object_kind"], edit["operation"]) != (
-        "layer2",
-        "room",
-        "add",
-    ):
-        raise StagingFailure("unsupported", None, "This validator accepts a Layer-2 Room add")
-    if edit["expected_fingerprint"] is not None:
-        raise StagingFailure("invalid_value", None, "A Room add has no expected fingerprint")
-    room = cast(Room, decode_layer2_definition("room", edit["payload"]))
-    if room.room_id != edit["object_id"]:
-        raise StagingFailure("conflict", "/room_id", "Room edit id differs from its definition")
-    return room
-
-
 def _opening(value: object) -> Opening:
     return cast(Opening, decode_layer2_definition("opening", value))
 
@@ -134,7 +117,6 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
             None,
             "Edited object is absent from the session change set",
         )
-    rooms: list[Room] = []
     zones: list[Zone] = []
     openings: list[Opening] = []
     sensors: list[SensorDefinition] = []
@@ -149,6 +131,14 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
     for raw_edit in raw_edits:
         try:
             edit = _record(raw_edit, _EDIT_FIELDS, "Edit")
+            if (
+                edit["owner_layer"] == "layer2"
+                and edit["object_kind"] == "room"
+                and edit["operation"] in ("add", "remove")
+            ):
+                raise StagingFailure(
+                    "conflict", "/object_kind", "A Room is derived from the HA snapshot"
+                )
             if (
                 edit["owner_layer"] not in ("layer2", "layer5", "layer6")
                 or edit["operation"] != "add"
@@ -183,8 +173,6 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
                         "invalid_type", None, "Layer-5 edit payload needs an object"
                     )
                 layer5_edits.append(edit)
-            elif kind == "room":
-                rooms.append(room_from_edit(raw_edit))
             elif kind == "actuator_defaults":
                 if object_id != "actuator_defaults":
                     raise StagingFailure(
@@ -272,7 +260,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
         raise order_failure.bind_edit(raw_edits[offending])
     digest = fingerprint_change_set(envelope)
     definitions = RegistryDefinitions(
-        tuple(rooms),
+        (),
         tuple(zones),
         (),
         tuple(openings),

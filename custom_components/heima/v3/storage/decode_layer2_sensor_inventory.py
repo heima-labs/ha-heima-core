@@ -56,7 +56,9 @@ def decode_layer2_sensor_inventory(
         }
         | ({"generated_stability"} if "generated_stability" in definition_fields else set())
         | ({"person_sources"} if "person_sources" in definition_fields else set())
-        | ({"actuator_defaults"} if "actuator_defaults" in definition_fields else set()),
+        | ({"actuator_defaults"} if "actuator_defaults" in definition_fields else set())
+        | ({"inventory_snapshot"} if "inventory_snapshot" in definition_fields else set())
+        | ({"derivation_answers"} if "derivation_answers" in definition_fields else set()),
     )
     raw_sensors = row["sensors"]
     if type(raw_sensors) is not list:
@@ -125,7 +127,9 @@ def archived_state_source_units(archive: Layer2DefinitionArchive) -> Mapping[str
         set(RegistryDefinitions.__dataclass_fields__)
         - (set() if "generated_stability" in definition_fields else {"generated_stability"})
         - (set() if "person_sources" in definition_fields else {"person_sources"})
-        - (set() if "actuator_defaults" in definition_fields else {"actuator_defaults"}),
+        - (set() if "actuator_defaults" in definition_fields else {"actuator_defaults"})
+        - (set() if "inventory_snapshot" in definition_fields else {"inventory_snapshot"})
+        - (set() if "derivation_answers" in definition_fields else {"derivation_answers"}),
     )
     units: dict[str, str] = {}
     for item in cast(list[object], row["sensors"]):

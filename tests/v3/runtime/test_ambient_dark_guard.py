@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.v3.support.room_builders import stage_test_registry_candidate
+
 pytestmark = pytest.mark.usefixtures("fast_room_exit")
 
 
@@ -48,7 +50,6 @@ from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from tests.v3.support import registry_solar_candidate as solar
 from tests.v3.support.active_cycle_writer import drain, run_cycle
 from tests.v3.support.first_start_builders import (
-    make_edit,
     routine_change_set,
     sample_states,
 )
@@ -99,19 +100,7 @@ def _dark_change_set(binding=None, *, extra=(), power=True, maximum=None):
 
 
 def _kitchen_edits():
-    room = make_edit(
-        "room",
-        "kitchen",
-        {
-            "room_id": "kitchen",
-            "ha_area_id": None,
-            "display_name": "Kitchen",
-            "floor": 0,
-            "enclosure": "interior",
-        },
-    )
     return (
-        room,
         _sensor("kitchen_lux", KITCHEN),
         _hysteresis("kitchen_dark", "kitchen_lux", KITCHEN),
     )
@@ -141,20 +130,22 @@ def _lux_states(**lux):
     return SimpleNamespace(get=items.get)
 
 
-def _stage(change_set):
+def _stage(change_set, *, area_names=None):
     from tests.v3.support.first_start_builders import (
         stage_first_start_change_set,
         stage_first_start_preview,
     )
 
     decoded = decode_change_set(change_set)
-    registry = stage_first_start_change_set(change_set, area_names={}, states=_lux_states())
+    registry = stage_first_start_change_set(
+        change_set, area_names=area_names or {}, states=_lux_states()
+    )
     return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
 
 
-def _staging_failure(change_set):
+def _staging_failure(change_set, *, area_names=None):
     with pytest.raises(StagingFailure) as caught:
-        _stage(change_set)
+        _stage(change_set, area_names=area_names)
     return caught.value.code, caught.value.field_path, caught.value.params
 
 
@@ -569,7 +560,7 @@ def test_ambient_dark_producer_requirements(strategy, source, unit, sensor_stage
 @pytest.mark.spec("CA4-192/S7")
 def test_other_room_dark_output_is_rejected():
     change_set = _dark_change_set(_dark_binding("kitchen_dark", KITCHEN), extra=_kitchen_edits())
-    assert _staging_failure(change_set) == (
+    assert _staging_failure(change_set, area_names={"living": "Living", "kitchen": "Kitchen"}) == (
         "invalid_value",
         "/bindings/0/canonical_binding/where",
         {},
@@ -1026,7 +1017,6 @@ def _zone_candidate():
     from custom_components.heima.v3.runtime.registry_candidate import (
         RegistryDefinitions,
         RegistryHASnapshot,
-        stage_registry_candidate,
     )
     from custom_components.heima.v3.runtime.room_staging import Room
     from custom_components.heima.v3.runtime.sensor_input_staging import (
@@ -1073,7 +1063,7 @@ def _zone_candidate():
         ground,
     )
     definitions = RegistryDefinitions(
-        rooms=(Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 1)),
+        rooms=(Room("living", "living", "Living", 0), Room("bed", "bed", "Bedroom", 1)),
         zones=(
             Zone("ground", "Ground", frozenset({"living"})),
             Zone("upper", "Upper", frozenset({"bed"})),
@@ -1088,7 +1078,7 @@ def _zone_candidate():
         guest_stay_defaults=GuestStayDefaults(("living",)),
     )
     snapshot = RegistryHASnapshot({}, (), frozenset(), frozenset(), {}, {"sensor.ground_lux": "lx"})
-    return stage_registry_candidate(
+    return stage_test_registry_candidate(
         "zone",
         definitions,
         snapshot,

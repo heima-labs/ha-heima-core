@@ -15,7 +15,6 @@ from custom_components.heima.v3.runtime.declared_context_staging import GuestSta
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.storage.read_composed_generation import (
@@ -30,11 +29,12 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from tests.v3.support.layer4_semantic_record import stage as _stage
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 
 def _candidate(name="Living"):
     definitions = RegistryDefinitions(
-        (Room("living", None, name, 0),),
+        (Room("living", "living", name, 0),),
         (),
         (),
         (),
@@ -46,7 +46,9 @@ def _candidate(name="Living"):
         GuestStayDefaults(("living",)),
     )
     snapshot = RegistryHASnapshot({}, (), frozenset(), frozenset(), {})
-    return stage_registry_candidate("layer2-g1", definitions, snapshot, core_channel_bindings=())
+    return stage_test_registry_candidate(
+        "layer2-g1", definitions, snapshot, core_channel_bindings=()
+    )
 
 
 def test_layer2_record_uses_exact_candidate_definition_and_rejects_tampering():

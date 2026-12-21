@@ -17,11 +17,12 @@ from custom_components.heima.v3.runtime.numeric_interpretation import (
     build_core_unit_conversion_registry,
 )
 from custom_components.heima.v3.runtime.read_binding_inventory import AttributeReadBinding
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_assessment import assess_sensor_reading
 from custom_components.heima.v3.runtime.sensor_staging import stage_sensor_candidates
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 NOW = datetime(2026, 10, 28, 12, tzinfo=UTC)
 
@@ -62,7 +63,7 @@ def test_core_sun_pair_has_exact_reserved_paths_claims_and_shared_conversion():
     assert elevation.sensor_input.unit_contract.conversion_ref == solar_angle_conversion().ref
     assert elevation.max_source_age == azimuth.max_source_age
     assert elevation.max_source_age.seconds == 1800
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     staged = stage_sensor_candidates(
         (elevation, azimuth),
         rooms=rooms,

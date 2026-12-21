@@ -26,10 +26,11 @@ from custom_components.heima.v3.runtime.manual_origin_classifier import (
     EdgeContext,
     classify_manual_origin,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 @given(st.sampled_from(("ha_light_v1", "ha_switch_v1")), st.booleans())
@@ -102,7 +103,7 @@ def test_switch_delay_respects_shared_positive_sixty_minute_bound(seconds, accep
     [("light.lamp", "ha_switch_v1"), ("switch.lamp", "ha_light_v1")],
 )
 def test_crossed_domain_and_adapter_rejects_at_channel_path(entity_id, adapter_id):
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     actuator = ActuatorDefinition(
         "lamp",
         entity_id,
@@ -122,7 +123,7 @@ def test_crossed_domain_and_adapter_rejects_at_channel_path(entity_id, adapter_i
 
 
 def test_switch_without_light_channel_stages_as_inventory_only():
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     actuator = ActuatorDefinition("plug", "switch.plug", Location("room", room_id="living"))
     candidate = stage_actuators(
         (actuator,),

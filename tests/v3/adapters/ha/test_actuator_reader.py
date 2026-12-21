@@ -26,7 +26,7 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     CoreChannelBinding,
     stage_actuators,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
 from tests.v3.support.actuator_observation_cycle import (
@@ -38,6 +38,7 @@ from tests.v3.support.actuator_observation_cycle import (
 from tests.v3.support.actuator_observation_cycle import (
     setup as _setup,
 )
+from tests.v3.support.room_builders import stage_test_rooms
 
 _UNKNOWN = VerifiedObservationOrigin("unknown", "none")
 
@@ -59,7 +60,7 @@ class _States:
 
 
 def _inventory():
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     return stage_actuators(
         (
@@ -205,7 +206,7 @@ async def test_core_light_unknown_breaks_observation_and_other_state_rejects(tmp
 @pytest.mark.spec("CA4-197/S13")
 @pytest.mark.asyncio
 async def test_switch_unavailable_breaks_observation_in_shared_light_state_reader(tmp_path):
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     inventory = stage_actuators(
         (
             ActuatorDefinition(

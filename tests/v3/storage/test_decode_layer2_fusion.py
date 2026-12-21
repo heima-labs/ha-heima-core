@@ -29,9 +29,8 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
@@ -49,6 +48,7 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate, stage_test_rooms
 
 ROOM = Location("room", room_id="living")
 HOUSE = Location("casa")
@@ -71,10 +71,10 @@ def _archive(strategy):
         else Window(2)
     )
     rule = FusionRule("activity", (REF,), strategy, "activity.visible", where, stability)
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),
@@ -106,7 +106,7 @@ def _archive(strategy):
 def test_nonformula_fusion_restages_with_same_semantics(strategy):
     archive, original = _archive(strategy)
     decoded = decode_layer2_nonformula_fusions(archive)
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     sensors = stage_sensor_candidates(
         original.sensors.sensors,

@@ -94,88 +94,28 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     runtime = SimpleNamespace(stored_composition=None, active_composition=None)
     preview_websocket.register_preview_websocket(hass, runtime)
     admin = _Connection()
-    await api.handler(hass, admin, {"id": 1, "change_set": _room_change_set()})
+    await api.handler(
+        hass, admin, {"id": 1, "change_set": {"base_composed_generation_id": None, "edits": []}}
+    )
     result = admin.results[0][1]
     assert result["errors"] == []
     assert result["warnings"] == []
     assert result["base_composed_generation_id"] is None
     assert len(result["impact"]["candidate_layers"]) == 5
     assert len(result["impact_fingerprint"]) == 64
-    assert {"field_path": "/floor", "old": None, "new": 0} in result["changes"][0]["fields"]
+    assert result["changes"] == []
 
-    invalid = _room_change_set()
-    invalid["edits"][0]["payload"]["floor"] = True
-    await api.handler(hass, admin, {"id": 3, "change_set": invalid})
-    assert admin.results[1] == (
-        3,
-        {
-            "changes": [],
-            "warnings": [],
-            "errors": [
-                {
-                    "owner_layer": "layer2",
-                    "object_kind": "room",
-                    "object_id": "living",
-                    "field_path": "/floor",
-                    "code": "invalid_type",
-                    "params": {},
-                }
-            ],
-        },
-    )
-
-    two_rooms = _room_change_set()
-    other = _room_change_set()["edits"][0]
-    other["object_id"] = "study"
-    other["payload"]["room_id"] = "study"
-    other["payload"]["display_name"] = "Study"
-    other["payload"]["floor"] = True
-    two_rooms["edits"].append(other)
-    await api.handler(hass, admin, {"id": 4, "change_set": two_rooms})
-    assert admin.results[2][1]["errors"][0]["object_id"] == "study"
-    assert [change["object_id"] for change in admin.results[2][1]["changes"]] == ["living"]
-
-    two_rooms["edits"][0]["payload"]["floor"] = True
-    await api.handler(hass, admin, {"id": 6, "change_set": two_rooms})
-    assert admin.results[3][1] == {
-        "changes": [],
-        "warnings": [],
-        "errors": [
-            {
-                "owner_layer": "layer2",
-                "object_kind": "room",
-                "object_id": "living",
-                "field_path": "/floor",
-                "code": "invalid_type",
-                "params": {},
-            },
-            {
-                "owner_layer": "layer2",
-                "object_kind": "room",
-                "object_id": "study",
-                "field_path": "/floor",
-                "code": "invalid_type",
-                "params": {},
-            },
-        ],
-    }
-    two_rooms["edits"][0]["payload"]["floor"] = 0
-
-    other["payload"]["floor"] = 0
-    other["payload"]["ha_area_id"] = "missing"
-    other["payload"]["display_name"] = None
-    await api.handler(hass, admin, {"id": 5, "change_set": two_rooms})
-    assert admin.results[4][1]["errors"] == [
+    await api.handler(hass, admin, {"id": 3, "change_set": _room_change_set()})
+    assert admin.results[1][1]["errors"] == [
         {
             "owner_layer": "layer2",
             "object_kind": "room",
-            "object_id": "study",
-            "field_path": "/ha_area_id",
-            "code": "unknown_reference",
-            "params": {"reference_kind": "ha_area"},
+            "object_id": "living",
+            "field_path": "/object_kind",
+            "code": "conflict",
+            "params": {},
         }
     ]
-    assert [change["object_id"] for change in admin.results[4][1]["changes"]] == ["living"]
 
     user = _Connection(admin=False)
     await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})

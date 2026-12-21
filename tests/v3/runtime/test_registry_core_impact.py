@@ -15,7 +15,6 @@ from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.registry_impact import (
     compare_layer2_candidates,
@@ -25,13 +24,14 @@ from custom_components.heima.v3.runtime.registry_producer_signatures import (
     registry_producer_signatures,
 )
 from custom_components.heima.v3.runtime.room_staging import Room
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 HOUSE = Location("casa")
 
 
 def _stage(*, guest_keywords=("ospiti",), guest_rooms=("living",), tracked=False):
     definitions = RegistryDefinitions(
-        rooms=(Room("living", None, "Living", 0),),
+        rooms=(Room("living", "living", "Living", 0),),
         zones=(),
         zone_roles=(),
         openings=(),
@@ -53,7 +53,7 @@ def _stage(*, guest_keywords=("ospiti",), guest_rooms=("living",), tracked=False
         frozenset({"calendar.home"}),
         {},
     )
-    return stage_registry_candidate("g1", definitions, snapshot, core_channel_bindings=())
+    return stage_test_registry_candidate("g1", definitions, snapshot, core_channel_bindings=())
 
 
 def test_core_claim_signatures_are_available_to_exact_consumers():

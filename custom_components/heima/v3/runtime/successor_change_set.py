@@ -7,6 +7,7 @@ from typing import cast
 from ..storage.decode_layer2_actuator import decode_layer2_actuator_definitions
 from ..storage.decode_layer2_context import decode_layer2_context_definitions
 from ..storage.decode_layer2_fusion import decode_layer2_fusions, decode_layer2_generated_stability
+from ..storage.decode_layer2_inventory import decode_layer2_inventory
 from ..storage.decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from ..storage.decode_layer2_spatial import decode_layer2_spatial_definitions
 from ..storage.layer2_definition_archive import read_layer2_definition_archive
@@ -22,10 +23,10 @@ from .change_set_staging import (
     _sensor,
     _zone,
     fingerprint_change_set,
-    room_from_edit,
 )
 from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fusion_staging import Stability, generated_stability_default, is_core_generated_fusion_id
+from .ha_inventory_snapshot import DerivationAnswer, DerivationKey
 from .layer2_definition_json import decode_layer2_definition, encode_layer2_definition
 from .layer5_definition_json import encode_layer5_definition
 from .layer6_recipient_staging import decode_recipient, recipient_definitions
@@ -34,6 +35,7 @@ from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
+from .room_staging import Room, stage_rooms
 from .staging_error import StagingFailure, StaleChangeSetBase
 
 
@@ -89,6 +91,7 @@ def decode_successor_change_set(
         )
     archive = read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
     spatial = decode_layer2_spatial_definitions(archive)
+    inventory_snapshot = decode_layer2_inventory(archive)
     context = decode_layer2_context_definitions(archive)
     sensors = decode_layer2_sensor_inventory(
         archive,
@@ -106,6 +109,7 @@ def decode_successor_change_set(
     actuators = decode_layer2_actuator_definitions(archive)
     actuator_defaults = context.actuator_defaults
     rooms_by_id = {room.room_id: room for room in spatial.rooms}
+    answers_by_key = {answer.key: answer for answer in inventory_snapshot.answers}
     zones_by_id = {zone.zone_id: zone for zone in spatial.zones}
     openings_by_id = {opening.opening_id: opening for opening in spatial.openings}
     sensors_by_id = {sensor.sensor_id: sensor for sensor in sensors.sensors}
@@ -176,6 +180,54 @@ def decode_successor_change_set(
                 "unsupported", "/operation", "Only a Reaction supports rename"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
+        if layer == "layer2" and kind == "room":
+            if operation in ("add", "remove"):
+                raise StagingFailure(
+                    "conflict", "/object_kind", "A Room is derived from the HA snapshot"
+                ).bind_edit(raw)
+            previous_room = rooms_by_id.get(object_id)
+            if previous_room is None:
+                raise StagingFailure("unknown_reference", "/object_id", "Room is absent").bind_edit(
+                    raw
+                )
+            if raw["expected_fingerprint"] != object_definition_fingerprint("room", previous_room):
+                raise StagingFailure(
+                    "conflict", "/expected_fingerprint", "Room definition fingerprint is stale"
+                ).bind_edit(raw)
+            try:
+                replacement_room = cast(Room, decode_layer2_definition("room", raw["payload"]))
+            except StagingFailure as failure:
+                raise failure.bind_edit(raw) from failure
+            before_room = encode_layer2_definition("room", previous_room)
+            after_room = encode_layer2_definition("room", replacement_room)
+            for field in before_room:
+                if (
+                    field not in ("display_name", "floor", "enclosure")
+                    and before_room[field] != after_room[field]
+                ):
+                    raise StagingFailure(
+                        "unsupported",
+                        "/" + field,
+                        "Only Room presentation and placement are editable",
+                    ).bind_edit(raw)
+            default_room = stage_rooms(
+                (previous_room,), inventory=inventory_snapshot.snapshot
+            ).by_id[object_id]
+            key = DerivationKey("ha_area", previous_room.ha_area_id)
+            answer_values = {
+                "/" + field: after_room[field]
+                for field in ("display_name", "floor", "enclosure")
+                if after_room[field] != getattr(default_room, field)
+            }
+            if answer_values:
+                answers_by_key[key] = DerivationAnswer(
+                    key, cast(dict[str, str | int | None], answer_values)
+                )
+            else:
+                answers_by_key.pop(key, None)
+            rooms_by_id[object_id] = replacement_room
+            changes.append(object_diff(layer, kind, object_id, operation, before_room, after_room))
+            continue
         if kind == "actuator_defaults":
             if object_id != "actuator_defaults":
                 raise StagingFailure(
@@ -393,7 +445,6 @@ def decode_successor_change_set(
         inventory = cast(
             dict[str, object],
             {
-                "room": rooms_by_id,
                 "zone": zones_by_id,
                 "opening": openings_by_id,
                 "sensor": sensors_by_id,
@@ -425,21 +476,15 @@ def decode_successor_change_set(
             ).bind_edit(raw)
         if operation in ("add", "replace"):
             try:
-                if kind == "room":
-                    replacement = room_from_edit(
-                        {**raw, "operation": "add", "expected_fingerprint": None}
-                    )
-                else:
-                    replacement = {
-                        "zone": _zone,
-                        "opening": _opening,
-                        "sensor": _sensor,
-                        "fusion_rule": _physical_fusion,
-                        "actuator": _actuator,
-                        "person": _person,
-                    }[kind](raw["payload"])
+                replacement = {
+                    "zone": _zone,
+                    "opening": _opening,
+                    "sensor": _sensor,
+                    "fusion_rule": _physical_fusion,
+                    "actuator": _actuator,
+                    "person": _person,
+                }[kind](raw["payload"])
                 id_field = {
-                    "room": "room_id",
                     "zone": "zone_id",
                     "opening": "opening_id",
                     "sensor": "sensor_id",
@@ -521,6 +566,13 @@ def decode_successor_change_set(
             )
         ),
         actuator_defaults,
+        inventory_snapshot.snapshot,
+        tuple(
+            sorted(
+                answers_by_key.values(),
+                key=lambda answer: (answer.key.source, answer.key.source_id),
+            )
+        ),
     )
     digest = fingerprint_change_set(change_set)
     return DecodedChangeSet(

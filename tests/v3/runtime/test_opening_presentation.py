@@ -18,8 +18,9 @@ from custom_components.heima.v3.runtime.opening_presentation import (
     opening_translated_prefix,
     render_opening_name,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 @pytest.mark.parametrize(
@@ -36,7 +37,7 @@ def test_panel_opening_labels_match_staging_tables(locale, types, orientations):
 
 
 def _room(*, name=None, area_name="Kitchen"):
-    return stage_rooms(
+    return stage_test_rooms(
         (Room("kitchen", "area-kitchen", name, 0),), ha_area_names={"area-kitchen": area_name}
     )
 

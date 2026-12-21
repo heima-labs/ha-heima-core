@@ -224,7 +224,7 @@ def test_pending_routine_needs_follow_pending_sensor_and_actuator():
     change_set = routine_change_set()
     decoded = decode_change_set(change_set)
     generation = SuggestionGeneration(
-        decoded.definitions.rooms,
+        (Room("living", "living", "Living", 0),),
         decoded.definitions.zones,
         decoded.definitions.persons,
         decoded.definitions.sensors,
@@ -249,7 +249,7 @@ def test_pending_routine_needs_follow_pending_sensor_and_actuator():
 def _pending_routine_needs(change_set):
     decoded = decode_change_set(change_set)
     generation = SuggestionGeneration(
-        decoded.definitions.rooms,
+        (Room("living", "living", "Living", 0),),
         decoded.definitions.zones,
         decoded.definitions.persons,
         decoded.definitions.sensors,
@@ -385,7 +385,7 @@ def test_pending_reaction_filters_subject_and_keeps_each_matching_add():
     second["object_id"] = "second"
     second["payload"]["subject"]["room_id"] = "other"
     generation = SuggestionGeneration(
-        rooms=(Room("living", None, "Living", 0), Room("other", None, "Other", 0))
+        rooms=(Room("living", "living", "Living", 0), Room("other", "other", "Other", 0))
     )
     _, staged = _needs(generation, _snapshot(), "living", (second, first))
     assert [item["reaction_id"] for item in staged] == ["living_lights"]
@@ -552,7 +552,7 @@ def test_preset_guard_bindings_follow_member_variant_and_unique_casa_producer():
         casa,
         "external.solar_elevation",
     )
-    room = Room("living", None, "Living", 0)
+    room = Room("living", "living", "Living", 0)
     light = ActuatorDefinition(
         "lamp",
         "light.lamp",
@@ -613,7 +613,7 @@ def test_vacancy_draft_stages_as_ordinary_notification_only_reaction():
     change_set = routine_change_set(power=False)
     decoded = decode_change_set(change_set)
     generation = SuggestionGeneration(
-        decoded.definitions.rooms,
+        (Room("living", "living", "Living", 0),),
         decoded.definitions.zones,
         decoded.definitions.persons,
         decoded.definitions.sensors,

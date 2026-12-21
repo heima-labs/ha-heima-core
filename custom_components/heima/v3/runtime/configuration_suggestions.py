@@ -258,7 +258,7 @@ def compute_configuration_suggestions(
 
     rooms_by_floor: dict[int, set[str]] = {}
     for room in generation.rooms:
-        if room.enclosure == "interior":
+        if room.enclosure == "interior" and room.floor is not None:
             rooms_by_floor.setdefault(room.floor, set()).add(room.room_id)
     for level, floor_members in sorted(rooms_by_floor.items()):
         if len(floor_members) < 2:

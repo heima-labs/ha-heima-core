@@ -172,6 +172,9 @@ def classify_bootstrap_impacts(
             continue
         definition = cast(dict[str, object], profile["definition"])
         profile_causes: list[tuple[ImpactClassification, str]] = []
+        subject = _location(definition["subject"])
+        if subject.scope == "room" and subject.room_id not in registry.rooms.by_id:
+            profile_causes.append(("breaking", "subject room missing"))
         for binding in cast(list[dict[str, object]], definition["bindings"]):
             if binding["capability_id"] == "occupancy":
                 result = classify_semantic(

@@ -13,6 +13,7 @@ from ..runtime.registry_candidate import (
 from .decode_layer2_actuator import decode_layer2_actuator_definitions
 from .decode_layer2_context import decode_layer2_context_definitions
 from .decode_layer2_fusion import decode_layer2_fusions, decode_layer2_generated_stability
+from .decode_layer2_inventory import decode_layer2_inventory
 from .decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from .decode_layer2_spatial import decode_layer2_spatial_definitions
 from .layer2_definition_archive import Layer2DefinitionArchive
@@ -62,6 +63,27 @@ def stage_supported_layer2_archive(
     formulas: CoreFormulaRegistry | None = None,
 ) -> RegistryCandidate:
     """Stage archived declarations with the current core, including code upgrades."""
+    definitions = decode_supported_layer2_definitions(
+        archive, snapshot, unit_registry=unit_registry
+    )
+    return stage_registry_candidate(
+        archive.ref.generation_id,
+        definitions,
+        snapshot,
+        core_channel_bindings=core_channel_bindings,
+        formulas=formulas,
+        core_unit_registry=unit_registry,
+        bootstrap=True,
+    )
+
+
+def decode_supported_layer2_definitions(
+    archive: Layer2DefinitionArchive,
+    snapshot: RegistryHASnapshot,
+    *,
+    unit_registry: CoreUnitConversionRegistry | None = None,
+) -> RegistryDefinitions:
+    """Decode the declarations used by restart and system reconciliation."""
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
     sensors = decode_layer2_sensor_inventory(
@@ -71,7 +93,8 @@ def stage_supported_layer2_archive(
     )
     fusions = decode_layer2_fusions(archive)
     actuators = decode_layer2_actuator_definitions(archive)
-    definitions = RegistryDefinitions(
+    inventory = decode_layer2_inventory(archive)
+    return RegistryDefinitions(
         spatial.rooms,
         spatial.zones,
         spatial.zone_roles,
@@ -85,14 +108,6 @@ def stage_supported_layer2_archive(
         decode_layer2_generated_stability(archive),
         context.person_sources,
         context.actuator_defaults,
+        inventory.snapshot,
+        inventory.answers,
     )
-    candidate = stage_registry_candidate(
-        archive.ref.generation_id,
-        definitions,
-        snapshot,
-        core_channel_bindings=core_channel_bindings,
-        formulas=formulas,
-        core_unit_registry=unit_registry,
-        bootstrap=True,
-    )
-    return candidate

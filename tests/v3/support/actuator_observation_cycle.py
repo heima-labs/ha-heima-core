@@ -46,7 +46,7 @@ from custom_components.heima.v3.runtime.queue_loss import (
     GLOBAL_LOSS_RESERVE_BYTES,
     LossStreamBinding,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.state_acceptance import (
     StateAcceptanceCoordinator,
 )
@@ -68,6 +68,7 @@ from custom_components.heima.v3.storage.sqlite_transactions import (
     SQLiteTransactionWriter,
 )
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
+from tests.v3.support.room_builders import stage_test_rooms
 
 FLOOR = EvidenceInstant("2026-10-27T12:00:00.000000+00:00")
 
@@ -101,7 +102,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
     with sqlite3.connect(path) as connection:
         connection.execute("BEGIN")
         prepare_cycle_batch_schema(connection)
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     actuators = stage_actuators(
         (

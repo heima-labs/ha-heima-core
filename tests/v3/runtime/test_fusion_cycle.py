@@ -36,7 +36,7 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
@@ -52,6 +52,7 @@ from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.runtime.timing_clock import ClockSample, TimingClock
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 WHERE = Location("casa")
 WHEN = "2026-10-23T12:00:00.000000+00:00"
@@ -90,7 +91,7 @@ def _setup(
     missing_output=False,
     generation_id="g",
 ):
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     sensor = SensorDefinition(
         stage_sensor_input(

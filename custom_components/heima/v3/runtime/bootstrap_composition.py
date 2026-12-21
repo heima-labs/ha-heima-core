@@ -13,6 +13,7 @@ from ..storage.decode_layer2_context import decode_layer2_context_definitions
 from ..storage.drop_layer2_archive_object import drop_layer2_archive_object
 from ..storage.empty_layer_generation import restage_empty_layer_generation
 from ..storage.layer2_definition_archive import Layer2DefinitionArchive
+from ..storage.migrate_legacy_room_archive import migrate_legacy_room_archive
 from ..storage.read_composed_generation import UnvalidatedComposition
 from ..storage.restage_supported_layer2_archive import stage_supported_layer2_archive
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
@@ -58,7 +59,10 @@ async def restage_bootstrap_composition(
             _LOGGER.warning("Heima V3 Person diagnostics: ha_user_link_changed %s", person_id)
         if person.ha_user_id is not None and person.ha_user_id not in snapshot.user_ids:
             _LOGGER.warning("Heima V3 Person diagnostics: ha_user_absent %s", person_id)
-    working_archive = archive
+    working_archive, missing_area_objects = migrate_legacy_room_archive(archive)
+    rejected.extend(
+        (kind, object_id, "unknown_reference") for kind, object_id in missing_area_objects
+    )
     while True:
         try:
             registry = stage_layer2(

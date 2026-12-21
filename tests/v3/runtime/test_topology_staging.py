@@ -4,17 +4,18 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 def _rooms():
-    return stage_rooms(
+    return stage_test_rooms(
         (
-            Room("inside", None, "Inside", 0),
-            Room("upstairs", None, "Upstairs", 1),
-            Room("garage", None, "Garage", 0),
-            Room("garden", None, "Garden", 0, "exterior"),
+            Room("inside", "inside", "Inside", 0),
+            Room("upstairs", "upstairs", "Upstairs", 1),
+            Room("garage", "garage", "Garage", 0),
+            Room("garden", "garden", "Garden", 0, "exterior"),
         ),
         ha_area_names={},
     )
@@ -100,7 +101,9 @@ def test_same_composed_opening_ref_collides_independent_of_live_room_name():
         Opening("b", "inside", "window", "north"),
     )
     for area_name in ("Kitchen", "Cucina"):
-        rooms = stage_rooms((Room("inside", "area", None, 0),), ha_area_names={"area": area_name})
+        rooms = stage_test_rooms(
+            (Room("inside", "area", None, 0),), ha_area_names={"area": area_name}
+        )
         with pytest.raises(ValueError, match="Duplicate composed Opening"):
             stage_topology(openings, rooms=rooms)
     assert len(stage_topology((openings[0],), rooms=_rooms()).openings) == 1

@@ -33,6 +33,7 @@ from .fusion_staging import (
     Stability,
     stage_fusion_candidates,
 )
+from .ha_inventory_snapshot import DerivationAnswer, HaInventorySnapshot
 from .numeric_interpretation import CoreUnitConversionRegistry
 from .person_producers import (
     HAPersonSource,
@@ -75,6 +76,8 @@ class RegistryDefinitions:
     generated_stability: Mapping[str, Stability] = dataclass_field(default_factory=dict)
     person_sources: tuple[HAPersonSource, ...] = ()
     actuator_defaults: ActuatorDefaults | None = None
+    inventory_snapshot: HaInventorySnapshot = dataclass_field(default_factory=HaInventorySnapshot)
+    derivation_answers: tuple[DerivationAnswer, ...] = ()
 
 
 _SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
@@ -138,7 +141,11 @@ def stage_registry_candidate(
         type(rule) is FusionRule and rule.produces in context_types for rule in definitions.fusions
     ):
         raise StagingFailure("unsupported", None, "Declared household context is core-derived")
-    rooms = stage_rooms(definitions.rooms, ha_area_names=snapshot.area_names)
+    rooms = stage_rooms(
+        definitions.rooms,
+        inventory=definitions.inventory_snapshot,
+        answers=definitions.derivation_answers,
+    )
     zones = stage_zones(definitions.zones, definitions.zone_roles, rooms=rooms)
     topology = stage_topology(definitions.openings, rooms=rooms)
     persons = stage_persons(
@@ -287,6 +294,7 @@ def stage_registry_candidate(
     encoded, fingerprint = canonical_registry_definition(
         replace(
             definitions,
+            rooms=rooms.rooms,
             generated_stability=retained_stability,
             person_sources=selected_sources,
         ),

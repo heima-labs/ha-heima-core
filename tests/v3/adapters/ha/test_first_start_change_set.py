@@ -905,18 +905,10 @@ def test_r2b_candidate_dependent_controls(case, kind, code, path, params):
 
         action = stage_without_claim
     elif case == "profile_subject":
-        room = copy.deepcopy(_routine_edit(request, "room"))
-        room["object_id"] = "other"
-        room["payload"]["room_id"] = "other"
-        room["payload"]["display_name"] = "Other"
-        request["edits"].append(room)
-        request["edits"].sort(
-            key=lambda edit: (
-                edit["owner_layer"],
-                edit["object_kind"],
-                edit["object_id"],
-            )
-        )
+
+        def action(request):
+            return stage_routine(request, area_names={"living": "Living", "other": "Other"})
+
         _routine_edit(request, "guard_profile")["payload"]["subject"]["room_id"] = "other"
     elif case == "trigger_where":
         _routine_edit(request, "reaction")["payload"]["canonical_descriptor_configuration"][

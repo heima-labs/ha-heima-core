@@ -39,7 +39,7 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
@@ -48,6 +48,7 @@ from custom_components.heima.v3.runtime.sensor_staging import (
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import Zone, stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 LIVING = Location("room", room_id="living")
 BED = Location("room", room_id="bed")
@@ -74,8 +75,8 @@ def _stage(
     zone_room_ids=frozenset({"living", "bed"}),
     openings=(),
 ):
-    rooms = stage_rooms(
-        (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
+    rooms = stage_test_rooms(
+        (Room("living", "living", "Living", 0), Room("bed", "bed", "Bedroom", 0)),
         ha_area_names={},
     )
     zones = stage_zones((Zone("ground", "Ground", zone_room_ids),), (), rooms=rooms)

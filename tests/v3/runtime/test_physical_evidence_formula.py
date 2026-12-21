@@ -41,13 +41,14 @@ from custom_components.heima.v3.runtime.physical_evidence_formula import (
     validate_physical_evidence_binding,
 )
 from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
+from tests.v3.support.room_builders import stage_test_rooms
 
 _ROOM = Location("room", room_id="living")
 _CASA = Location("casa")
-_ROOMS = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+_ROOMS = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
 _TOPOLOGY = freeze_formula_topology(stage_topology((), rooms=_ROOMS))
 
 

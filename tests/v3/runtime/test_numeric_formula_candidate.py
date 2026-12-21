@@ -32,7 +32,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
@@ -48,6 +47,7 @@ from custom_components.heima.v3.storage.restage_supported_layer2_archive import 
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 ROOM = Location("room", room_id="living")
 HOUSE = Location("casa")
@@ -107,10 +107,10 @@ def _candidate(outdoor_unit="°C", source_unit="°C", missing_self=False):
     formulas = CoreFormulaRegistry()
     register_core_numeric_formulas(formulas)
     formulas.freeze()
-    return stage_registry_candidate(
+    return stage_test_registry_candidate(
         "numeric-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),

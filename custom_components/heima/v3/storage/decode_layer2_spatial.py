@@ -67,7 +67,7 @@ def decode_layer2_spatial_definitions(
     rooms = tuple(
         Room(
             room_id=cast(str, row["room_id"]),
-            ha_area_id=cast(str | None, row["ha_area_id"]),
+            ha_area_id=cast(str, row["ha_area_id"]),
             display_name=cast(str | None, row["display_name"]),
             floor=cast(int, row["floor"]),
             enclosure=cast(Literal["interior", "exterior"], row["enclosure"]),

@@ -119,8 +119,8 @@ def test_room_and_casa_inputs_are_ordered_and_bound():
     candidate = stage(
         definitions(
             rooms=(
-                Room("living", None, "Living", 0),
-                Room("garden", None, "Garden", 0, "exterior"),
+                Room("living", "living", "Living", 0),
+                Room("garden", "garden", "Garden", 0, "exterior"),
             ),
             sensors=(
                 _sensor("living_pir", LIVING),
@@ -208,8 +208,8 @@ def _house():
     candidate = stage(
         definitions(
             rooms=(
-                Room("living", None, "Living", 0),
-                Room("garden", None, "Garden", 0, "exterior"),
+                Room("living", "living", "Living", 0),
+                Room("garden", "garden", "Garden", 0, "exterior"),
             ),
             sensors=(
                 _sensor("living_pir", LIVING),

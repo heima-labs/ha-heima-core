@@ -52,7 +52,6 @@ from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
 from custom_components.heima.v3.runtime.change_set_staging import (
-    decode_change_set,
     fingerprint_change_set,
     stage_change_set,
 )
@@ -115,6 +114,7 @@ from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
 from custom_components.heima.v3.storage.writer_host import TransactionResult
 from tests.v3.support.active_cycle_writer import drain, run_cycle, settle_writes
 from tests.v3.support.first_start_builders import (
+    decode_first_start_with_rooms,
     make_change_set,
     physical_room_and_casa_change_set,
     physical_room_change_set,
@@ -929,7 +929,7 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
     runtime = await start_ha_runtime(path)
     states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(make_change_set())
+    decoded = decode_first_start_with_rooms(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "terminal_fusion",
@@ -1196,7 +1196,7 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
     states.get = lambda entity_id: (
         new_state if entity_id == "binary_sensor.new_motion" else old_get(entity_id)
     )
-    decoded = decode_change_set(make_change_set())
+    decoded = decode_first_start_with_rooms(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "swap_fusion",
@@ -1418,7 +1418,7 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
     runtime = await start_ha_runtime(path)
     states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(make_change_set())
+    decoded = decode_first_start_with_rooms(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "swap_fusion",
@@ -2487,7 +2487,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
     runtime = await start_ha_runtime(path)
     states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(make_change_set())
+    decoded = decode_first_start_with_rooms(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "motion_copy",
@@ -2579,7 +2579,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monk
     runtime = await start_ha_runtime(path)
     states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(make_change_set())
+    decoded = decode_first_start_with_rooms(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "motion_dwell",
@@ -3150,7 +3150,7 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
     runtime = await start_ha_runtime(path)
     states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(make_change_set())
+    decoded = decode_first_start_with_rooms(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "motion_copy",

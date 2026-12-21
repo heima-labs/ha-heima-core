@@ -13,7 +13,6 @@ from custom_components.heima.v3.runtime.declared_context_staging import GuestSta
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     canonical_registry_definition,
@@ -29,13 +28,14 @@ from custom_components.heima.v3.storage.restage_supported_layer2_archive import 
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 SNAPSHOT = RegistryHASnapshot({}, (), frozenset(), frozenset(), {})
 
 
 def _definitions(room_name="Living"):
     return RegistryDefinitions(
-        (Room("living", None, room_name, 0),),
+        (Room("living", "living", room_name, 0),),
         (),
         (),
         (),
@@ -49,7 +49,7 @@ def _definitions(room_name="Living"):
 
 
 def _candidate(room_name="Living"):
-    return stage_registry_candidate(
+    return stage_test_registry_candidate(
         "g1",
         _definitions(room_name),
         SNAPSHOT,

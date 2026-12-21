@@ -168,18 +168,15 @@ def test_last_room_sensor_removal_drops_override():
 @pytest.mark.spec("CA4-203/S8")
 @pytest.mark.spec("CA4-194/S13")
 def test_casa_rule_accepts_stability_override():
-    active, source = successor_base()
+    active, _ = successor_base()
     edit = _edit(active, "casa_occupancy")
     edit["payload"]["stability"]["to_false"] = None
     edit["payload"]["stability"]["unavailable_grace"] = {"seconds": 30}
     edited = _preview(_decode(active, edit))
-    room = deepcopy(next(item for item in source["edits"] if item["object_kind"] == "room"))
-    room["object_id"] = room["payload"]["room_id"] = "kitchen"
-    room["payload"]["display_name"] = "Kitchen"
     sensor_payload = encode_layer2_definition("sensor", active.registry.sensors.by_id["motion"])
     sensor_payload["sensor_id"] = "kitchen_motion"
     sensor_payload["binding"]["entity_id"] = "binary_sensor.casa_motion"
-    sensor_payload["where"]["room_id"] = "kitchen"
+    sensor_payload["where"]["room_id"] = "living"
     sensor_payload["fact_type"] = "occupancy.evidence.motion.kitchen_motion"
     sensor_payload["correlation_group"] = "kitchen_motion"
     sensor = {
@@ -192,11 +189,11 @@ def test_casa_rule_accepts_stability_override():
     }
     request = {
         "base_composed_generation_id": edited.producers.manifest.composed_generation_id,
-        "edits": [room, sensor],
+        "edits": [sensor],
     }
     candidate = stage_decoded_change_set(decode_successor_change_set(request, edited))
     assert candidate.fusions.by_id["casa_occupancy"].stability.unavailable_grace.seconds == 30
-    assert len(candidate.fusions.by_id["casa_occupancy"].inputs) == 2
+    assert len(candidate.fusions.by_id["casa_occupancy"].inputs) == 1
 
 
 @pytest.mark.spec("CA4-203/S11")

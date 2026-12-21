@@ -107,7 +107,7 @@ def test_system_health_event_has_one_exact_casa_source():
 @given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=12))
 def test_system_health_declaration_is_independent_of_room_identity(room_id):
     definitions = _definitions(
-        rooms=(Room(room_id, None, "Room", 0),),
+        rooms=(Room(room_id, room_id, "Room", 0),),
         guest_stay_defaults=GuestStayDefaults((room_id,)),
     )
     candidate = _stage(definitions)

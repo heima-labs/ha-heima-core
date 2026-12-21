@@ -36,7 +36,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
@@ -51,6 +50,7 @@ from custom_components.heima.v3.storage.restage_supported_layer2_archive import 
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 CORE = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
 SNAPSHOT = RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
@@ -58,6 +58,10 @@ HOUSE = Location("casa")
 
 
 def _archive(policy="reconcile", defaults=None):
+    from tests.v3.support.room_builders import room_inputs
+
+    rooms = (Room("living", "living", "Living", 0),)
+    inventory, answers = room_inputs(rooms)
     sensor = SensorDefinition(
         stage_sensor_input(
             StagedSensorRead("power", StateReadBinding("binary_sensor.power")),
@@ -77,10 +81,10 @@ def _archive(policy="reconcile", defaults=None):
         channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
         power_recovery_policy=policy,
     )
-    original = stage_registry_candidate(
+    original = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            rooms,
             (),
             (),
             (),
@@ -91,6 +95,8 @@ def _archive(policy="reconcile", defaults=None):
             (),
             GuestStayDefaults(("living",)),
             actuator_defaults=defaults,
+            inventory_snapshot=inventory,
+            derivation_answers=answers,
         ),
         SNAPSHOT,
         core_channel_bindings=(CORE,),
@@ -179,8 +185,12 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
         recovery_observation="observed",
     )
     ordered_sensors = (numeric, existing) if order == (0, 1) else (existing, numeric)
+    from tests.v3.support.room_builders import room_inputs
+
+    rooms = (Room("living", "living", "Living", 0),)
+    inventory, answers = room_inputs(rooms)
     definitions = RegistryDefinitions(
-        (Room("living", None, "Living", 0),),
+        rooms,
         (),
         (),
         (),
@@ -190,9 +200,11 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
         (),
         (),
         GuestStayDefaults(("living",)),
+        inventory_snapshot=inventory,
+        derivation_answers=answers,
     )
     unit_snapshot = replace(SNAPSHOT, sensor_state_units={"sensor.temperature": "°C"})
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g2", definitions, unit_snapshot, core_channel_bindings=(CORE,)
     )
     record = stage_layer2_registry_record(candidate)
@@ -232,6 +244,10 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
 
 
 def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
+    from tests.v3.support.room_builders import room_inputs
+
+    rooms = (Room("living", "living", "Living", 0),)
+    inventory, answers = room_inputs(rooms)
     classifier = stage_keyword_classifier(
         {"holiday": ["vacation"], "work": ["meeting"]}, ["holiday", "work"]
     )
@@ -245,7 +261,7 @@ def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
         recovery_observation="observed",
     )
     definitions = RegistryDefinitions(
-        (Room("living", None, "Living", 0),),
+        rooms,
         (),
         (),
         (),
@@ -255,9 +271,11 @@ def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
         (),
         (),
         GuestStayDefaults(("living",)),
+        inventory_snapshot=inventory,
+        derivation_answers=answers,
     )
     snapshot = replace(SNAPSHOT, calendar_ids=frozenset({"calendar.home"}))
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-calendar", definitions, snapshot, core_channel_bindings=(CORE,)
     )
     record = stage_layer2_registry_record(candidate)

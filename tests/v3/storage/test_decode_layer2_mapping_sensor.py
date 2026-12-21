@@ -27,9 +27,8 @@ from custom_components.heima.v3.runtime.recovery_generation_handoff import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
@@ -48,6 +47,7 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
 from tests.v3.support.occupancy_builders import evidence_sensor
+from tests.v3.support.room_builders import stage_test_registry_candidate, stage_test_rooms
 
 
 def _archive(*, default=NO_DEFAULT, source="state", key="on", sensor=None):
@@ -66,10 +66,10 @@ def _archive(*, default=NO_DEFAULT, source="state", key="on", sensor=None):
         max_source_age=Window(30),
         recovery_observation="power_evidence" if source == "state" else "observed",
     )
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),
@@ -96,7 +96,7 @@ def _archive(*, default=NO_DEFAULT, source="state", key="on", sensor=None):
 def test_mapping_sensor_restages_with_same_semantics_and_recovery_role(source, default):
     archive, original = _archive(default=default, source=source)
     decoded = decode_layer2_mapping_sensors(archive)
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     staged = stage_sensor_candidates(decoded.sensors, rooms=rooms, zones=zones, topology=topology)
@@ -189,7 +189,7 @@ def test_archive_sensor_without_vacancy_field_restages_with_default(sensor, vaca
     legacy = _tamper(archive, lambda item: item["$fields"].pop("physical_evidence_vacancy"))
     decoded = decode_layer2_mapping_sensors(legacy)
     assert decoded.sensors[0].physical_evidence_vacancy == vacancy
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     staged = stage_sensor_candidates(decoded.sensors, rooms=rooms, zones=zones, topology=topology)

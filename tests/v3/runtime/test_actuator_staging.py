@@ -17,11 +17,12 @@ from custom_components.heima.v3.runtime.actuator_staging import (
 from custom_components.heima.v3.runtime.recovery_generation_handoff import (
     compose_recovery_generation_handoff,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_staging import stage_sensor_candidates
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 def _channel(name="on_off", *, hold_scope="channel"):
@@ -44,11 +45,11 @@ def _actuator(**changes):
 
 
 def _stage(*actuators, bindings=None, names=None):
-    rooms = stage_rooms(
+    rooms = stage_test_rooms(
         (
-            Room("living", None, "Living", 0),
-            Room("bed", None, "Bedroom", 0),
-            Room("yard", None, "Yard", 0, "exterior"),
+            Room("living", "living", "Living", 0),
+            Room("bed", "bed", "Bedroom", 0),
+            Room("yard", "yard", "Yard", 0, "exterior"),
         ),
         ha_area_names={},
     )
@@ -213,7 +214,7 @@ def test_recovery_fingerprint_changes_with_core_binding_semantics():
 
 
 def test_staged_actuator_channels_feed_generation_recovery_membership():
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     sensors = stage_sensor_candidates((), rooms=rooms, zones=zones, topology=topology)

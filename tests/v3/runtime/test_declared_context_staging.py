@@ -14,11 +14,12 @@ from custom_components.heima.v3.runtime.declared_context_staging import (
     declared_context_value_contracts,
     stage_declared_context,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 def _rooms():
-    return stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    return stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
 
 
 def test_household_core_claims_have_distinct_closed_structured_schemas():

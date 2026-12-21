@@ -21,7 +21,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
@@ -33,13 +32,14 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 
 def _stored(name="Living"):
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, name, 0),),
+            (Room("living", "living", name, 0),),
             (),
             (),
             (),
@@ -111,11 +111,33 @@ def test_valid_archive_returns_canonical_immutable_sections():
     assert archive.definitions_bytes != archive.resolved_execution_bytes
 
 
+def test_archive_accepts_every_known_optional_field_together():
+    stored = _changed(
+        _stored(),
+        lambda value: value["definitions"]["$fields"].update(
+            generated_stability={"$map": []},
+            person_sources=[],
+            actuator_defaults=None,
+        ),
+    )
+    read_layer2_definition_archive(stored)
+
+
+@pytest.mark.parametrize("answers", [None, {}])
+def test_archive_rejects_non_array_derivation_answers(answers):
+    stored = _changed(
+        _stored(),
+        lambda value: value["definitions"]["$fields"].update(derivation_answers=answers),
+    )
+    with pytest.raises(ValueError, match="derivation answers must be an array"):
+        read_layer2_definition_archive(stored)
+
+
 def test_person_source_archive_field_is_optional_and_unknown_fields_reject():
     empty = _stored()
     assert "person_sources" not in json.loads(empty.definition_bytes)["definitions"]["$fields"]
     read_layer2_definition_archive(empty)
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-person",
         RegistryDefinitions(
             (), (), (), (), (Person("p1", "resident", None),), (), (), (), (), GuestStayDefaults(())
@@ -147,10 +169,10 @@ def test_nonempty_sensor_definition_retains_resolved_fingerprint_map():
         "lab.status",
     )
     base = _stored()
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),

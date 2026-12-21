@@ -21,7 +21,8 @@ from custom_components.heima.v3.runtime.guest_stay import (
     HouseholdDeclaration,
     evaluate_guest_stay,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
+from tests.v3.support.room_builders import stage_test_rooms
 
 NOW = datetime(2026, 10, 23, 12, tzinfo=UTC)
 WHEN = format_instant(NOW)
@@ -42,8 +43,8 @@ def test_guest_stay_closed_schema_rejects_wrong_field_types_or_order(value):
 
 
 def _staged(*, defaults=("living",), source=True):
-    rooms = stage_rooms(
-        (Room("living", None, "Living", 0), Room("bedroom", None, "Bedroom", 1)),
+    rooms = stage_test_rooms(
+        (Room("living", "living", "Living", 0), Room("bedroom", "bedroom", "Bedroom", 1)),
         ha_area_names={},
     )
     sources = (

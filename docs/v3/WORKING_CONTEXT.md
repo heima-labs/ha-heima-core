@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-16
+## Verified state — 2026-12-21
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -164,27 +164,32 @@ HEAD changes.
   drafts and guard bindings, and panel flow from the core draft. The
   confirmation cards and derived candidates remain later slices.
 
-## Current slice — GP-1-LABELS (CA4-259), complete (2026-12-20)
+## Current slice — RC-1a (CA4-254/255/256 partial), complete (2026-12-21)
 
-Base `36218065`; planning HEAD `d8572e35`. Added both preset keys to
-`frontend/locales/{en,it}.json`, removed unused backend copies from
-`custom_components/heima/v3/resources/{en,it}.json`, rebuilt the panel bundle
-and `build-record.json`, and extended `frontend/test/resources.test.js` to
-check registered preset labels. The new test failed on the missing English
-label before the fix. `npm test`: 384 passed. V3 gate: 6,682 passed, 2 skipped;
-Ruff, mypy, economy, diff and compound decisions passed; CA4-259 coverage
-informational. Mutmut exempt under C-08: presentation. Panel E2E: 6/6 passed
-on `3f1a90aa` in a separate session. GP-1 is not deployed. No open spec
-question or new decision. Next: CA4-254. Preserve unrelated untracked files.
+Base `595639d6`; planning HEAD `d8572e35`. Sol Medium: persisted generations
+and commit authority. Stored HA inventory and Room answers now own Room derivation;
+Layer-2 archive/restage, admin edits, system commit and beta migration are done.
+Floorless Rooms join no floor Zone; beta orphan dependents are invalidated in Layers
+2, 4 and 5. No open gap. Panel RC-1b and adapter RC-2 follow.
 
-Spec digest: L5 §3 "Goal presets": frozen registration data, canonical id
-order; validate trigger, members, envelope, unique legal intents, member max,
-permitted non-required guard capabilities. L5 §7.0.4: entry light and vacancy
-off presets. L8 §6.5 "Goal presets": one goal per preset; core resolves draft,
-unique Room channel choice or empty actuator id, required bindings from member
-variants, optional preset bindings from unique Room/casa producer. L8 §6.5
-"Goal Reaction id" and "Goal guard profile" resolve ids; panel retains
-post-validation compatibility re-evaluation. L8 §13: goals/list fields.
+Changed: Layer-2 runtime/storage, HA object websocket, builders and tests.
+Final gates: Ruff, mypy, economy, diff check passed; 6,690 passed, 2 skipped.
+Coverage informational. Mutmut: archive 161 killed, 4 message-only,
+55 unchanged-line; migration 249 killed, 20 cast no-ops, 1 message-only; system
+commit 182 killed, 3 cast no-ops, 10 message-only. Preserve unrelated untracked
+`audit*.json`, `docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`, and
+`playwright.repro.config.js`. Next: RC-1b in a fresh session after the signed commit.
+
+Spec digest: L2 §2.11 snapshot exact five inventories, ordered, no names; stored
+in definition fingerprint only. L2 §2.6 one Room per area (including empty),
+key `(ha_area, area_id)`, stable id, reserved `outside`/`casa` suffix; editable
+name/floor/enclosure; floor answer, no-floor snapshot 0, HA level, else None.
+L2 §2.6 Opening to floorless Room fails at that field; Location remains valid.
+L2 §2.7 only explicit display names participate in uniqueness. L2 §2.11
+answer is pointer/value map; invalid value reverts with diagnostic. L8 §6.2
+Room add/remove conflict, complete replace with fingerprint, editable only.
+L0 §4.7 system actor/base comparison, same records and invalidations; restage
+mismatch blocks commit. D-RC1-1/2 own beta migration and orphan Room removal.
 
 ## Relevant decisions and limits
 

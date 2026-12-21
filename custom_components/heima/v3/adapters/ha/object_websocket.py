@@ -186,7 +186,13 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             "object_id": object_id,
             "definition": encode_layer2_definition(kind, definition),
             "fingerprint": object_definition_fingerprint(kind, definition),
-            "editable_fields": ["/stability"] if object_id in registry.generated_ids else None,
+            "editable_fields": (
+                ["/display_name", "/enclosure", "/floor"]
+                if kind == "room"
+                else ["/stability"]
+                if object_id in registry.generated_ids
+                else None
+            ),
             **({"used_by": actuator_used_by.get(object_id, [])} if kind == "actuator" else {}),
         }
         for object_id, definition in sorted(definitions.items())

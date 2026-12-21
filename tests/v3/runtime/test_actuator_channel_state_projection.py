@@ -22,9 +22,10 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     CoreChannelBinding,
     stage_actuators,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 NOW = EvidenceInstant("2026-10-27T12:00:00.000000+00:00")
 EDGE_WHEN = EvidenceInstant("2026-10-27T12:00:00.500000+00:00")
@@ -35,7 +36,7 @@ EXPECTED_TYPE = (
 
 
 def _projector():
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     inventory = stage_actuators(

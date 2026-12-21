@@ -17,9 +17,10 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     CoreChannelBinding,
     stage_actuators,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 ROOM = Location("room", room_id="living")
 PREFIX = "actuator.channel_state."
@@ -37,7 +38,7 @@ def _actuator(actuator_id="lamp", channels=("on_off",)):
 
 
 def _stage(*actuators):
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     return stage_actuators(

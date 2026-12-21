@@ -3,11 +3,12 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, cast
 from unicodedata import normalize
 
 from ..contracts.canonical_json import canonical_json_bytes
-from .staging_error import StagingFailure
+from .ha_inventory_snapshot import DerivationAnswer, DerivationKey, HaInventorySnapshot
+from .staging_error import StagingError, StagingFailure
 
 
 def _identifier(value: str, label: str, path: str | None = None) -> None:
@@ -51,22 +52,17 @@ def render_effective_name(value: str) -> str:
 @dataclass(frozen=True, slots=True)
 class Room:
     room_id: str
-    ha_area_id: str | None
+    ha_area_id: str
     display_name: str | None
-    floor: int
+    floor: int | None
     enclosure: Literal["interior", "exterior"] = "interior"
 
     def __post_init__(self) -> None:
         _identifier(self.room_id, "Room id", "/room_id")
-        if self.ha_area_id is not None:
-            _identifier(self.ha_area_id, "HA area id", "/ha_area_id")
+        _identifier(self.ha_area_id, "HA area id", "/ha_area_id")
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
-        elif self.ha_area_id is None:
-            raise StagingFailure(
-                "required", "/display_name", "Room without an HA area needs an explicit name"
-            )
-        if type(self.floor) is not int:
+        if self.floor is not None and type(self.floor) is not int:
             raise StagingFailure(
                 "invalid_type", "/floor", "Room floor must be a non-boolean integer"
             )
@@ -80,6 +76,7 @@ class Room:
 class StagedRoomInventory:
     rooms: tuple[Room, ...]
     by_id: Mapping[str, Room]
+    diagnostics: tuple[StagingError, ...]
 
     def __init__(self) -> None:
         raise TypeError("Stage Room definitions against an HA area snapshot")
@@ -90,52 +87,65 @@ class StagedRoomInventory:
 
 
 def stage_rooms(
-    rooms: tuple[Room, ...], *, ha_area_names: Mapping[str, str]
+    rooms: tuple[Room, ...],
+    *,
+    inventory: HaInventorySnapshot,
+    answers: tuple[DerivationAnswer, ...] = (),
 ) -> StagedRoomInventory:
-    """Validate one immutable candidate without consulting live HA later."""
-    if not isinstance(ha_area_names, Mapping):
-        raise StagingFailure("invalid_type", None, "HA area snapshot must be a mapping")
-    for snapshot_area_id, snapshot_name in ha_area_names.items():
-        _identifier(snapshot_area_id, "HA area id")
-        _normalized_name(snapshot_name, None)
+    """Derive Rooms from the stored snapshot and answers, retaining active ids."""
+    prior = {room.ha_area_id: room.room_id for room in rooms}
+    used = {room.room_id for room in rooms} | {"outside", "casa"}
+    by_answer = {answer.key: answer.values for answer in answers}
+    levels = dict(inventory.floors)
     ids: dict[str, Room] = {}
-    areas: set[str] = set()
     names: set[str] = set()
-    for room in rooms:
-        try:
-            room.__post_init__()
-        except StagingFailure as failure:
-            raise failure.bind("layer2", "room", room.room_id) from failure
-        if room.room_id in ids:
-            raise StagingFailure("duplicate", "/room_id", "Duplicate Room id").bind(
-                "layer2", "room", room.room_id
-            )
-        area_id = room.ha_area_id
-        if area_id is not None:
-            if area_id not in ha_area_names:
-                raise StagingFailure(
-                    "unknown_reference",
-                    "/ha_area_id",
-                    "Room HA area is absent from staging snapshot",
-                    {"reference_kind": "ha_area"},
-                ).bind("layer2", "room", room.room_id)
-            if area_id in areas:
-                raise StagingFailure("duplicate", "/ha_area_id", "Duplicate Room HA area").bind(
-                    "layer2", "room", room.room_id
+    diagnostics: list[StagingError] = []
+    for area_id, floor_id in inventory.areas:
+        _identifier(area_id, "HA area id", "/ha_area_id")
+        room_id = prior.get(area_id)
+        if room_id is None:
+            room_id = area_id
+            suffix = 2
+            while room_id in used:
+                room_id = f"{area_id}_{suffix}"
+                suffix += 1
+            used.add(room_id)
+        values = by_answer.get(DerivationKey("ha_area", area_id), {})
+        default_floor = 0 if not inventory.floors else levels.get(floor_id) if floor_id else None
+        display = values.get("/display_name")
+        if display is not None:
+            try:
+                if type(display) is not str:
+                    raise StagingFailure("invalid_type", "/display_name", "Room name needs text")
+                presentation_name_key(display, explicit=True)
+            except StagingFailure:
+                diagnostics.append(
+                    StagingError("layer2", "room", room_id, "/display_name", "invalid_value")
                 )
-            areas.add(area_id)
-        display = room.display_name
-        if display is None:
-            assert area_id is not None
-            display = ha_area_names[area_id]
-        name_key = _normalized_name(display, None).casefold()
-        if name_key in names:
-            raise StagingFailure("duplicate", None, "Duplicate effective Room name").bind(
-                "layer2", "room", room.room_id
-            )  # CA4-180/S3: the form top, whether the name is explicit or from the HA area
-        names.add(name_key)
-        ids[room.room_id] = room
+                display = None
+        floor = values.get("/floor", default_floor)
+        if floor is not None and type(floor) is not int:
+            diagnostics.append(StagingError("layer2", "room", room_id, "/floor", "invalid_value"))
+            floor = default_floor
+        enclosure = values.get("/enclosure", "interior")
+        if enclosure not in ("interior", "exterior"):
+            diagnostics.append(
+                StagingError("layer2", "room", room_id, "/enclosure", "invalid_value")
+            )
+            enclosure = "interior"
+        room = Room(
+            room_id, area_id, display, floor, cast(Literal["interior", "exterior"], enclosure)
+        )
+        if room.display_name is not None:
+            key = presentation_name_key(room.display_name, explicit=True)
+            if key in names:
+                raise StagingFailure(
+                    "duplicate", "/display_name", "Duplicate explicit Room name"
+                ).bind("layer2", "room", room_id)
+            names.add(key)
+        ids[room_id] = room
     result = object.__new__(StagedRoomInventory)
-    object.__setattr__(result, "rooms", rooms)
+    object.__setattr__(result, "rooms", tuple(ids.values()))
     object.__setattr__(result, "by_id", MappingProxyType(ids))
+    object.__setattr__(result, "diagnostics", tuple(diagnostics))
     return result

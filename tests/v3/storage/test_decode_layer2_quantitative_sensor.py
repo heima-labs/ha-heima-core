@@ -28,9 +28,8 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
@@ -48,6 +47,7 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate, stage_test_rooms
 
 REF = UnitConversionRef("angle.degrees_to_radians.v1", "1")
 
@@ -95,10 +95,10 @@ def _archive(*, source="state", bucket=False, upper=pi / 2):
         numeric_bounds=None if bucket else (0, pi),
         recovery_observation="observed",
     )
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),
@@ -134,7 +134,7 @@ def test_quantitative_archive_restages_with_same_fingerprint(source, bucket):
         _registry(),
         staged_source_units={"sensor.angle": "deg"} if source == "state" else {},
     )
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     staged = stage_sensor_candidates(
         decoded.sensors,
         rooms=rooms,
@@ -175,7 +175,7 @@ def test_attribute_unit_does_not_use_enclosing_state_metadata():
 def test_candidate_rechecks_prepared_state_sensor_against_fresh_snapshot(units):
     _, original = _archive()
     definitions = RegistryDefinitions(
-        (Room("living", None, "Living", 0),),
+        (Room("living", "living", "Living", 0),),
         (),
         (),
         (),
@@ -187,7 +187,7 @@ def test_candidate_rechecks_prepared_state_sensor_against_fresh_snapshot(units):
         GuestStayDefaults(("living",)),
     )
     with pytest.raises(ValueError, match="candidate snapshot"):
-        stage_registry_candidate(
+        stage_test_registry_candidate(
             "layer2-g2",
             definitions,
             RegistryHASnapshot({}, (), frozenset(), frozenset(), {}, units),

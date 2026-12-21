@@ -1,5 +1,6 @@
 """Shared first-start change-set builders for V3 tests."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,14 +14,55 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
+    DerivationAnswer,
+    DerivationKey,
+    HaInventorySnapshot,
+)
+from custom_components.heima.v3.runtime.room_staging import Room
+from tests.v3.support.room_builders import room_inputs
 
 
 def stage_first_start_preview(*args, **kwargs):
     return _stage_first_start_preview(*args, labels=reaction_descriptor_labels(), **kwargs)
 
 
-def stage_first_start_change_set(change_set, *, area_names, states):
+def decode_first_start_with_rooms(change_set):
+    """Supply the stored Room input for tests that edit a decoded candidate."""
     decoded = decode_change_set(change_set)
+    inventory, answers = room_inputs((Room("living", "living", "Living", 0),))
+    return replace(
+        decoded,
+        definitions=replace(
+            decoded.definitions,
+            inventory_snapshot=inventory,
+            derivation_answers=answers,
+        ),
+    )
+
+
+def stage_first_start_change_set(change_set, *, area_names, states, room_answers=None):
+    decoded = decode_change_set(change_set)
+    room_ids = set(area_names) or {"living"}
+    decoded = replace(
+        decoded,
+        definitions=replace(
+            decoded.definitions,
+            inventory_snapshot=HaInventorySnapshot(
+                areas=tuple((room_id, None) for room_id in sorted(room_ids))
+            ),
+            derivation_answers=tuple(
+                DerivationAnswer(
+                    DerivationKey("ha_area", room_id),
+                    {
+                        "/display_name": area_names.get(room_id, room_id.title()),
+                        **({} if room_answers is None else room_answers.get(room_id, {})),
+                    },
+                )
+                for room_id in sorted(room_ids)
+            ),
+        ),
+    )
     area_registry = SimpleNamespace(
         async_get=lambda _hass: SimpleNamespace(
             areas={key: SimpleNamespace(name=name) for key, name in area_names.items()}
@@ -90,17 +132,6 @@ def make_change_set():
                     "orientation": "east",
                     "other_side": "outside",
                     "display_name": None,
-                },
-            ),
-            make_edit(
-                "room",
-                "living",
-                {
-                    "room_id": "living",
-                    "ha_area_id": None,
-                    "display_name": "Living",
-                    "floor": 0,
-                    "enclosure": "interior",
                 },
             ),
             make_edit(
@@ -318,7 +349,9 @@ def routine_change_set(*, member_count=1, power=False, maximum=None):
     return change_set
 
 
-def stage_routine(change_set):
+def stage_routine(change_set, *, area_names=None):
     decoded = decode_change_set(change_set)
-    registry = stage_first_start_change_set(change_set, area_names={}, states=sample_states())
+    registry = stage_first_start_change_set(
+        change_set, area_names={} if area_names is None else area_names, states=sample_states()
+    )
     return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)

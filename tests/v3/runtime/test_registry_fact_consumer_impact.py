@@ -17,7 +17,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.registry_fact_consumer_impact import (
     compare_registry_fact_consumers,
@@ -25,6 +24,7 @@ from custom_components.heima.v3.runtime.registry_fact_consumer_impact import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 ROOM = Location("room", room_id="kitchen")
 COOKTOP = ("appliance.cooking_heat_source_active.cooktop", ROOM)
@@ -56,7 +56,7 @@ def _stage(*, oven=True, cooktop_reliability=1.0, mode_category=False):
     if oven:
         sensors.append(_sensor("oven", OVEN[0]))
     definitions = RegistryDefinitions(
-        rooms=(Room("kitchen", None, "Kitchen", 0),),
+        rooms=(Room("kitchen", "kitchen", "Kitchen", 0),),
         zones=(),
         zone_roles=(),
         openings=(),
@@ -67,7 +67,7 @@ def _stage(*, oven=True, cooktop_reliability=1.0, mode_category=False):
         declared_context_sources=(),
         guest_stay_defaults=GuestStayDefaults(("kitchen",)),
     )
-    return stage_registry_candidate(
+    return stage_test_registry_candidate(
         "generation",
         definitions,
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),

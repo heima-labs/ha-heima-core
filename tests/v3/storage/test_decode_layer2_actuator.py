@@ -23,9 +23,8 @@ from custom_components.heima.v3.runtime.recovery_generation_handoff import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_staging import stage_sensor_candidates
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
@@ -39,6 +38,7 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate, stage_test_rooms
 
 CORE = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
 
@@ -52,10 +52,10 @@ def _archive(policy="reconcile"):
         hold_duration=Window(30),
         power_recovery_policy=policy,
     )
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
-            (Room("living", None, "Living", 0),),
+            (Room("living", "living", "Living", 0),),
             (),
             (),
             (),
@@ -81,7 +81,7 @@ def test_archived_actuator_restages_to_same_recovery_observation_membership(poli
     archive, actuator = _archive(policy)
     decoded = decode_layer2_actuator_definitions(archive)
     assert decoded.actuators == (actuator,)
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     sensors = stage_sensor_candidates((), rooms=rooms, zones=zones, topology=topology)

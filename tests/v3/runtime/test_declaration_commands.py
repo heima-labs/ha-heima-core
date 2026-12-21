@@ -14,7 +14,8 @@ from custom_components.heima.v3.runtime.declared_context_staging import (
     GuestStayDefaults,
     stage_declared_context,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
+from tests.v3.support.room_builders import stage_test_rooms
 
 START = EvidenceInstant("2026-10-23T10:00:00.000000+00:00")
 LATER = EvidenceInstant("2026-10-23T11:00:00.000000+00:00")
@@ -24,8 +25,8 @@ ADMIN = UserActor("none", True)
 
 
 def _staged():
-    rooms = stage_rooms(
-        (Room("bed", None, "Bedroom", 0), Room("living", None, "Living", 1)),
+    rooms = stage_test_rooms(
+        (Room("bed", "bed", "Bedroom", 0), Room("living", "living", "Living", 1)),
         ha_area_names={},
     )
     return stage_declared_context(

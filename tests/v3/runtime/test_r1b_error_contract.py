@@ -15,10 +15,11 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     stage_actuators,
 )
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 
 def _failure(action, code, path, params=None, identity=None):
@@ -64,11 +65,11 @@ def _corrupt(item, **changes):
 
 
 def _stage(*actuators, bindings=None, names=None, mismatch=None):
-    rooms = stage_rooms(
+    rooms = stage_test_rooms(
         (
-            Room("living", None, "Living", 0),
-            Room("bed", None, "Bed", 0),
-            Room("yard", None, "Yard", 0, "exterior"),
+            Room("living", "living", "Living", 0),
+            Room("bed", "bed", "Bed", 0),
+            Room("yard", "yard", "Yard", 0, "exterior"),
         ),
         ha_area_names={},
     )
@@ -81,9 +82,9 @@ def _stage(*actuators, bindings=None, names=None, mismatch=None):
         rooms=rooms,
     )
     if mismatch == "zones":
-        zones = stage_zones((), (), rooms=stage_rooms((), ha_area_names={}))
+        zones = stage_zones((), (), rooms=stage_test_rooms((), ha_area_names={}))
     if mismatch == "topology":
-        topology = stage_topology((), rooms=stage_rooms((), ha_area_names={}))
+        topology = stage_topology((), rooms=stage_test_rooms((), ha_area_names={}))
     return stage_actuators(
         tuple(actuators),
         rooms=rooms,

@@ -16,7 +16,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
 from custom_components.heima.v3.runtime.registry_producer_signatures import (
     registry_producer_signatures,
@@ -24,6 +23,7 @@ from custom_components.heima.v3.runtime.registry_producer_signatures import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from tests.v3.support.room_builders import stage_test_registry_candidate
 
 WHERE = Location("room", room_id="living")
 
@@ -49,7 +49,7 @@ def _stage(*, reliability=1.0, display_name=None, with_fusion=True):
         else ()
     )
     definitions = RegistryDefinitions(
-        rooms=(Room("living", None, "Living", 0),),
+        rooms=(Room("living", "living", "Living", 0),),
         zones=(),
         zone_roles=(),
         openings=(),
@@ -61,7 +61,7 @@ def _stage(*, reliability=1.0, display_name=None, with_fusion=True):
         guest_stay_defaults=GuestStayDefaults(("living",)),
     )
     snapshot = RegistryHASnapshot({}, (), frozenset(), frozenset(), {})
-    return stage_registry_candidate("g1", definitions, snapshot, core_channel_bindings=())
+    return stage_test_registry_candidate("g1", definitions, snapshot, core_channel_bindings=())
 
 
 def test_signatures_include_exact_sensor_fusion_and_core_claims():

@@ -32,6 +32,7 @@ from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
 from custom_components.heima.v3.runtime.person_staging import Person
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.staging_error import StagingFailure, StaleChangeSetBase
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
@@ -889,20 +890,22 @@ def test_active_suggestions_use_registered_actuator_endpoints(monkeypatch):
 @pytest.mark.spec("CA4-239/S11")
 @pytest.mark.spec("CA4-229/S18")
 def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
-    change_set = make_change_set()
-    room_edit = next(edit for edit in change_set["edits"] if edit["object_kind"] == "room")
-    room_edit["payload"]["ha_area_id"] = "kitchen"
+    active = stage_routine(routine_change_set())
+    change_set = {
+        "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+        "edits": [],
+    }
     snapshot = SuggestionHASnapshot(
-        (AreaSnapshot("kitchen", "Kitchen", None, frozenset()),),
+        (AreaSnapshot("living", "Living", None, frozenset()),),
         (),
         (),
         (),
-        (EntitySnapshot("light.other", "light", None, None, None, None, "kitchen"),),
+        (EntitySnapshot("light.other", "light", None, None, None, None, "living"),),
         (),
         (),
     )
     monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
-    commands, hass = _commands(monkeypatch)
+    commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
     asyncio.run(
         commands["heima/v3/goals/list"](
@@ -935,16 +938,26 @@ def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
 
 @pytest.mark.spec("CA4-259/S15")
 def test_goals_list_returns_resolved_preset_drafts(monkeypatch):
+    active = stage_routine(routine_change_set())
     monkeypatch.setattr(
         object_websocket,
         "snapshot_suggestion_ha",
         lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
     )
-    commands, hass = _commands(monkeypatch)
+    commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
     asyncio.run(
         commands["heima/v3/goals/list"](
-            hass, admin, {"id": 1, "room_id": "living", "change_set": routine_change_set()}
+            hass,
+            admin,
+            {
+                "id": 1,
+                "room_id": "living",
+                "change_set": {
+                    "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+                    "edits": [],
+                },
+            },
         )
     )
     entry, vacancy = admin.results[0][1]["goals"]
@@ -1122,15 +1135,10 @@ def test_goals_query_pending_sensor_move_unmeets_old_room_producer(monkeypatch):
             if item["object_id"] == "motion"
         )["definition"]
     )
-    moved["where"] = {"scope": "room", "room_id": "kitchen", "zone_id": None, "room_ids": None}
-    room = deepcopy(
-        next(edit for edit in routine_change_set()["edits"] if edit["object_kind"] == "room")
-    )
-    room["object_id"] = "kitchen"
-    room["payload"]["room_id"] = "kitchen"
+    moved["where"] = {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
     result = _successor_goals(
         monkeypatch,
-        [room, successor_edit("sensor", "motion", sensor, "replace", moved)],
+        [successor_edit("sensor", "motion", sensor, "replace", moved)],
     )
     assert result["errors"] == []
     needs = result["staged_reactions"][0]["needs"]
@@ -1139,14 +1147,13 @@ def test_goals_query_pending_sensor_move_unmeets_old_room_producer(monkeypatch):
 
 
 @pytest.mark.spec("CA4-230/S6")
-def test_goals_query_pending_room_remove_is_not_found(monkeypatch):
+def test_goals_query_pending_room_remove_conflicts(monkeypatch):
     result = _successor_goals(
         monkeypatch,
         [successor_edit("room", "living", _base_object("room", "living"), "remove", None)],
     )
-    assert result["errors"] == []
-    assert result["goals"] is None
-    assert result["staged_reactions"] == []
+    assert result["errors"][0]["code"] == "conflict"
+    assert result["errors"][0]["field_path"] == "/object_kind"
 
 
 def test_goals_query_admin_readiness_and_decode_errors(monkeypatch):
@@ -1215,16 +1222,8 @@ def test_goals_query_reports_stale_base_and_bound_decode_failure(monkeypatch):
 
 
 def test_device_suggestions_include_group_room(monkeypatch):
-    change_set = make_change_set()
-    room_edit = next(edit for edit in change_set["edits"] if edit["object_kind"] == "room")
-    room_edit["payload"]["ha_area_id"] = "kitchen"
-    decoded = object_websocket.decode_change_set(change_set)
     generation = object_websocket.SuggestionGeneration(
-        decoded.definitions.rooms,
-        decoded.definitions.zones,
-        decoded.definitions.persons,
-        decoded.definitions.sensors,
-        decoded.definitions.actuators,
+        (Room("living", "kitchen", "Living", 0),),
     )
     snapshot = SuggestionHASnapshot(
         (

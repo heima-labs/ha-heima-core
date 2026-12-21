@@ -24,11 +24,12 @@ from custom_components.heima.v3.runtime.registry_candidate import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from tests.v3.support.room_builders import room_inputs
 
 
 def build_definitions(**changes):
     baseline = RegistryDefinitions(
-        rooms=(Room("living", None, "Living", 0),),
+        rooms=(Room("living", "living", "Living", 0),),
         zones=(),
         zone_roles=(),
         openings=(),
@@ -39,7 +40,13 @@ def build_definitions(**changes):
         declared_context_sources=(),
         guest_stay_defaults=GuestStayDefaults(("living",)),
     )
-    return replace(baseline, **changes)
+    requested = replace(baseline, **changes)
+    snapshot, answers = room_inputs(requested.rooms)
+    return replace(
+        requested,
+        inventory_snapshot=changes.get("inventory_snapshot", snapshot),
+        derivation_answers=changes.get("derivation_answers", answers),
+    )
 
 
 def build_snapshot(**changes):

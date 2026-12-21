@@ -22,16 +22,17 @@ from custom_components.heima.v3.runtime.numeric_formula_binding import (
     validate_numeric_difference,
     validate_numeric_hysteresis,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
+from tests.v3.support.room_builders import stage_test_rooms
 
 ROOM = Location("room", room_id="living")
 OUTDOOR = Location("casa")
 CELSIUS = FactValueContract("numeric", canonical_unit="°C")
 PERCENT = FactValueContract("numeric", canonical_unit="%")
 BOOLEAN = FactValueContract("boolean")
-_ROOMS = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+_ROOMS = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
 TOPOLOGY = freeze_formula_topology(stage_topology((), rooms=_ROOMS))
 
 

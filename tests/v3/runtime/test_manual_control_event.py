@@ -44,11 +44,12 @@ from custom_components.heima.v3.runtime.producer_staging import (
     EventProducerDeclaration,
     compose_fact_producers,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
 from custom_components.heima.v3.runtime.state_producers import prepare_state_producer_generation
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 NOW = format_instant(datetime(2026, 10, 26, tzinfo=UTC))
 ROOM = Location("room", room_id="living")
@@ -57,7 +58,7 @@ OWNER = "layer0.manual_control_ingress"
 
 
 def _stage():
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     actuator = ActuatorDefinition(

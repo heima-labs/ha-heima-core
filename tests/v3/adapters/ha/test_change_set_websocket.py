@@ -1,5 +1,6 @@
 """Room edit validation reuses the real Layer-2 Room stager and HA area snapshot."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -64,6 +65,22 @@ def _registered(monkeypatch, *, stored=None, areas=None):
 
     monkeypatch.setattr(change_set_websocket, "import_module", imported)
     monkeypatch.setattr(change_set_snapshot, "import_module", imported)
+    original_decode = change_set_websocket.decode_change_set
+
+    def decode_with_stored_room(change_set, **kwargs):
+        from custom_components.heima.v3.runtime.room_staging import Room
+        from tests.v3.support.room_builders import room_inputs
+
+        decoded = original_decode(change_set, **kwargs)
+        inventory, answers = room_inputs((Room("living", "living", "Living", 0),))
+        return replace(
+            decoded,
+            definitions=replace(
+                decoded.definitions, inventory_snapshot=inventory, derivation_answers=answers
+            ),
+        )
+
+    monkeypatch.setattr(change_set_websocket, "decode_change_set", decode_with_stored_room)
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
     change_set_websocket.register_validate_edit_websocket(
         hass, SimpleNamespace(stored_composition=stored, active_composition=None)
@@ -215,7 +232,7 @@ async def test_reaction_guard_capabilities_survive_id_error(monkeypatch):
 
 @pytest.mark.spec("CA4-245/S41")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("needed", [None, "actuator", "room"])
+@pytest.mark.parametrize("needed", [None, "actuator"])
 async def test_reaction_guard_capabilities_after_earlier_failing_edit(monkeypatch, needed):
     from copy import deepcopy
 
@@ -225,19 +242,15 @@ async def test_reaction_guard_capabilities_after_earlier_failing_edit(monkeypatc
     hass.states = sample_states()
     edits = routine_change_set(power=True)["edits"]
     reaction = next(edit for edit in edits if edit["object_kind"] == "reaction")
-    room = next(edit for edit in edits if edit["object_kind"] == "room")
     if needed == "actuator":
         failing = next(edit for edit in edits if edit["object_kind"] == "actuator")
         failing["payload"]["hold_duration"] = True
-    elif needed == "room":
-        failing = room
-        failing["payload"]["floor"] = True
     else:
-        failing = deepcopy(room)
+        failing = deepcopy(next(edit for edit in edits if edit["object_kind"] == "actuator"))
         failing["object_id"] = "spare"
-        failing["payload"]["room_id"] = "spare"
-        edits.insert(edits.index(room) + 1, failing)
-        failing["payload"]["floor"] = True
+        failing["payload"]["actuator_id"] = "spare"
+        edits.append(failing)
+        failing["payload"]["hold_duration"] = True
 
     connection = _Connection()
     await handler(hass, connection, _request(25, reaction, edits=edits))
@@ -247,7 +260,7 @@ async def test_reaction_guard_capabilities_after_earlier_failing_edit(monkeypatc
             "owner_layer": failing["owner_layer"],
             "object_kind": failing["object_kind"],
             "object_id": failing["object_id"],
-            "field_path": "/hold_duration" if needed == "actuator" else "/floor",
+            "field_path": "/hold_duration",
             "code": "invalid_type",
             "params": {},
         }
@@ -264,7 +277,7 @@ async def test_reaction_guard_capabilities_after_earlier_failing_edit(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
+async def test_room_add_conflicts_even_with_a_live_ha_area(monkeypatch):
     handler, hass = _registered(monkeypatch, areas={"area-living": SimpleNamespace(name="Living")})
     connection = _Connection()
     await handler(
@@ -272,18 +285,10 @@ async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
         connection,
         _request(1, _room_edit(ha_area_id="area-living", display_name=None)),
     )
-    assert connection.results == [(1, {"errors": []})]
+    assert connection.results[0][1]["errors"][0]["code"] == "conflict"
+    assert connection.results[0][1]["errors"][0]["field_path"] == "/object_kind"
     await handler(hass, connection, _request(2, _room_edit(ha_area_id="missing")))
-    assert connection.results[1][1]["errors"] == [
-        {
-            "owner_layer": "layer2",
-            "object_kind": "room",
-            "object_id": "living",
-            "field_path": "/ha_area_id",
-            "code": "unknown_reference",
-            "params": {"reference_kind": "ha_area"},
-        }
-    ]
+    assert connection.results[1][1]["errors"][0]["code"] == "conflict"
 
 
 @pytest.mark.asyncio
@@ -291,8 +296,8 @@ async def test_invalid_room_shape_and_non_admin_reject_before_staging(monkeypatc
     handler, hass = _registered(monkeypatch)
     admin = _Connection()
     await handler(hass, admin, _request(3, _room_edit(floor=True)))
-    assert admin.results[0][1]["errors"][0]["code"] == "invalid_type"
-    assert admin.results[0][1]["errors"][0]["field_path"] == "/floor"
+    assert admin.results[0][1]["errors"][0]["code"] == "conflict"
+    assert admin.results[0][1]["errors"][0]["field_path"] == "/object_kind"
     user = _Connection(admin=False)
     await handler(hass, user, _request(4, _room_edit()))
     assert user.errors[0][:2] == (4, "unauthorized")
@@ -308,7 +313,7 @@ async def test_stored_manifest_cannot_be_validated_before_restage(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypatch):
+async def test_sensor_edit_uses_stored_room_and_room_add_conflicts(monkeypatch):
     handler, hass = _registered(monkeypatch)
     room = _room_edit()
     sensor = {
@@ -354,12 +359,9 @@ async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypa
     }
     connection = _Connection()
     await handler(hass, connection, _request(6, sensor, edits=[room, sensor]))
-    assert connection.results == [(6, {"errors": []})]
+    assert connection.results[0][1]["errors"][0]["code"] == "conflict"
     await handler(hass, connection, _request(7, sensor, edits=[sensor]))
-    assert connection.results[1][1]["errors"][0]["code"] == "unknown_reference"
-    assert connection.results[1][1]["errors"][0]["object_kind"] == "sensor"
-    assert connection.results[1][1]["errors"][0]["object_id"] == "motion"
-    assert connection.results[1][1]["errors"][0]["field_path"] == "/where/room_id"
+    assert connection.results[1] == (7, {"errors": []})
 
 
 @pytest.mark.asyncio

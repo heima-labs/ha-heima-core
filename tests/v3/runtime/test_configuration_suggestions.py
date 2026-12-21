@@ -381,7 +381,7 @@ def test_area_room_prefill_and_linked_area_disappears():
 
 def test_area_without_floor_needs_floor_and_id_suffix():
     snapshot = _snapshot(areas=(AreaSnapshot("living", "Living", None, frozenset()),))
-    item = _items(SuggestionGeneration(rooms=(Room("living", None, "Other", 2),)), snapshot)[
+    item = _items(SuggestionGeneration(rooms=(Room("living", "old", "Other", 2),)), snapshot)[
         "ha_area:living"
     ]
     assert item.definition["room_id"] == "living_2"
@@ -389,7 +389,7 @@ def test_area_without_floor_needs_floor_and_id_suffix():
 
 
 def test_area_suggestions_reserve_prefilled_room_ids():
-    generation = SuggestionGeneration(rooms=(Room("cucina", None, "Existing", 0),))
+    generation = SuggestionGeneration(rooms=(Room("cucina", "old", "Existing", 0),))
     snapshot = _snapshot(
         areas=(
             AreaSnapshot("cucina", "Kitchen", None, frozenset()),
@@ -403,10 +403,10 @@ def test_area_suggestions_reserve_prefilled_room_ids():
 
 def test_room_id_skips_multiple_taken_suffixes_and_linked_area_does_not_stop_other_suggestions():
     rooms = (
-        Room("living", None, "Other", 2),
-        Room("living_2", None, "Other 2", 2),
-        Room("living_3", None, "Other 3", 2),
-        Room("living_4", None, "Other 4", 2),
+        Room("living", "old1", "Other", 2),
+        Room("living_2", "old2", "Other 2", 2),
+        Room("living_3", "old3", "Other 3", 2),
+        Room("living_4", "old4", "Other 4", 2),
         Room("linked", "a1", None, 2),
     )
     snapshot = _snapshot(
@@ -465,7 +465,7 @@ def test_label_zone_disappears_with_same_membership_under_another_name():
 
 
 def test_label_suggestions_reserve_prefilled_zone_ids():
-    rooms = (Room("living", "a1", None, 0), Room("other", None, "Other", 1))
+    rooms = (Room("living", "a1", None, 0), Room("other", "other", "Other", 1))
     snapshot = _snapshot(
         areas=(AreaSnapshot("a1", "Living", None, frozenset({"common", "common_2"})),),
         labels=(LabelSnapshot("common", "Common"), LabelSnapshot("common_2", "Other")),
@@ -500,7 +500,7 @@ def test_empty_or_satisfied_label_does_not_stop_later_label():
 
 
 def test_floor_zone_needs_two_rooms_and_name_decision_without_ha_floor():
-    rooms = (Room("a", None, "A", 1), Room("b", None, "B", 1))
+    rooms = (Room("a", "a", "A", 1), Room("b", "b", "B", 1))
     one = _items(SuggestionGeneration(rooms=rooms[:1]), _snapshot())
     assert "floor:1" not in one
     item = _items(SuggestionGeneration(rooms=rooms), _snapshot())["floor:1"]
@@ -513,12 +513,25 @@ def test_floor_zone_needs_two_rooms_and_name_decision_without_ha_floor():
     assert named.required_decisions == ()
 
 
+@pytest.mark.spec("CA4-255/S2")
+def test_floorless_room_joins_no_floor_zone_suggestion():
+    rooms = (
+        Room("a", "a", "A", None),
+        Room("b", "b", "B", None),
+        Room("c", "c", "C", 1),
+        Room("d", "d", "D", 1),
+    )
+    items = _items(SuggestionGeneration(rooms=rooms), _snapshot())
+    assert "floor:None" not in items
+    assert items["floor:1"].definition["room_ids"] == ["c", "d"]
+
+
 @pytest.mark.spec("CA4-238/S1")
 def test_floor_zone_excludes_exterior_room_after_member_threshold():
     rooms = (
-        Room("a", None, "A", 1),
-        Room("b", None, "B", 1),
-        Room("outside", None, "Outside", 1, "exterior"),
+        Room("a", "a", "A", 1),
+        Room("b", "b", "B", 1),
+        Room("outside", "outside", "Outside", 1, "exterior"),
     )
     assert _items(SuggestionGeneration(rooms=rooms), _snapshot())["floor:1"].definition[
         "room_ids"
@@ -527,12 +540,12 @@ def test_floor_zone_excludes_exterior_room_after_member_threshold():
 
 @pytest.mark.spec("CA4-238/S2")
 def test_floor_zone_exterior_room_does_not_meet_member_threshold():
-    rooms = (Room("a", None, "A", 1), Room("outside", None, "Outside", 1, "exterior"))
+    rooms = (Room("a", "a", "A", 1), Room("outside", "outside", "Outside", 1, "exterior"))
     assert "floor:1" not in _items(SuggestionGeneration(rooms=rooms), _snapshot())
 
 
 def test_unnamed_floor_zone_disappears_with_same_membership_under_any_name():
-    rooms = (Room("a", None, "A", 1), Room("b", None, "B", 1))
+    rooms = (Room("a", "a", "A", 1), Room("b", "b", "B", 1))
     generation = SuggestionGeneration(
         rooms=rooms, zones=(Zone("accepted", "Upstairs", frozenset({"a", "b"})),)
     )
@@ -541,11 +554,11 @@ def test_unnamed_floor_zone_disappears_with_same_membership_under_any_name():
 
 def test_satisfied_and_single_room_floors_do_not_stop_later_floor():
     rooms = (
-        Room("one", None, "One", 0),
-        Room("a", None, "A", 1),
-        Room("b", None, "B", 1),
-        Room("c", None, "C", 2),
-        Room("d", None, "D", 2),
+        Room("one", "one", "One", 0),
+        Room("a", "a", "A", 1),
+        Room("b", "b", "B", 1),
+        Room("c", "c", "C", 2),
+        Room("d", "d", "D", 2),
     )
     generation = SuggestionGeneration(
         rooms=rooms, zones=(Zone("floor_1", "First", frozenset({"a", "b"})),)

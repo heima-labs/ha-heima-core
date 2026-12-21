@@ -12,6 +12,7 @@ from .opening_presentation import (
     render_opening_name,
 )
 from .room_staging import StagedRoomInventory, presentation_name_key
+from .staging_error import StagingFailure
 
 type OpeningType = Literal["door", "window", "door_window", "passage"]
 type CompassOrientation = Literal[
@@ -90,7 +91,7 @@ class StagedTopology:
 def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory) -> StagedTopology:
     """Derive all views; no connection or view is independently authored."""
     enclosure = {room.room_id: room.enclosure for room in rooms.rooms}
-    floors = {room.room_id: room.floor for room in rooms.rooms}
+    floors = {room.room_id: room.floor for room in rooms.rooms if room.floor is not None}
     by_id: dict[str, Opening] = {}
     explicit_names: set[tuple[str, str]] = set()
     composed_name_refs: set[tuple[str, str, str]] = set()
@@ -102,6 +103,10 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
             raise ValueError("Duplicate Opening id")
         if opening.room_id not in enclosure:
             raise ValueError("Opening owner Room is unregistered")
+        if opening.room_id not in floors:
+            raise StagingFailure("invalid_value", "/room_id", "floor to indicate").bind(
+                "layer2", "opening", opening.opening_id
+            )
         if opening.display_name is not None:
             name_key = (
                 opening.room_id,
@@ -121,6 +126,10 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
         other = opening.other_side
         if other != "outside" and other not in enclosure:
             raise ValueError("Opening other-side Room is unregistered")
+        if other != "outside" and other not in floors:
+            raise StagingFailure("invalid_value", "/other_side", "floor to indicate").bind(
+                "layer2", "opening", opening.opening_id
+            )
         if opening.type == "passage" and (
             other == "outside"
             or enclosure[opening.room_id] != "interior"

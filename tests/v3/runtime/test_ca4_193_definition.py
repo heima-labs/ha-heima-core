@@ -97,7 +97,7 @@ def check_round_trip(kind, value):
 
 @pytest.mark.spec("CA4-193/S1")
 def test_object_definition_can_be_resubmitted_unchanged():
-    room = Room("living", None, "Living", 0)
+    room = Room("living", "living", "Living", 0)
     definition = check_round_trip("room", room)
     assert object_definition_fingerprint(
         "room", decode_layer2_definition("room", definition)
@@ -250,7 +250,7 @@ def test_location_set_uses_contract_order():
 
 def test_every_layer2_kind_and_union_member_round_trips():
     values = [
-        ("room", Room("living", None, "Living", 0)),
+        ("room", Room("living", "living", "Living", 0)),
         ("opening", Opening("window", "living", "window")),
         ("person", Person("person_a", "resident", None)),
         (
@@ -285,4 +285,4 @@ def test_every_layer2_kind_and_union_member_round_trips():
     st.integers(min_value=-10, max_value=10),
 )
 def test_generated_valid_rooms_round_trip(identifier, floor):
-    check_round_trip("room", Room(identifier, None, "Room", floor))
+    check_round_trip("room", Room(identifier, identifier, "Room", floor))

@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from sqlite3 import Connection
@@ -15,11 +15,13 @@ from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import EvidenceInstant, format_instant
 from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..storage.composed_generation_writer import ComposedGenerationWriter
+from ..storage.layer2_definition_archive import read_layer2_definition_archive
 from ..storage.queued_fact_codec import FactValueDecoder, LatestStateHeader
 from ..storage.read_composed_generation import (
     StoredLayerDefinition,
     UnvalidatedComposition,
 )
+from ..storage.restage_supported_layer2_archive import decode_supported_layer2_definitions
 from ..storage.sqlite_clean_shutdown import (
     CleanCycleMarker,
     ConsumedCleanCycle,
@@ -48,9 +50,16 @@ from ..storage.sqlite_recovery_checkpoint import (
 )
 from ..storage.startup_interruption_gate import StartupInterruptionGate
 from ..storage.writer_host import SQLiteWriterHost, TransactionResult
+from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from .change_set_preview import ChangeSetPreview, stage_change_set_preview
 from .clock import CycleClock
 from .composed_impact import validate_composed_impact_confirmation
+from .core_formula_bootstrap import (
+    build_initial_core_unit_registry,
+    stage_core_registry_candidate,
+)
+from .declared_context_staging import GuestStayDefaults
+from .ha_inventory_snapshot import HaInventorySnapshot
 from .intake_evidence import CompleteIntakeEvidence
 from .layer5_invalidations import layer5_invalidations
 from .previous_cycle import PreviousCycleOwner
@@ -65,6 +74,7 @@ from .reaction_authority import (
     freeze_reaction_authority,
 )
 from .recovery_confirmation import PendingRecoveryTransition
+from .registry_candidate import RegistryDefinitions, RegistryHASnapshot
 from .routine_decision import load_routine_plans
 from .successor_change_set import consent_authority_person_failure
 
@@ -408,6 +418,132 @@ class StartupRuntimeCore:
                     reviewed_fingerprint,
                     manifest,
                 )
+                if reload_error is not None:
+                    raise reload_error
+                return manifest
+
+    async def commit_system_reconciliation(
+        self,
+        inventory: HaInventorySnapshot,
+        ha_snapshot: RegistryHASnapshot,
+        *,
+        base_composed_generation_id: str | None,
+        operation_id: str,
+    ) -> ComposedGenerationManifest:
+        """Stage and commit one inventory reconciliation at the active boundary."""
+        async with self._host.exclusive():
+            async with self._composition_lock:
+                if self._restage_mismatches:
+                    raise ValueError(
+                        "Stored composition restage mismatch blocks configuration commit"
+                    )
+                active = self._active_composition
+                active_id = (
+                    active.producers.manifest.composed_generation_id if active is not None else None
+                )
+                if (
+                    active_id != base_composed_generation_id
+                    or active is None
+                    and self._stored_composition is not None
+                ):
+                    raise ValueError("Composed generation base is no longer active")
+                if not operation_id:
+                    raise ValueError("System reconciliation needs an operation id")
+                if active is None:
+                    definitions = RegistryDefinitions(
+                        (),
+                        (),
+                        (),
+                        (),
+                        (),
+                        (),
+                        (),
+                        (),
+                        (),
+                        GuestStayDefaults(()),
+                        inventory_snapshot=inventory,
+                    )
+                else:
+                    archive = read_layer2_definition_archive(
+                        cast(StoredLayerDefinition, active.records[0])
+                    )
+                    definitions = replace(
+                        decode_supported_layer2_definitions(
+                            archive,
+                            ha_snapshot,
+                            unit_registry=build_initial_core_unit_registry(),
+                        ),
+                        inventory_snapshot=inventory,
+                    )
+                registry = stage_core_registry_candidate(
+                    "layer2-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
+                    definitions,
+                    ha_snapshot,
+                    core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
+                    core_unit_registry=build_initial_core_unit_registry(),
+                )
+                preview = stage_change_set_preview(
+                    registry,
+                    labels=active.labels if active is not None else {},
+                    active=active,
+                    stored_layer5=(
+                        cast(StoredLayerDefinition, active.records[3])
+                        if active is not None
+                        else None
+                    ),
+                    base_composed_generation_id=base_composed_generation_id,
+                    current_invalidated=self._current_invalidated,
+                )
+                manifest = ComposedGenerationManifest(
+                    "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
+                    base_composed_generation_id,
+                    tuple(record.ref for record in preview.records),
+                    preview.impact.fingerprint,
+                    preview.producers.manifest.invalidated_dependents,
+                    "system",
+                    format_instant(datetime.now(UTC)),
+                )
+                committed = stage_change_set_preview(
+                    registry,
+                    labels=preview.labels,
+                    active=active,
+                    manifest=manifest,
+                    stored_layer5=(
+                        cast(StoredLayerDefinition, active.records[3])
+                        if active is not None
+                        else None
+                    ),
+                    current_invalidated=self._current_invalidated,
+                )
+                operation = SystemComposedGenerationWrite(
+                    ComposedGenerationWrite(
+                        manifest,
+                        committed.records,
+                        (
+                            lambda connection: invalidate_recovery_targets_for_generation(
+                                connection, dict(committed.registry.recovery.active_channels)
+                            ),
+                        ),
+                    ),
+                    committed.impact,
+                )
+                attempt = self._composition_writer.dispatch(operation)
+                try:
+                    completion = await self._host.wait(attempt)
+                except BaseException:
+                    completion = await self._host.wait(attempt)
+                    self._composition_writer.settle(attempt, completion)
+                    if completion.error is None:
+                        reload_error = await self._reload_after_commit()
+                        self._publish_active(committed)
+                        if reload_error is not None:
+                            raise reload_error
+                    raise
+                self._composition_writer.settle(attempt, completion)
+                if completion.error is not None:
+                    raise RuntimeError("V3 system composition commit failed") from completion.error
+                reload_error = await self._reload_after_commit()
+                self._publish_active(committed)
                 if reload_error is not None:
                     raise reload_error
                 return manifest

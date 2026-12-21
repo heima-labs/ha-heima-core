@@ -34,7 +34,7 @@ from custom_components.heima.v3.runtime.clock import CycleClock
 from custom_components.heima.v3.runtime.cycle_runner import Layer01CycleRunner
 from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
 from custom_components.heima.v3.runtime.producer_staging import compose_fact_producers
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
 from custom_components.heima.v3.runtime.state_producers import (
     FixedStateProducerRegistration,
@@ -44,6 +44,7 @@ from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.runtime.timing_clock import ClockSample, TimingClock
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 FLOOR = EvidenceInstant("2026-10-27T12:00:00.000000+00:00")
 EDGE_WHEN = EvidenceInstant("2026-10-27T12:00:00.500000+00:00")
@@ -67,7 +68,7 @@ class _Timer:
 
 
 def _inventory():
-    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    rooms = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
     return stage_actuators(
         (

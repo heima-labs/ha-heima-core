@@ -10,7 +10,6 @@ pytestmark = pytest.mark.usefixtures("fast_room_exit")
 
 
 from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
-from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -21,14 +20,13 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 )
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
 from tests.v3.live_ha.i4i_acceptance import (
-    FIRST_START_OPERATION,
     add_aux_motion,
     first_start_change_set,
-    successor_change_sets,
 )
 from tests.v3.live_ha.lab_session import CONFIG
 
@@ -73,35 +71,12 @@ def test_lab_configuration_adds_the_auxiliary_motion_source_once():
     assert configured.count("unique_id: heima_v3_aux_motion") == 1
 
 
-@pytest.mark.asyncio
-async def test_i4i_lab_first_start_rename_and_removal_stage_and_commit(tmp_path):
+def test_i4i_lab_authored_room_change_set_is_rejected():
     request = first_start_change_set(PERSON_ID, USER_ID)
-    decoded = decode_change_set(request)
-    preview = stage_change_set_preview(
-        stage_change_set(decoded, _snapshot()),
-        layer5_edits=decoded.layer5_edits,
-        labels=reaction_descriptor_labels(),
+    with pytest.raises(StagingFailure) as failure:
+        decode_change_set(request)
+    assert (failure.value.code, failure.value.object_kind, failure.value.field_path) == (
+        "conflict",
+        "room",
+        "/object_kind",
     )
-    assert {
-        claim.where.room_id
-        for claim in preview.semantic.state_claims
-        if claim.where.scope == "room"
-    } == {"lab_room", "lab_aux"}
-    runtime = await start_ha_runtime(tmp_path / "lab.sqlite3")
-    try:
-        first = await runtime.commit_first_start(
-            preview,
-            actor_ref="lab-admin",
-            operation_id=FIRST_START_OPERATION,
-            change_set_fingerprint=fingerprint_change_set(request),
-            reviewed_fingerprint=preview.impact.fingerprint,
-        )
-        rename, remove = successor_change_sets(request, first.composed_generation_id)
-        renamed = await _commit_successor(runtime, rename, "lab-rename")
-        rooms = runtime.active_composition.registry.rooms
-        assert rooms.by_id["lab_room"].display_name == "Lounge"
-        remove = dict(remove, base_composed_generation_id=renamed.composed_generation_id)
-        await _commit_successor(runtime, remove, "lab-remove")
-        assert runtime.active_composition.registry.rooms.room_ids == frozenset({"lab_room"})
-    finally:
-        await runtime.aclose()

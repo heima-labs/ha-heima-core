@@ -33,7 +33,7 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
@@ -48,12 +48,13 @@ from custom_components.heima.v3.runtime.solar_incidence_formula import (
 )
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
+from tests.v3.support.room_builders import stage_test_rooms
 
 CASA = Location("casa")
 ROOM = Location("room", room_id="living")
 RAD = FactValueContract("numeric", canonical_unit="rad")
 WATTS = FactValueContract("numeric", canonical_unit="W/m²")
-ROOMS = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+ROOMS = stage_test_rooms((Room("living", "living", "Living", 0),), ha_area_names={})
 
 
 def _topology(orientation="south", *, extra=False):

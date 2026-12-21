@@ -4,7 +4,7 @@ import asyncio
 import copy
 import json
 import sqlite3
-from dataclasses import replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -40,6 +40,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 from custom_components.heima.v3.runtime.composed_impact import (
     validate_composed_impact_confirmation,
 )
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import HaInventorySnapshot
 from custom_components.heima.v3.runtime.layer5_definition_json import (
     encode_layer5_definition,
 )
@@ -226,9 +227,9 @@ def test_reaction_explicit_name_cannot_match_a_stable_composed_name():
 
 def test_reaction_composed_name_has_no_explicit_length_limit():
     source = routine_change_set()
-    room = next(edit for edit in source["edits"] if edit["object_kind"] == "room")
-    room["payload"]["display_name"] = "x" * 64
-    archive = json.loads(stage_routine(source).records[3].definition_bytes)
+    archive = json.loads(
+        stage_routine(source, area_names={"living": "x" * 64}).records[3].definition_bytes
+    )
     assert archive["definitions"][0]["display_name"] is None
 
 
@@ -820,21 +821,10 @@ def test_reaction_impact_excludes_exactly_directly_edited_consumers(edited):
 )
 def test_reaction_channel_dependency_decision_table(change, classification):
     source = routine_change_set()
-    if "where" in change:
-        room = copy.deepcopy(
-            next(edit for edit in source["edits"] if edit["object_kind"] == "room")
-        )
-        room["object_id"] = room["payload"]["room_id"] = "other"
-        room["payload"]["display_name"] = "Other"
-        source["edits"].append(room)
-        source["edits"].sort(
-            key=lambda edit: (
-                edit["owner_layer"],
-                edit["object_kind"],
-                edit["object_id"],
-            )
-        )
-    base = stage_routine(source)
+    base = stage_routine(
+        source,
+        area_names={"living": "Living", "other": "Other"} if "where" in change else None,
+    )
     actuator = base.registry.actuators.by_id["lamp"]
     payload = copy.deepcopy(
         next(edit["payload"] for edit in source["edits"] if edit["object_kind"] == "actuator")
@@ -1360,9 +1350,7 @@ async def test_invalid_reaction_survives_unrelated_commit_restart_and_revalidati
         )
         invalid = runtime.active_composition
         room = invalid.registry.rooms.by_id["living"]
-        room_payload = next(
-            edit["payload"] for edit in source["edits"] if edit["object_kind"] == "room"
-        )
+        room_payload = asdict(room)
         await commit(
             [
                 successor_edit(
@@ -2056,24 +2044,8 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
     guard_edit = next(e for e in source["edits"] if e["object_kind"] == "guard_profile")
     source["edits"].append(_layer5_add(guard_edit, "spare_guard"))
     source["edits"].append(_layer5_add(guard_edit, "spare_guard_2"))
-    source["edits"].append(
-        {
-            "owner_layer": "layer2",
-            "object_kind": "room",
-            "object_id": "other",
-            "operation": "add",
-            "expected_fingerprint": None,
-            "payload": {
-                "room_id": "other",
-                "ha_area_id": None,
-                "display_name": "Other",
-                "floor": 0,
-                "enclosure": "interior",
-            },
-        }
-    )
     source["edits"].sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
-    first = stage_routine(source)
+    first = stage_routine(source, area_names={"living": "Living", "other": "Other"})
     path = tmp_path / "profile-replace.sqlite3"
     runtime = await start_ha_runtime(path)
     try:
@@ -2154,24 +2126,8 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
 @pytest.mark.spec("CA4-207/S1")
 def test_removed_guard_profile_binds_error_but_replacement_previews_breaking():
     source = routine_change_set()
-    source["edits"].append(
-        {
-            "owner_layer": "layer2",
-            "object_kind": "room",
-            "object_id": "other",
-            "operation": "add",
-            "expected_fingerprint": None,
-            "payload": {
-                "room_id": "other",
-                "ha_area_id": None,
-                "display_name": "Other",
-                "floor": 0,
-                "enclosure": "interior",
-            },
-        }
-    )
     source["edits"].sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
-    base = stage_routine(source)
+    base = stage_routine(source, area_names={"living": "Living", "other": "Other"})
     profile = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
     edit = {
         "owner_layer": "layer5",
@@ -3229,26 +3185,10 @@ def test_unreferenced_guard_profile_can_move_to_another_staged_room():
         edit for edit in source["edits"] if edit["object_kind"] == "guard_profile"
     )
     source["edits"].append(_layer5_add(original_guard, "spare_guard"))
-    source["edits"].append(
-        {
-            "owner_layer": "layer2",
-            "object_kind": "room",
-            "object_id": "other",
-            "operation": "add",
-            "expected_fingerprint": None,
-            "payload": {
-                "room_id": "other",
-                "ha_area_id": None,
-                "display_name": "Other",
-                "floor": 0,
-                "enclosure": "interior",
-            },
-        }
-    )
     source["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
-    base = stage_routine(source)
+    base = stage_routine(source, area_names={"living": "Living", "other": "Other"})
     archive = json.loads(base.records[3].definition_bytes)
     guard = next(
         item for item in archive["guard_profiles"] if item["guard_profile_id"] == "spare_guard"
@@ -3651,13 +3591,16 @@ def _spatial_request(base, edit):
 def test_first_start_accepts_zone_with_exterior_room():
     source = physical_room_change_set()
     source["edits"] = [edit for edit in source["edits"] if edit["object_kind"] != "actuator"]
-    room = next(edit for edit in source["edits"] if edit["object_kind"] == "room")
-    room["payload"]["enclosure"] = "exterior"
     source["edits"].append(_add_spatial("zone", "living_zone"))
     source["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
-    candidate = stage_first_start_change_set(source, area_names={}, states=sample_states())
+    candidate = stage_first_start_change_set(
+        source,
+        area_names={},
+        states=sample_states(),
+        room_answers={"living": {"/enclosure": "exterior"}},
+    )
     assert candidate.zones.by_id["living_zone"].room_ids == frozenset({"living"})
 
 
@@ -3730,12 +3673,11 @@ def test_successor_spatial_fences_and_identity(kind):
     _assert_failure(base, _add_spatial(kind, object_id), "duplicate", "/" + kind + "_id")
 
 
-def test_removing_room_still_referenced_by_zone_fails_candidate_validation():
+@pytest.mark.spec("CA4-255/S10")
+def test_removing_derived_room_is_conflict_even_when_referenced_by_zone():
     base = _spatial_base("zone")
     edit = successor_edit("room", "living", base.registry.rooms.by_id["living"], "remove", None)
-    decoded = decode_successor_change_set(_spatial_request(base, edit), base)
-    with pytest.raises(ValueError, match="unregistered Room"):
-        stage_decoded_change_set(decoded)
+    _assert_failure(base, edit, "conflict", "/object_kind")
 
 
 @pytest.mark.parametrize(
@@ -3770,7 +3712,7 @@ def test_successor_kind_admission_mcdc(layer, kind, object_id, unsupported):
         assert not unsupported
 
 
-@pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
+@pytest.mark.parametrize("kind", tuple(kind for kind in _ID_FIELDS if kind != "room"))
 def test_successor_add_accepts_each_layer2_kind(kind):
     base, original = successor_base()
     edit = _add(kind, "new_" + kind, _payload(kind, original))
@@ -3803,7 +3745,7 @@ def test_successor_add_accepts_each_layer2_kind(kind):
     assert edit["object_id"] in {getattr(item, _ID_FIELDS[kind]) for item in inventory}
 
 
-@pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
+@pytest.mark.parametrize("kind", tuple(kind for kind in _ID_FIELDS if kind != "room"))
 def test_successor_add_rejections_are_typed_and_bound(kind):
     base, original = successor_base()
     payload = _payload(kind, original)
@@ -3886,9 +3828,9 @@ def test_successor_actuator_add_rejects_invalid_hold_scope_at_field():
     (("room", "unsupported_operation"),),
 )
 def test_successor_rejects_operations_outside_this_slice(kind, operation):
-    base, original = successor_base()
+    base, _ = successor_base()
     edit = {
-        **_add(kind, "new_" + kind, _payload(kind, original)),
+        **_add(kind, "new_" + kind, asdict(base.registry.rooms.by_id["living"])),
         "operation": operation,
     }
     _assert_failure(base, edit, "unsupported", "/operation")
@@ -3905,7 +3847,7 @@ def _payload_pointers(value, path=""):
         yield path
 
 
-@pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
+@pytest.mark.parametrize("kind", tuple(kind for kind in _ID_FIELDS if kind != "room"))
 def test_successor_add_payload_mutations_never_escape_unbound(kind):
     base, original = successor_base()
     seed = _add(kind, "new_" + kind, _payload(kind, original))
@@ -4309,30 +4251,25 @@ def test_successor_actuator_remove_leaves_reaction_restage_failure_unbound():
 @pytest.mark.asyncio
 async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
     original = with_admin_copy(physical_room_change_set())
-    rooms = {
-        **original,
-        "edits": [e for e in original["edits"] if e["object_kind"] == "room"],
-    }
-    first = stage_change_set_preview(
-        stage_first_start_change_set(rooms, area_names={}, states=sample_states()),
-        labels=reaction_descriptor_labels(),
-    )
     runtime = await start_ha_runtime(tmp_path / "steps.sqlite3")
     try:
-        first_manifest = await runtime.commit_first_start(
-            first,
-            actor_ref="admin",
+        from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+
+        first_manifest = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("living", None),)),
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+            base_composed_generation_id=None,
             operation_id="rooms",
-            change_set_fingerprint=fingerprint_change_set(rooms),
-            reviewed_fingerprint=first.impact.fingerprint,
         )
+        first = runtime.active_composition
+        assert first is not None
         assert first_manifest.previous_composed_generation_id is None
         with pytest.raises(ValueError, match="base is no longer active"):
             await runtime.commit_first_start(
                 first,
                 actor_ref="second-admin",
                 operation_id="second-rooms",
-                change_set_fingerprint=fingerprint_change_set(rooms),
+                change_set_fingerprint=fingerprint_change_set(original),
                 reviewed_fingerprint=first.impact.fingerprint,
             )
         assert runtime.active_composition.producers.manifest == first_manifest
@@ -4340,7 +4277,9 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
             decode_successor_change_set(
                 {
                     "base_composed_generation_id": None,
-                    "edits": [_add("room", "new_room", _payload("room", original))],
+                    "edits": [
+                        _add("room", "new_room", asdict(first.registry.rooms.by_id["living"]))
+                    ],
                 },
                 runtime.active_composition,
             )
@@ -4400,7 +4339,9 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
             decode_successor_change_set(
                 {
                     "base_composed_generation_id": first_manifest.composed_generation_id,
-                    "edits": [_add("room", "new_room", _payload("room", original))],
+                    "edits": [
+                        _add("room", "new_room", asdict(active.registry.rooms.by_id["living"]))
+                    ],
                 },
                 active,
             )
@@ -4409,9 +4350,9 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
 
 
 def test_rename_stages_successor_with_stable_room_and_empty_impact():
-    base, original = successor_base()
+    base, _ = successor_base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
+    payload = asdict(room)
     change_set = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": [
@@ -4489,7 +4430,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
                 **request,
                 "edits": [{**request["edits"][0], "operation": "add"}],
             },
-            "fingerprint",
+            "derived",
         ),
         (
             lambda request: {
@@ -4501,9 +4442,9 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
     ],
 )
 def test_successor_rejects_malformed_or_unsupported_edits(change, error):
-    base, original = successor_base()
+    base, _ = successor_base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
+    payload = asdict(room)
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": [successor_edit("room", "living", room, "replace", payload)],
@@ -4513,9 +4454,9 @@ def test_successor_rejects_malformed_or_unsupported_edits(change, error):
 
 
 def test_successor_requires_canonical_unique_edits_and_null_remove_payload():
-    base, original = successor_base()
+    base, _ = successor_base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
+    payload = asdict(room)
     edit = successor_edit("room", "living", room, "replace", payload)
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
@@ -4523,15 +4464,15 @@ def test_successor_requires_canonical_unique_edits_and_null_remove_payload():
     }
     with pytest.raises(ValueError, match="canonical unique"):
         decode_successor_change_set(request, base)
-    request["edits"] = [{**edit, "operation": "remove", "payload": payload}]
+    sensor = base.registry.sensors.by_id["motion"]
+    request["edits"] = [successor_edit("sensor", "motion", sensor, "remove", payload)]
     with pytest.raises(ValueError, match="null payload"):
         decode_successor_change_set(request, base)
-    sensor = base.registry.sensors.by_id["motion"]
     request["edits"] = [successor_edit("sensor", "motion", sensor, "replace", None)]
     _assert_failure(base, request["edits"][0], "invalid_type", None)
 
 
-def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key():
+def test_unreferenced_sensor_fusion_removal_keeps_derived_room():
     base, _original = successor_base()
     edits = [
         successor_edit(
@@ -4541,7 +4482,6 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
             "remove",
             None,
         ),
-        successor_edit("room", "living", base.registry.rooms.by_id["living"], "remove", None),
         successor_edit("sensor", "motion", base.registry.sensors.by_id["motion"], "remove", None),
         successor_edit(
             "sensor", "illuminance", base.registry.sensors.by_id["illuminance"], "remove", None
@@ -4553,21 +4493,15 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
         "edits": edits,
     }
     decoded = decode_successor_change_set(change_set, base)
-    assert len(decoded.changes) == 4
+    assert len(decoded.changes) == 3
     assert all(change["operation"] == "remove" for change in decoded.changes)
-    removed_room = next(change for change in decoded.changes if change["object_kind"] == "room")
-    assert {
-        "field_path": "/display_name",
-        "old": "Living",
-        "new": None,
-    } in removed_room["fields"]
     candidate = stage_change_set_preview(
         stage_decoded_change_set(decoded),
         stored_layer5=base.records[3],
         base_composed_generation_id=change_set["base_composed_generation_id"],
         labels=reaction_descriptor_labels(),
     )
-    assert candidate.registry.rooms.room_ids == frozenset()
+    assert candidate.registry.rooms.room_ids == frozenset({"living"})
     assert {(claim.fact_type, claim.where.scope) for claim in candidate.semantic.state_claims} == {
         ("occupancy", "casa")
     }
@@ -4590,9 +4524,7 @@ async def test_successor_commit_is_durable_and_exact_base_is_fenced(tmp_path):
         active = runtime.active_composition
         assert active is not None
         room = active.registry.rooms.by_id["living"]
-        payload = next(
-            item["payload"] for item in original["edits"] if item["object_kind"] == "room"
-        )
+        payload = asdict(room)
         change_set = {
             "base_composed_generation_id": initial.composed_generation_id,
             "edits": [
@@ -4689,7 +4621,7 @@ async def test_successor_commit_is_durable_and_exact_base_is_fenced(tmp_path):
 
 
 async def _rename_after_first_start(runtime):
-    first, original = successor_base()
+    first, _ = successor_base()
     initial = await runtime.commit_first_start(
         first,
         actor_ref="admin",
@@ -4699,7 +4631,7 @@ async def _rename_after_first_start(runtime):
     )
     active = runtime.active_composition
     room = active.registry.rooms.by_id["living"]
-    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
+    payload = asdict(room)
     change_set = {
         "base_composed_generation_id": initial.composed_generation_id,
         "edits": [

@@ -12,9 +12,8 @@ from custom_components.heima.v3.runtime.declared_context_staging import GuestSta
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
-    stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import (
     Zone,
@@ -31,14 +30,18 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.room_builders import stage_test_registry_candidate, stage_test_rooms
 
 
 def _archive(room_name="Living"):
-    rooms = (Room("living", None, room_name, 0), Room("garden", None, "Garden", 0, "exterior"))
+    rooms = (
+        Room("living", "living", room_name, 0),
+        Room("garden", "garden", "Garden", 0, "exterior"),
+    )
     zones = (Zone("indoor", "Indoor", frozenset({"living"})),)
     roles = (ZoneRoleBinding("thermal_envelope", "indoor"),)
     openings = (Opening("window", "living", "window", "north", "outside", "Window"),)
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
             rooms, zones, roles, openings, (), (), (), (), (), GuestStayDefaults(("living",))
@@ -56,18 +59,18 @@ def _archive(room_name="Living"):
 def test_spatial_archive_decodes_exact_typed_declarations_and_restages():
     archive, rooms, zones, roles, openings = _archive()
     decoded = decode_layer2_spatial_definitions(archive)
-    assert decoded.rooms == rooms
+    assert decoded.rooms == tuple(sorted(rooms, key=lambda room: room.ha_area_id))
     assert decoded.zones == zones
     assert decoded.zone_roles == roles
     assert decoded.openings == openings
-    staged_rooms = stage_rooms(decoded.rooms, ha_area_names={})
+    staged_rooms = stage_test_rooms(decoded.rooms, ha_area_names={})
     stage_zones(decoded.zones, decoded.zone_roles, rooms=staged_rooms)
     stage_topology(decoded.openings, rooms=staged_rooms)
 
 
 def test_restart_spatial_restaging_uses_fresh_ha_area_snapshot():
     room = Room("living", "area-living", None, 0)
-    candidate = stage_registry_candidate(
+    candidate = stage_test_registry_candidate(
         "layer2-g1",
         RegistryDefinitions(
             (room,), (), (), (), (), (), (), (), (), GuestStayDefaults(("living",))
@@ -81,9 +84,8 @@ def test_restart_spatial_restaging_uses_fresh_ha_area_snapshot():
     )
     decoded = decode_layer2_spatial_definitions(archive)
     assert decoded.rooms == (room,)
-    with pytest.raises(ValueError, match="absent from staging snapshot"):
-        stage_rooms(decoded.rooms, ha_area_names={})
-    fresh = stage_rooms(decoded.rooms, ha_area_names={"area-living": "Lounge"})
+    assert stage_test_rooms(decoded.rooms, ha_area_names={}).rooms == decoded.rooms
+    fresh = stage_test_rooms(decoded.rooms, ha_area_names={"area-living": "Lounge"})
     assert fresh.rooms == (room,)
 
 
@@ -133,4 +135,4 @@ def test_forged_archive_section_rejects_duplicate_keys_and_wrong_root_type():
 def test_property_room_display_names_survive_archive_decode(name):
     archive, *_ = _archive(name)
     decoded = decode_layer2_spatial_definitions(archive)
-    assert decoded.rooms[0].display_name == name
+    assert decoded.rooms[1].display_name == name

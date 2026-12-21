@@ -9,13 +9,13 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.actuator_staging import ActuatorChannel, ActuatorDefinition
 from custom_components.heima.v3.runtime.change_set_staging import _actuator, decode_change_set
 from custom_components.heima.v3.runtime.person_staging import Person, stage_persons
-from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
 def test_room_floor_reports_typed_field_error():
     with pytest.raises(StagingFailure) as failure:
-        Room("living", None, "Living", True)
+        Room("living", "living", "Living", True)
     assert failure.value.code == "invalid_type"
     assert failure.value.field_path == "/floor"
     assert failure.value.params == {}
@@ -24,23 +24,18 @@ def test_room_floor_reports_typed_field_error():
 @pytest.mark.parametrize(
     ("make_failure", "code", "field_path", "params"),
     [
-        (lambda: Room("", None, "Living", 0), "required", "/room_id", {}),
-        (lambda: Room("living", None, "Living", 0, "roofed"), "invalid_value", "/enclosure", {}),
-        (lambda: Room("living", None, "X" * 65, 0), "out_of_range", "/display_name", {"max": 64}),
+        (lambda: Room("", "", "Living", 0), "required", "/room_id", {}),
         (
-            lambda: stage_rooms((Room("living", "missing", None, 0),), ha_area_names={}),
-            "unknown_reference",
-            "/ha_area_id",
-            {"reference_kind": "ha_area"},
+            lambda: Room("living", "living", "Living", 0, "roofed"),
+            "invalid_value",
+            "/enclosure",
+            {},
         ),
         (
-            lambda: stage_rooms(
-                (Room("living", None, "Living", 0), Room("living", None, "Other", 0)),
-                ha_area_names={},
-            ),
-            "duplicate",
-            "/room_id",
-            {},
+            lambda: Room("living", "living", "X" * 65, 0),
+            "out_of_range",
+            "/display_name",
+            {"max": 64},
         ),
         (lambda: Person("person", "visitor", None), "invalid_value", "/household_role", {}),
         (
@@ -116,7 +111,7 @@ def test_decode_loop_binds_conflict_to_the_edit_reference():
         "owner_layer": "layer2",
         "object_kind": "room",
         "object_id": "other",
-        "field_path": "/room_id",
+        "field_path": "/object_kind",
         "code": "conflict",
         "params": {},
     }
