@@ -23,7 +23,9 @@ artificially.
 ## Recipe (from R1c/R1d)
 
 1. Delete `mutants/mutmut-stats.json`, and copy every test file you changed or added into
-   `mutants/tests/...` (mutmut does not refresh an existing copy; or remove `mutants/`).
+   `mutants/tests/...` (mutmut does not refresh an existing copy). Do not remove `mutants/`:
+   the sandbox rejects `rm -rf`, and the stats file plus the copied tests are enough after an
+   interrupted run.
 2. Select by name glob: a function `custom_components.heima.v3.runtime.<module>.x_<name>*`,
    a method `...<module>.xǁ<Class>ǁ<method>*`, a whole module `...<module>.*`.
 3. Run in the background with the output redirected to a file; never print the progress
