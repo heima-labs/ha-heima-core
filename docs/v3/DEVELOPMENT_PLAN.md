@@ -13,7 +13,18 @@ CA4-254 alone derives nothing (review S19), so its mechanisms would have no prod
 (P-13). The first consumer is the Room derivation of CA4-255 (Layer 2 §2.6), with
 `DerivationAnswer` (Layer 2 §2.11, CA4-256) for the Room fields only. CA4-255 then keeps the
 Person derivation and its Layer-6 recipients; CA4-256 extends `DerivationAnswer` to Sensors and
-Actuators. Order:
+Actuators. Order (revised 2026-12-21 after the RC-1a review): RC-1a, RC-1a-FIX, RC-3, RC-1b,
+RC-2, RC-4, RC-5. RC-3 precedes RC-2 because the adapter reconciler must not commit a change that
+makes an administrator-authored consumer `breaking` (Layer 2 §2.11 "Holds"); holds are testable
+with the RC-1a system commit function.
+
+- **RC-1a-FIX (review of `7c06a86c`).** A Room `replace` starts from the existing
+  `DerivationAnswer` and sets a pointer only for a field that differs from the active definition,
+  also when the new value equals the default (Layer 2 §2.6 "Floor", §2.11 "Open decisions",
+  D-RC1-1). The system commit writes the Layer-5 records and invalidations of `commit_successor`
+  (Layer 0 §4.7 "System reconciliation"). Room answer diagnostics reach a reader (Layer 2 §2.11
+  "Derivation answers") through the existing `StagingWarning` channel. Mutmut: persistence
+  and authority (successor staging, system commit).
 
 1. **RC-1a Snapshot, derived Room and system commit (backend).** `HaInventorySnapshot` in the
    Layer-2 generation (codec, definition fingerprint, restage); Room derived from the snapshot
