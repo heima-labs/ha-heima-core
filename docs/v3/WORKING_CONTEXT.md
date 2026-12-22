@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-21
+## Verified state — 2026-12-22
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -164,37 +164,36 @@ HEAD changes.
   drafts and guard bindings, and panel flow from the core draft. The
   confirmation cards and derived candidates remain later slices.
 
-## Current slice — RC-1a-FIX (CA4-254/255 partial), complete (2026-12-21)
+## Current slice — RC-3 (CA4-254/255), complete (2026-12-22)
 
-Base `d700b527`; planning HEAD `d8572e35`. Sol Medium was the explicit choice.
-Room replace keeps prior answers and records changed values even at defaults;
-system commits disable newly invalidated Reactions; Room answer diagnostics reach
-preview warnings and bootstrap logging. No open spec question. Changed runtime
-successor, commit, preview, staging warning and bootstrap paths plus focused tests.
-Regressions failed before the fix; focused tests 32 passed. Final gates: Ruff,
-mypy, economy and diff check passed; 6,699 passed, 2 skipped. Mutmut: 45 scoped
-mutants, 44 killed, one equivalent cast type-argument survivor. CA4-254/255
-coverage informational. Preserve unrelated untracked files listed below.
-Next: RC-3 holds in a fresh session; read its approved scope and contract digest.
+Base `63dd40eb`; planning HEAD `d8572e35`. Sol Medium was the explicit choice.
+Typed Room-reference staging failures, stored Room holds, held derivation and
+diagnostics, attributable system rounds, and administrator hold removal are
+implemented. Changed runtime and archive paths plus focused tests; no public HA
+entity or service contract changed. Focused: 26 system, 9 typed, 11 archive passed;
+full gates: 6,734 passed, 2 skipped; Ruff, mypy, economy, diff and compound checks
+passed. Mutmut and limitations: `docs/v3/testing/RC3_MUTATION_EVIDENCE.md`.
+CA4-254/255 coverage is informational; no open spec question. Preserve the
+unrelated untracked paths listed below. Next: RC-1b panel and suggestions in a
+fresh session.
 
-Spec digest: L2 §2.6 recorded floor precedes HA level; L2 §2.11 an answer
-closes a decision even at its default, invalid answers revert with a diagnostic.
-L8 §6.2 replace carries the complete Room definition. L0 §4.7 system commit
-writes ordinary records and invalidations. D-RC1-1 migrated floor, enclosure
-and non-null name are recorded answers.
+Spec digest: L2 §2.11 lines 908–947: hold the attributable derived change,
+restage in canonical order, emit its active definition, store the hold in L2;
+end only on exact unheld match or administrator remove. Missing HA reference
+in a held definition is a diagnostic. L2 lines 1080–1085: hold-only commit
+writes; unremovable staging failure writes nothing. L8 §6.2: hold remove only.
+D-RC3-1..5 fix attribution, staging_error-only scope, Room replace conflict,
+diagnostic shape, and hold id.
 
-## Previous slice — RC-1a (CA4-254/255/256 partial), complete (2026-12-21)
+## Previous slice — RC-1a-FIX, complete (2026-12-21)
 
-RC-1a (`7c06a86c`) stored HA inventory, derived Rooms, migrated beta archives
-and added system reconciliation; full gate 6,690 passed, 2 skipped. Untracked:
+RC-1a-FIX preserved Room answers and invalidated Reactions on system commits;
+full gate 6,699 passed, 2 skipped. Untracked:
 `audit*.json`, `docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`,
 `playwright.repro.config.js`.
 
 ## Relevant decisions and limits
 
-- `PRQ_MICROTASKS.md` records the completed PRQ slices.
-- `IMPLEMENTATION_DECISIONS.md` D-I6-1..5 own the frontend toolchain, Node
-  tests, panel layout and earlier form scope. SUG-4 extends that scope for Zone.
 - Layer specs in the planning worktree own product behavior; this file is a
   handoff, not a source of new specification decisions.
 

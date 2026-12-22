@@ -7,7 +7,12 @@ from typing import Literal, cast
 from unicodedata import normalize
 
 from ..contracts.canonical_json import canonical_json_bytes
-from .ha_inventory_snapshot import DerivationAnswer, DerivationKey, HaInventorySnapshot
+from .ha_inventory_snapshot import (
+    DerivationAnswer,
+    DerivationKey,
+    HaInventorySnapshot,
+    ReconciliationHold,
+)
 from .staging_error import StagingError, StagingFailure
 
 
@@ -91,6 +96,7 @@ def stage_rooms(
     *,
     inventory: HaInventorySnapshot,
     answers: tuple[DerivationAnswer, ...] = (),
+    holds: tuple[ReconciliationHold, ...] = (),
 ) -> StagedRoomInventory:
     """Derive Rooms from the stored snapshot and answers, retaining active ids."""
     prior = {room.ha_area_id: room.room_id for room in rooms}
@@ -98,7 +104,6 @@ def stage_rooms(
     by_answer = {answer.key: answer.values for answer in answers}
     levels = dict(inventory.floors)
     ids: dict[str, Room] = {}
-    names: set[str] = set()
     diagnostics: list[StagingError] = []
     for area_id, floor_id in inventory.areas:
         _identifier(area_id, "HA area id", "/ha_area_id")
@@ -136,16 +141,54 @@ def stage_rooms(
         room = Room(
             room_id, area_id, display, floor, cast(Literal["interior", "exterior"], enclosure)
         )
+        ids[room_id] = room
+    _emit_held_rooms(ids, holds, {area_id for area_id, _ in inventory.areas}, diagnostics)
+    names: set[str] = set()
+    for room in ids.values():
         if room.display_name is not None:
             key = presentation_name_key(room.display_name, explicit=True)
             if key in names:
                 raise StagingFailure(
                     "duplicate", "/display_name", "Duplicate explicit Room name"
-                ).bind("layer2", "room", room_id)
+                ).bind("layer2", "room", room.room_id)
             names.add(key)
-        ids[room_id] = room
     result = object.__new__(StagedRoomInventory)
-    object.__setattr__(result, "rooms", tuple(ids.values()))
+    object.__setattr__(result, "rooms", tuple(ids[key] for key in sorted(ids)))
     object.__setattr__(result, "by_id", MappingProxyType(ids))
     object.__setattr__(result, "diagnostics", tuple(diagnostics))
     return result
+
+
+def _emit_held_rooms(
+    ids: dict[str, Room],
+    holds: tuple[ReconciliationHold, ...],
+    area_ids: set[str],
+    diagnostics: list[StagingError],
+) -> None:
+    """Replace derived Rooms with each hold's committed definition."""
+    for hold in holds:
+        if hold.object_kind != "room":
+            continue
+        if hold.held_definition is None:
+            ids.pop(hold.object_id, None)
+            continue
+        definition = hold.held_definition
+        room = Room(
+            cast(str, definition["room_id"]),
+            cast(str, definition["ha_area_id"]),
+            cast(str | None, definition["display_name"]),
+            cast(int | None, definition["floor"]),
+            cast(Literal["interior", "exterior"], definition["enclosure"]),
+        )
+        ids[hold.object_id] = room
+        if room.ha_area_id not in area_ids:
+            diagnostics.append(
+                StagingError(
+                    "layer2",
+                    "room",
+                    room.room_id,
+                    "/ha_area_id",
+                    "unknown_reference",
+                    {"reference_kind": "ha_area"},
+                )
+            )

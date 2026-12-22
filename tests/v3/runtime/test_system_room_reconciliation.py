@@ -25,8 +25,13 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
 )
 from custom_components.heima.v3.runtime.ha_inventory_snapshot import HaInventorySnapshot
 from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
+from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+    object_definition_fingerprint,
+)
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from custom_components.heima.v3.runtime.topology_staging import Opening
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -53,6 +58,837 @@ def _ha_snapshot():
 def _count(path):
     with sqlite3.connect(path) as connection:
         return connection.execute("SELECT count(*) FROM composed_generations_v1").fetchone()[0]
+
+
+async def _authored_opening_runtime(path):
+    runtime = await start_ha_runtime(path)
+    ha_snapshot = RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
+    first = await runtime.commit_system_reconciliation(
+        HaInventorySnapshot(areas=(("living", None),)),
+        ha_snapshot,
+        base_composed_generation_id=None,
+        operation_id="first",
+    )
+    request = routine_change_set()
+    request["base_composed_generation_id"] = first.composed_generation_id
+    active = runtime.active_composition
+    decoded = decode_successor_change_set(request, active)
+    preview = stage_change_set_preview(
+        stage_change_set(decoded, ha_snapshot),
+        active=active,
+        stored_layer5=active.records[3],
+        base_composed_generation_id=first.composed_generation_id,
+        layer5_edits=decoded.layer5_edits,
+        labels=reaction_descriptor_labels(),
+    )
+    admin = await runtime.commit_successor(
+        preview,
+        base_composed_generation_id=first.composed_generation_id,
+        actor_ref="admin",
+        operation_id="author",
+        change_set_fingerprint=fingerprint_change_set(request),
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    return runtime, ha_snapshot, admin
+
+
+async def _opening_only_runtime(path, *, areas=(("living", None),), opening=None):
+    runtime = await start_ha_runtime(path)
+    snapshot = _ha_snapshot()
+    first = await runtime.commit_system_reconciliation(
+        HaInventorySnapshot(areas=areas),
+        snapshot,
+        base_composed_generation_id=None,
+        operation_id="first",
+    )
+    request = {
+        "base_composed_generation_id": first.composed_generation_id,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "opening",
+                "object_id": "window",
+                "operation": "add",
+                "expected_fingerprint": None,
+                "payload": encode_layer2_definition(
+                    "opening", opening or Opening("window", "living", "window")
+                ),
+            }
+        ],
+    }
+    active = runtime.active_composition
+    decoded = decode_successor_change_set(request, active)
+    preview = stage_change_set_preview(
+        stage_change_set(decoded, snapshot),
+        active=active,
+        stored_layer5=active.records[3],
+        base_composed_generation_id=first.composed_generation_id,
+        labels={},
+    )
+    admin = await runtime.commit_successor(
+        preview,
+        base_composed_generation_id=first.composed_generation_id,
+        actor_ref="admin",
+        operation_id="opening",
+        change_set_fingerprint=fingerprint_change_set(request),
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    return runtime, snapshot, admin
+
+
+@pytest.mark.spec("CA4-254/S8")
+@pytest.mark.asyncio
+async def test_two_removed_rooms_are_held_in_separate_rounds(tmp_path):
+    path = tmp_path / "two-holds.sqlite3"
+    runtime, snapshot, admin = await _opening_only_runtime(
+        path,
+        areas=(("cucina", None), ("living", None)),
+        opening=Opening("window", "cucina", "window", other_side="living"),
+    )
+    try:
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-both",
+        )
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        holds = decode_layer2_inventory(
+            read_layer2_definition_archive(runtime.active_composition.records[0])
+        ).holds
+        assert tuple(hold.object_id for hold in holds) == ("cucina", "living")
+        assert set(runtime.active_composition.registry.rooms.by_id) == {"cucina", "living"}
+        assert _count(path) == 3
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S8")
+@pytest.mark.asyncio
+async def test_existing_hold_does_not_hide_later_room_change(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "successive-holds.sqlite3")
+    snapshot = _ha_snapshot()
+    try:
+        first = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("a", None), ("z", None))),
+            snapshot,
+            base_composed_generation_id=None,
+            operation_id="first",
+        )
+        request = {
+            "base_composed_generation_id": first.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "opening",
+                    "object_id": opening.opening_id,
+                    "operation": "add",
+                    "expected_fingerprint": None,
+                    "payload": encode_layer2_definition("opening", opening),
+                }
+                for opening in (Opening("first", "a", "window"), Opening("second", "z", "window"))
+            ],
+        }
+        active = runtime.active_composition
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, snapshot),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+            labels={},
+        )
+        admin = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=first.composed_generation_id,
+            actor_ref="admin",
+            operation_id="two-openings",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        held_a = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("z", None),)),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-a",
+        )
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=held_a.composed_generation_id,
+            operation_id="remove-z",
+        )
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        holds = decode_layer2_inventory(
+            read_layer2_definition_archive(runtime.active_composition.records[0])
+        ).holds
+        assert tuple(hold.object_id for hold in holds) == ("a", "z")
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-255/S8")
+@pytest.mark.asyncio
+async def test_system_reconciliation_keeps_recorded_room_floor_answer(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "answered-floor.sqlite3")
+    snapshot = _ha_snapshot()
+    try:
+        first = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("living", None),)),
+            snapshot,
+            base_composed_generation_id=None,
+            operation_id="first",
+        )
+        active = runtime.active_composition
+        room = active.registry.rooms.by_id["living"]
+        request = {
+            "base_composed_generation_id": first.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "room",
+                    "object_id": "living",
+                    "operation": "replace",
+                    "expected_fingerprint": object_definition_fingerprint("room", room),
+                    "payload": {**encode_layer2_definition("room", room), "floor": 2},
+                }
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, snapshot),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+            labels={},
+        )
+        admin = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=first.composed_generation_id,
+            actor_ref="admin",
+            operation_id="floor-answer",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("living", "upper"),), floors=(("upper", 1),)),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="ha-floor",
+        )
+        assert runtime.active_composition.registry.rooms.by_id["living"].floor == 2
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-255/S8")
+@pytest.mark.asyncio
+async def test_returned_area_ends_hold_at_recorded_floor_answer(tmp_path):
+    runtime, snapshot, opening_manifest = await _opening_only_runtime(
+        tmp_path / "answered-hold.sqlite3"
+    )
+    try:
+        active = runtime.active_composition
+        room = active.registry.rooms.by_id["living"]
+        request = {
+            "base_composed_generation_id": opening_manifest.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "room",
+                    "object_id": "living",
+                    "operation": "replace",
+                    "expected_fingerprint": object_definition_fingerprint("room", room),
+                    "payload": {**encode_layer2_definition("room", room), "floor": 2},
+                }
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, snapshot),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=opening_manifest.composed_generation_id,
+            labels={},
+        )
+        answered = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=opening_manifest.composed_generation_id,
+            actor_ref="admin",
+            operation_id="floor-answer",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        held = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=answered.composed_generation_id,
+            operation_id="area-missing",
+        )
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("living", "upper"),), floors=(("upper", 1),)),
+            snapshot,
+            base_composed_generation_id=held.composed_generation_id,
+            operation_id="area-returned",
+        )
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        assert not decode_layer2_inventory(
+            read_layer2_definition_archive(runtime.active_composition.records[0])
+        ).holds
+        assert runtime.active_composition.registry.rooms.by_id["living"].floor == 2
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S8")
+@pytest.mark.spec("CA4-255/S8")
+@pytest.mark.asyncio
+async def test_removed_authored_room_is_held_while_other_area_commits_and_then_returns(tmp_path):
+    path = tmp_path / "held-room.sqlite3"
+    runtime, ha_snapshot, admin = await _authored_opening_runtime(path)
+    try:
+        held = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("attic", None),)),
+            ha_snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-area",
+        )
+        current = runtime.active_composition
+        assert set(current.registry.rooms.by_id) == {"attic", "living"}
+        assert current.registry.rooms.diagnostics[0].as_dict() == {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "living",
+            "field_path": "/ha_area_id",
+            "code": "unknown_reference",
+            "params": {"reference_kind": "ha_area"},
+        }
+        assert current.warnings[0].as_dict() == current.registry.rooms.diagnostics[0].as_dict()
+        archive = read_layer2_definition_archive(current.records[0])
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        hold = decode_layer2_inventory(archive).holds[0]
+        assert (hold.object_kind, hold.object_id, hold.cause, hold.consumers) == (
+            "room",
+            "living",
+            "staging_error",
+            (),
+        )
+        assert hold.held_definition == encode_layer2_definition(
+            "room", current.registry.rooms.by_id["living"]
+        )
+        assert _count(path) == 3
+        returned = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("attic", None), ("living", None))),
+            ha_snapshot,
+            base_composed_generation_id=held.composed_generation_id,
+            operation_id="return-area",
+        )
+        assert returned.actor_ref == "system"
+        assert not decode_layer2_inventory(
+            read_layer2_definition_archive(runtime.active_composition.records[0])
+        ).holds
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S9")
+@pytest.mark.asyncio
+async def test_removing_hold_alone_reveals_opening_failure(tmp_path):
+    runtime, ha_snapshot, admin = await _authored_opening_runtime(tmp_path / "remove-hold.sqlite3")
+    try:
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            ha_snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-area",
+        )
+        assert _count(tmp_path / "remove-hold.sqlite3") == 3
+        active = runtime.active_composition
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        request = {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "reconciliation_hold",
+                    "object_id": "room:living",
+                    "operation": "remove",
+                    "expected_fingerprint": object_definition_fingerprint(
+                        "reconciliation_hold", hold
+                    ),
+                    "payload": None,
+                }
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        with pytest.raises(StagingFailure) as caught:
+            stage_change_set(decoded, ha_snapshot)
+        assert (
+            caught.value.code,
+            caught.value.field_path,
+            caught.value.owner_layer,
+            caught.value.object_kind,
+            caught.value.object_id,
+        ) == ("unknown_reference", "/room_id", "layer2", "opening", "window")
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S18")
+@pytest.mark.asyncio
+async def test_restart_restages_stored_hold_byte_identically(tmp_path):
+    path = tmp_path / "restart-hold.sqlite3"
+    runtime, ha_snapshot, admin = await _authored_opening_runtime(path)
+    await runtime.commit_system_reconciliation(
+        HaInventorySnapshot(),
+        ha_snapshot,
+        base_composed_generation_id=admin.composed_generation_id,
+        operation_id="remove-area",
+    )
+    before = runtime.active_composition.records[0].definition_bytes
+    await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        archive = read_layer2_definition_archive(restarted.stored_composition.layers[0])
+        staged = restage_supported_layer2_archive(
+            archive,
+            ha_snapshot,
+            core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
+            unit_registry=build_initial_core_unit_registry(),
+            formulas=build_core_formula_registry(),
+        )
+        assert staged.definition_bytes == before
+        assert staged.rooms.by_id["living"].ha_area_id == "living"
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.spec("CA4-254/S20")
+@pytest.mark.asyncio
+async def test_unattributable_staging_failure_writes_nothing(tmp_path, monkeypatch):
+    path = tmp_path / "unattributable.sqlite3"
+    runtime = await start_ha_runtime(path)
+    first = await runtime.commit_system_reconciliation(
+        HaInventorySnapshot(areas=(("living", None),)),
+        _ha_snapshot(),
+        base_composed_generation_id=None,
+        operation_id="first",
+    )
+    from custom_components.heima.v3.runtime import startup_runtime
+
+    def fail(_generation_id, _definitions, _snapshot, **_kwargs):
+        raise StagingFailure("invalid_value", "/unrelated", "unrelated failure").bind(
+            "layer2", "sensor", "unrelated"
+        )
+
+    monkeypatch.setattr(startup_runtime, "stage_core_registry_candidate", fail)
+    try:
+        with pytest.raises(StagingFailure) as caught:
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(areas=(("living", None), ("study", None))),
+                _ha_snapshot(),
+                base_composed_generation_id=first.composed_generation_id,
+                operation_id="fail",
+            )
+        assert caught.value.object_id == "unrelated"
+        assert _count(path) == 1
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S20")
+@pytest.mark.asyncio
+async def test_failure_after_an_attributed_hold_is_raised_without_write(tmp_path, monkeypatch):
+    path = tmp_path / "second-failure.sqlite3"
+    runtime = await start_ha_runtime(path)
+    first = await runtime.commit_system_reconciliation(
+        HaInventorySnapshot(areas=(("living", None),)),
+        _ha_snapshot(),
+        base_composed_generation_id=None,
+        operation_id="first",
+    )
+    from custom_components.heima.v3.runtime import startup_runtime
+
+    def fail(_generation_id, definitions, _snapshot, **_kwargs):
+        if definitions.reconciliation_holds:
+            raise StagingFailure("unknown_reference", "/second", "second failure").bind(
+                "layer2", "opening", "second"
+            )
+        raise StagingFailure("unknown_reference", "/first", "first failure").bind(
+            "layer2", "opening", "first"
+        )
+
+    monkeypatch.setattr(startup_runtime, "stage_core_registry_candidate", fail)
+    try:
+        with pytest.raises(StagingFailure) as caught:
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(areas=(("living", None), ("study", None))),
+                _ha_snapshot(),
+                base_composed_generation_id=first.composed_generation_id,
+                operation_id="fail",
+            )
+        assert (caught.value.field_path, caught.value.object_id) == ("/second", "second")
+        assert _count(path) == 1
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_untyped_core_defect_propagates_without_a_hold(tmp_path, monkeypatch):
+    path = tmp_path / "core-defect.sqlite3"
+    runtime = await start_ha_runtime(path)
+    first = await runtime.commit_system_reconciliation(
+        HaInventorySnapshot(areas=(("living", None),)),
+        _ha_snapshot(),
+        base_composed_generation_id=None,
+        operation_id="first",
+    )
+    from custom_components.heima.v3.runtime import startup_runtime
+
+    def defect(_generation_id, _definitions, _snapshot, **_kwargs):
+        raise ValueError("core defect")
+
+    monkeypatch.setattr(startup_runtime, "stage_core_registry_candidate", defect)
+    try:
+        with pytest.raises(ValueError, match="core defect"):
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(areas=(("living", None), ("study", None))),
+                _ha_snapshot(),
+                base_composed_generation_id=first.composed_generation_id,
+                operation_id="defect",
+            )
+        assert _count(path) == 1
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-255/S4")
+@pytest.mark.asyncio
+async def test_between_floor_window_holds_one_floor_change(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "between-floor-hold.sqlite3")
+    snapshot = _ha_snapshot()
+    initial = HaInventorySnapshot(
+        areas=(("cucina", "ground"), ("living", "ground"), ("study", "ground")),
+        floors=(("ground", 0), ("upper", 1)),
+    )
+    try:
+        first = await runtime.commit_system_reconciliation(
+            initial,
+            snapshot,
+            base_composed_generation_id=None,
+            operation_id="first",
+        )
+        request = {
+            "base_composed_generation_id": first.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "opening",
+                    "object_id": "window",
+                    "operation": "add",
+                    "expected_fingerprint": None,
+                    "payload": encode_layer2_definition(
+                        "opening", Opening("window", "cucina", "window", other_side="living")
+                    ),
+                }
+            ],
+        }
+        active = runtime.active_composition
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, snapshot),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+            labels={},
+        )
+        admin = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=first.composed_generation_id,
+            actor_ref="admin",
+            operation_id="opening",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(
+                areas=(("cucina", "upper"), ("living", "ground"), ("study", "upper")),
+                floors=initial.floors,
+            ),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="floor-change",
+        )
+        rooms = runtime.active_composition.registry.rooms.by_id
+        assert (rooms["cucina"].floor, rooms["living"].floor, rooms["study"].floor) == (0, 0, 1)
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        assert tuple(
+            hold.object_id
+            for hold in decode_layer2_inventory(
+                read_layer2_definition_archive(runtime.active_composition.records[0])
+            ).holds
+        ) == ("cucina",)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-255/S5")
+@pytest.mark.asyncio
+async def test_partial_floor_inventory_holds_opening_room_at_zero(tmp_path):
+    runtime, snapshot, admin = await _authored_opening_runtime(tmp_path / "partial-floors.sqlite3")
+    try:
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(
+                areas=(("living", None), ("study", "upper"), ("store", None)),
+                floors=(("upper", 1),),
+            ),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="partial-floors",
+        )
+        rooms = runtime.active_composition.registry.rooms.by_id
+        assert (rooms["living"].floor, rooms["study"].floor, rooms["store"].floor) == (0, 1, None)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S9")
+@pytest.mark.asyncio
+async def test_opening_and_hold_remove_commit_together(tmp_path):
+    runtime, snapshot, admin = await _opening_only_runtime(tmp_path / "paired-remove.sqlite3")
+    try:
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-area",
+        )
+        active = runtime.active_composition
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        opening = active.registry.topology.by_opening_id["window"]
+        request = {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "opening",
+                    "object_id": "window",
+                    "operation": "remove",
+                    "expected_fingerprint": object_definition_fingerprint("opening", opening),
+                    "payload": None,
+                },
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "reconciliation_hold",
+                    "object_id": "room:living",
+                    "operation": "remove",
+                    "expected_fingerprint": object_definition_fingerprint(
+                        "reconciliation_hold", hold
+                    ),
+                    "payload": None,
+                },
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, snapshot),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=request["base_composed_generation_id"],
+            labels={},
+        )
+        await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="remove-both",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert "living" not in runtime.active_composition.registry.rooms.by_id
+        assert not decode_layer2_inventory(
+            read_layer2_definition_archive(runtime.active_composition.records[0])
+        ).holds
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_held_room_replace_and_nonremove_hold_edits_reject(tmp_path):
+    runtime, snapshot, admin = await _opening_only_runtime(tmp_path / "hold-edits.sqlite3")
+    try:
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-area",
+        )
+        active = runtime.active_composition
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        room = active.registry.rooms.by_id["living"]
+        base = active.producers.manifest.composed_generation_id
+        room_edit = {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "living",
+            "operation": "replace",
+            "expected_fingerprint": object_definition_fingerprint("room", room),
+            "payload": encode_layer2_definition("room", room),
+        }
+        with pytest.raises(StagingFailure) as caught:
+            decode_successor_change_set(
+                {"base_composed_generation_id": base, "edits": [room_edit]}, active
+            )
+        assert (caught.value.code, caught.value.field_path) == ("conflict", "/object_id")
+        assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+            "layer2",
+            "room",
+            "living",
+        )
+        hold_edit = {
+            "owner_layer": "layer2",
+            "object_kind": "reconciliation_hold",
+            "object_id": "room:living",
+            "operation": "replace",
+            "expected_fingerprint": object_definition_fingerprint("reconciliation_hold", hold),
+            "payload": None,
+        }
+        with pytest.raises(StagingFailure) as caught:
+            decode_successor_change_set(
+                {"base_composed_generation_id": base, "edits": [hold_edit]}, active
+            )
+        assert (caught.value.code, caught.value.field_path) == ("unsupported", "/operation")
+        assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+            "layer2",
+            "reconciliation_hold",
+            "room:living",
+        )
+        hold_edit["operation"] = "remove"
+        hold_edit["object_id"] = "room:absent"
+        with pytest.raises(StagingFailure) as caught:
+            decode_successor_change_set(
+                {"base_composed_generation_id": base, "edits": [hold_edit]}, active
+            )
+        assert (caught.value.code, caught.value.field_path) == ("unknown_reference", "/object_id")
+        assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+            "layer2",
+            "reconciliation_hold",
+            "room:absent",
+        )
+        hold_edit["object_id"] = "room:living"
+        hold_edit["expected_fingerprint"] = "stale"
+        with pytest.raises(StagingFailure) as caught:
+            decode_successor_change_set(
+                {"base_composed_generation_id": base, "edits": [hold_edit]}, active
+            )
+        assert (caught.value.code, caught.value.field_path) == ("conflict", "/expected_fingerprint")
+        assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+            "layer2",
+            "reconciliation_hold",
+            "room:living",
+        )
+        hold_edit["expected_fingerprint"] = object_definition_fingerprint(
+            "reconciliation_hold", hold
+        )
+        hold_edit["payload"] = {}
+        with pytest.raises(StagingFailure) as caught:
+            decode_successor_change_set(
+                {"base_composed_generation_id": base, "edits": [hold_edit]}, active
+            )
+        assert (caught.value.code, caught.value.field_path) == ("invalid_value", "/payload")
+        assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+            "layer2",
+            "reconciliation_hold",
+            "room:living",
+        )
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_stored_hold_survives_when_opening_cause_disappears(tmp_path):
+    runtime, snapshot, admin = await _opening_only_runtime(tmp_path / "cause-gone.sqlite3")
+    try:
+        held_manifest = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="remove-area",
+        )
+        active = runtime.active_composition
+        opening = active.registry.topology.by_opening_id["window"]
+        request = {
+            "base_composed_generation_id": held_manifest.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "opening",
+                    "object_id": "window",
+                    "operation": "remove",
+                    "expected_fingerprint": object_definition_fingerprint("opening", opening),
+                    "payload": None,
+                }
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, snapshot),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=held_manifest.composed_generation_id,
+            labels={},
+        )
+        removed = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=held_manifest.composed_generation_id,
+            actor_ref="admin",
+            operation_id="remove-opening",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=removed.composed_generation_id,
+            operation_id="still-held",
+        )
+        from custom_components.heima.v3.storage.decode_layer2_inventory import (
+            decode_layer2_inventory,
+        )
+
+        holds = decode_layer2_inventory(
+            read_layer2_definition_archive(runtime.active_composition.records[0])
+        ).holds
+        assert tuple(hold.object_id for hold in holds) == ("living",)
+    finally:
+        await runtime.aclose()
 
 
 @pytest.mark.spec("CA4-255/S1")

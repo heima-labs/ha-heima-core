@@ -110,4 +110,5 @@ def decode_supported_layer2_definitions(
         context.actuator_defaults,
         inventory.snapshot,
         inventory.answers,
+        inventory.holds,
     )

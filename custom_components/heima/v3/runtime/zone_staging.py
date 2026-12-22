@@ -7,6 +7,7 @@ from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
 from .room_staging import StagedRoomInventory, presentation_name_key
+from .staging_error import StagingFailure
 
 type ZoneRole = Literal["thermal_envelope", "security_perimeter"]
 
@@ -79,7 +80,12 @@ def stage_zones(
         if name in names:
             raise ValueError("Duplicate Zone display name")
         if not zone.room_ids <= rooms.room_ids:
-            raise ValueError("Zone refers to an unregistered Room")
+            raise StagingFailure(
+                "unknown_reference",
+                "/room_ids",
+                "Zone refers to an unregistered Room",
+                {"reference_kind": "room"},
+            ).bind("layer2", "zone", zone.zone_id)
         names.add(name)
         by_id[zone.zone_id] = zone
     roles_seen: set[ZoneRole] = set()

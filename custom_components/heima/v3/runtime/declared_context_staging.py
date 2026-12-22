@@ -13,6 +13,7 @@ from ..contracts.location import Location
 from ..contracts.timing import Window
 from .calendar_interpretation import KeywordClassifier, stage_keyword_classifier
 from .room_staging import StagedRoomInventory
+from .staging_error import StagingFailure
 
 type DeclaredContextFactType = Literal["household.guest_stay", "household.planned_absence"]
 
@@ -100,7 +101,12 @@ def stage_declared_context(
         raise ValueError("HA calendar snapshot needs canonical calendar entities")
     defaults.__post_init__()
     if not set(defaults.guest_room_ids) <= rooms.room_ids:
-        raise ValueError("Guest room default refers to an unknown Room")
+        raise StagingFailure(
+            "unknown_reference",
+            "/guest_room_ids",
+            "Guest room default refers to an unknown Room",
+            {"reference_kind": "room"},
+        ).bind("layer2", "guest_stay_defaults", "guest_stay_defaults")
     by_fact: dict[str, DeclaredContextCalendarSource] = {}
     classifiers: dict[str, KeywordClassifier] = {}
     requirements: list[CalendarViewRequirement] = []

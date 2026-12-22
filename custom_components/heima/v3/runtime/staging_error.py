@@ -61,6 +61,14 @@ class StagingWarning:
             if self.params:
                 raise ValueError("Invalid staging warning")
             return
+        if (self.code, self.owner_layer, self.object_kind, self.field_path, self.params) == (
+            "unknown_reference",
+            "layer2",
+            "room",
+            "/ha_area_id",
+            {"reference_kind": "ha_area"},
+        ):
+            return
         raise ValueError("Invalid staging warning")
 
     def as_dict(self) -> dict[str, object]:

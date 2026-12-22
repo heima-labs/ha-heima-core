@@ -26,7 +26,7 @@ from .change_set_staging import (
 )
 from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fusion_staging import Stability, generated_stability_default, is_core_generated_fusion_id
-from .ha_inventory_snapshot import DerivationAnswer, DerivationKey
+from .ha_inventory_snapshot import DerivationAnswer, DerivationKey, ReconciliationHold
 from .layer2_definition_json import decode_layer2_definition, encode_layer2_definition
 from .layer5_definition_json import encode_layer5_definition
 from .layer6_recipient_staging import decode_recipient, recipient_definitions
@@ -37,6 +37,23 @@ from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
 from .room_staging import Room
 from .staging_error import StagingFailure, StaleChangeSetBase
+
+_SUPPORTED_SUCCESSOR_KINDS = frozenset(
+    {
+        ("layer2", "room"),
+        ("layer2", "zone"),
+        ("layer2", "opening"),
+        ("layer2", "sensor"),
+        ("layer2", "fusion_rule"),
+        ("layer2", "actuator"),
+        ("layer2", "actuator_defaults"),
+        ("layer2", "person"),
+        ("layer2", "reconciliation_hold"),
+        ("layer5", "reaction"),
+        ("layer5", "guard_profile"),
+        ("layer6", "recipient"),
+    }
+)
 
 
 def consent_authority_person_failure(
@@ -72,6 +89,41 @@ def _record_room_changes(
         if replacement_value != previous_value:
             values["/" + field] = cast(str | int | None, replacement_value)
     return DerivationAnswer(key, values) if values else None
+
+
+def _remove_reconciliation_hold(
+    raw: dict[str, object], holds: tuple[ReconciliationHold, ...]
+) -> ReconciliationHold:
+    if raw["operation"] != "remove":
+        raise StagingFailure(
+            "unsupported", "/operation", "A reconciliation hold supports remove only"
+        ).bind_edit(raw)
+    object_id = raw["object_id"]
+    previous = next(
+        (hold for hold in holds if f"{hold.object_kind}:{hold.object_id}" == object_id), None
+    )
+    if previous is None:
+        raise StagingFailure(
+            "unknown_reference", "/object_id", "Reconciliation hold is absent"
+        ).bind_edit(raw)
+    if raw["expected_fingerprint"] != object_definition_fingerprint(
+        "reconciliation_hold", previous
+    ):
+        raise StagingFailure(
+            "conflict", "/expected_fingerprint", "Reconciliation hold fingerprint is stale"
+        ).bind_edit(raw)
+    if raw["payload"] is not None:
+        raise StagingFailure(
+            "invalid_value", "/payload", "Remove edit must have a null payload"
+        ).bind_edit(raw)
+    return previous
+
+
+def _reject_held_room_replace(
+    holds: tuple[ReconciliationHold, ...], object_id: str, raw: dict[str, object]
+) -> None:
+    if any((hold.object_kind, hold.object_id) == ("room", object_id) for hold in holds):
+        raise StagingFailure("conflict", "/object_id", "Remove the Room hold first").bind_edit(raw)
 
 
 def decode_successor_change_set(
@@ -125,6 +177,7 @@ def decode_successor_change_set(
     actuator_defaults = context.actuator_defaults
     rooms_by_id = {room.room_id: room for room in spatial.rooms}
     answers_by_key = {answer.key: answer for answer in inventory_snapshot.answers}
+    removed_holds: set[str] = set()
     zones_by_id = {zone.zone_id: zone for zone in spatial.zones}
     openings_by_id = {opening.opening_id: opening for opening in spatial.openings}
     sensors_by_id = {sensor.sensor_id: sensor for sensor in sensors.sensors}
@@ -165,24 +218,20 @@ def decode_successor_change_set(
             raw["object_id"],
         )
         operation = raw["operation"]
-        layer5_add = layer == "layer5" and kind in ("reaction", "guard_profile")
-        if type(object_id) is not str or not (
-            layer5_add
-            or layer == "layer6"
-            and kind == "recipient"
-            or layer == "layer2"
-            and kind
-            in (
-                "room",
-                "zone",
-                "opening",
-                "sensor",
-                "fusion_rule",
-                "actuator",
-                "actuator_defaults",
-                "person",
-            )
-        ):
+        if not isinstance(layer, str):
+            raise StagingFailure(
+                "unsupported", "/object_kind", "Unsupported successor edit kind"
+            ).bind_edit(raw)
+        if not isinstance(kind, str):
+            raise StagingFailure(
+                "unsupported", "/object_kind", "Unsupported successor edit kind"
+            ).bind_edit(raw)
+        if type(object_id) is not str:
+            raise StagingFailure(
+                "unsupported", "/object_kind", "Unsupported successor edit kind"
+            ).bind_edit(raw)
+        layer5_add = (layer, kind) in (("layer5", "reaction"), ("layer5", "guard_profile"))
+        if (layer, kind) not in _SUPPORTED_SUCCESSOR_KINDS:
             raise StagingFailure(
                 "unsupported", "/object_kind", "Unsupported successor edit kind"
             ).bind_edit(raw)
@@ -195,12 +244,20 @@ def decode_successor_change_set(
                 "unsupported", "/operation", "Only a Reaction supports rename"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
+        if (layer, kind) == ("layer2", "reconciliation_hold"):
+            previous_hold = _remove_reconciliation_hold(raw, inventory_snapshot.holds)
+            removed_holds.add(object_id)
+            changes.append(
+                object_diff(layer, kind, object_id, operation, asdict(previous_hold), {})
+            )
+            continue
         if layer == "layer2" and kind == "room":
             if operation in ("add", "remove"):
                 raise StagingFailure(
                     "conflict", "/object_kind", "A Room is derived from the HA snapshot"
                 ).bind_edit(raw)
             previous_room = rooms_by_id.get(object_id)
+            _reject_held_room_replace(inventory_snapshot.holds, object_id, raw)
             if previous_room is None:
                 raise StagingFailure("unknown_reference", "/object_id", "Room is absent").bind_edit(
                     raw
@@ -400,7 +457,7 @@ def decode_successor_change_set(
                     "/operation",
                     "Unsupported Layer-5 successor operation",
                 ).bind_edit(raw)
-            previous_layer5 = layer5_objects[cast(str, kind)].get(object_id)
+            previous_layer5 = layer5_objects[kind].get(object_id)
             if operation == "add":
                 if raw["expected_fingerprint"] is not None:
                     raise StagingFailure(
@@ -418,7 +475,7 @@ def decode_successor_change_set(
                         "Reaction is absent from the base",
                     ).bind_edit(raw)
                 if raw["expected_fingerprint"] != object_definition_fingerprint(
-                    cast(str, kind), previous_layer5
+                    kind, previous_layer5
                 ):
                     raise StagingFailure(
                         "conflict",
@@ -441,9 +498,7 @@ def decode_successor_change_set(
                 ).bind_edit(raw)
             layer5_edits.append(raw)
             before_layer5 = (
-                {}
-                if previous_layer5 is None
-                else encode_layer5_definition(cast(str, kind), previous_layer5)
+                {} if previous_layer5 is None else encode_layer5_definition(kind, previous_layer5)
             )
             if operation == "rename":
                 before_layer5 = {key: before_layer5[key] for key in ("display_name", "group_label")}
@@ -474,14 +529,13 @@ def decode_successor_change_set(
                 "/object_id",
                 "Successor edit targets an absent object",
             ).bind_edit(raw)
-        if operation != "add" and raw["expected_fingerprint"] != object_definition_fingerprint(
-            cast(str, kind), previous
-        ):
-            raise StagingFailure(
-                "conflict",
-                "/expected_fingerprint",
-                "Successor edit has a stale object fingerprint",
-            ).bind_edit(raw)
+        if operation != "add":
+            if raw["expected_fingerprint"] != object_definition_fingerprint(kind, previous):
+                raise StagingFailure(
+                    "conflict",
+                    "/expected_fingerprint",
+                    "Successor edit has a stale object fingerprint",
+                ).bind_edit(raw)
         if operation in ("add", "replace"):
             try:
                 replacement = {
@@ -530,10 +584,8 @@ def decode_successor_change_set(
             del inventory[object_id]
         else:
             inventory[object_id] = replacement
-        before = {} if previous is None else encode_layer2_definition(cast(str, kind), previous)
-        after = (
-            {} if replacement is None else encode_layer2_definition(cast(str, kind), replacement)
-        )
+        before = {} if previous is None else encode_layer2_definition(kind, previous)
+        after = {} if replacement is None else encode_layer2_definition(kind, replacement)
         changes.append(object_diff(layer, kind, object_id, operation, before, after))
     canonical_keys = sorted(set(keys))
     if keys != canonical_keys:
@@ -580,6 +632,11 @@ def decode_successor_change_set(
                 answers_by_key.values(),
                 key=lambda answer: (answer.key.source, answer.key.source_id),
             )
+        ),
+        tuple(
+            hold
+            for hold in inventory_snapshot.holds
+            if f"{hold.object_kind}:{hold.object_id}" not in removed_holds
         ),
     )
     digest = fingerprint_change_set(change_set)

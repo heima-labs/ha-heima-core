@@ -39,3 +39,12 @@ class DerivationKey:
 class DerivationAnswer:
     key: DerivationKey
     values: Mapping[str, str | int | None] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ReconciliationHold:
+    object_kind: str
+    object_id: str
+    held_definition: dict[str, object] | None
+    cause: Literal["staging_error", "impact"]
+    consumers: tuple[tuple[str, str], ...]

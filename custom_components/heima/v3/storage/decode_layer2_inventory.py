@@ -9,7 +9,10 @@ from ..runtime.ha_inventory_snapshot import (
     DerivationKey,
     HaEntityRecord,
     HaInventorySnapshot,
+    ReconciliationHold,
 )
+from ..runtime.layer2_definition_json import decode_layer2_definition
+from ..runtime.room_staging import Room
 from .layer2_definition_archive import Layer2DefinitionArchive
 from .read_composed_generation import _decode
 
@@ -19,6 +22,7 @@ class DecodedInventory:
     snapshot: HaInventorySnapshot
     answers: tuple[DerivationAnswer, ...]
     legacy: bool
+    holds: tuple[ReconciliationHold, ...] = ()
 
 
 def _record(value: object, cls: type[object], names: frozenset[str]) -> dict[str, object]:
@@ -171,4 +175,50 @@ def decode_layer2_inventory(archive: Layer2DefinitionArchive) -> DecodedInventor
         {answer.key.source_id for answer in answers}
     ):
         raise ValueError("Room answers need canonical unique order")
-    return DecodedInventory(snapshot, tuple(answers), False)
+    return DecodedInventory(snapshot, tuple(answers), False, _decode_reconciliation_holds(fields))
+
+
+def _decode_reconciliation_holds(fields: dict[str, object]) -> tuple[ReconciliationHold, ...]:
+    """Decode the optional, canonically ordered Room hold archive field."""
+    raw_holds = fields.get("reconciliation_holds", [])
+    if type(raw_holds) is not list:
+        raise ValueError("Reconciliation holds need an array")
+    holds: list[ReconciliationHold] = []
+    for item in raw_holds:
+        hold = _record(
+            item,
+            ReconciliationHold,
+            frozenset({"object_kind", "object_id", "held_definition", "cause", "consumers"}),
+        )
+        if hold["object_kind"] != "room":
+            raise ValueError("Unknown reconciliation hold")
+        if not isinstance(hold["object_id"], str):
+            raise ValueError("Unknown reconciliation hold")
+        if not hold["object_id"]:
+            raise ValueError("Unknown reconciliation hold")
+        if hold["cause"] != "staging_error":
+            raise ValueError("Unknown reconciliation hold")
+        if hold["consumers"] != []:
+            raise ValueError("Unknown reconciliation hold")
+        definition = hold["held_definition"]
+        if definition is not None:
+            if type(definition) is not dict:
+                raise ValueError("Held Room needs a tagged definition")
+            if definition.keys() != {"$map"}:
+                raise ValueError("Held Room needs a tagged definition")
+            definition = dict(_pairs(definition["$map"], "held definition", lambda _: True))
+            room = cast(Room, decode_layer2_definition("room", definition))
+            if room.room_id != hold["object_id"]:
+                raise ValueError("Held Room id differs from hold")
+        holds.append(
+            ReconciliationHold(
+                "room",
+                hold["object_id"],
+                definition,
+                "staging_error",
+                (),
+            )
+        )
+    if [hold.object_id for hold in holds] != sorted({hold.object_id for hold in holds}):
+        raise ValueError("Reconciliation holds need canonical unique order")
+    return tuple(holds)

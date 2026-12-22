@@ -102,7 +102,12 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
         if opening.opening_id in by_id:
             raise ValueError("Duplicate Opening id")
         if opening.room_id not in enclosure:
-            raise ValueError("Opening owner Room is unregistered")
+            raise StagingFailure(
+                "unknown_reference",
+                "/room_id",
+                "Opening owner Room is unregistered",
+                {"reference_kind": "room"},
+            ).bind("layer2", "opening", opening.opening_id)
         if opening.room_id not in floors:
             raise StagingFailure("invalid_value", "/room_id", "floor to indicate").bind(
                 "layer2", "opening", opening.opening_id
@@ -125,7 +130,12 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
                 composed_name_refs.add(name_ref)
         other = opening.other_side
         if other != "outside" and other not in enclosure:
-            raise ValueError("Opening other-side Room is unregistered")
+            raise StagingFailure(
+                "unknown_reference",
+                "/other_side",
+                "Opening other-side Room is unregistered",
+                {"reference_kind": "room"},
+            ).bind("layer2", "opening", opening.opening_id)
         if other != "outside" and other not in floors:
             raise StagingFailure("invalid_value", "/other_side", "floor to indicate").bind(
                 "layer2", "opening", opening.opening_id
@@ -142,7 +152,12 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
             and floors[opening.room_id] != floors[other]
             and opening.type in ("window", "door_window")
         ):
-            raise ValueError("Between-floor Opening must be a door or passage")
+            raise StagingFailure(
+                "invalid_value",
+                "/type",
+                "Between-floor Opening must be a door or passage",
+                {"reference_kind": "room"},
+            ).bind("layer2", "opening", opening.opening_id)
         if opening.type in _PASSABLE:
             connections.append(ResolvedConnection(opening.room_id, other, opening.opening_id))
         exterior = (

@@ -58,7 +58,8 @@ def decode_layer2_sensor_inventory(
         | ({"person_sources"} if "person_sources" in definition_fields else set())
         | ({"actuator_defaults"} if "actuator_defaults" in definition_fields else set())
         | ({"inventory_snapshot"} if "inventory_snapshot" in definition_fields else set())
-        | ({"derivation_answers"} if "derivation_answers" in definition_fields else set()),
+        | ({"derivation_answers"} if "derivation_answers" in definition_fields else set())
+        | ({"reconciliation_holds"} if "reconciliation_holds" in definition_fields else set()),
     )
     raw_sensors = row["sensors"]
     if type(raw_sensors) is not list:
@@ -129,7 +130,8 @@ def archived_state_source_units(archive: Layer2DefinitionArchive) -> Mapping[str
         - (set() if "person_sources" in definition_fields else {"person_sources"})
         - (set() if "actuator_defaults" in definition_fields else {"actuator_defaults"})
         - (set() if "inventory_snapshot" in definition_fields else {"inventory_snapshot"})
-        - (set() if "derivation_answers" in definition_fields else {"derivation_answers"}),
+        - (set() if "derivation_answers" in definition_fields else {"derivation_answers"})
+        - (set() if "reconciliation_holds" in definition_fields else {"reconciliation_holds"}),
     )
     units: dict[str, str] = {}
     for item in cast(list[object], row["sensors"]):

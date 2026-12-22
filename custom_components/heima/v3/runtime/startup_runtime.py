@@ -59,8 +59,9 @@ from .core_formula_bootstrap import (
     stage_core_registry_candidate,
 )
 from .declared_context_staging import GuestStayDefaults
-from .ha_inventory_snapshot import HaInventorySnapshot
+from .ha_inventory_snapshot import HaInventorySnapshot, ReconciliationHold
 from .intake_evidence import CompleteIntakeEvidence
+from .layer2_definition_json import encode_layer2_definition
 from .layer5_invalidations import layer5_invalidations
 from .previous_cycle import PreviousCycleOwner
 from .queue_loss import GlobalQueueLoss
@@ -75,7 +76,9 @@ from .reaction_authority import (
 )
 from .recovery_confirmation import PendingRecoveryTransition
 from .registry_candidate import RegistryDefinitions, RegistryHASnapshot
+from .room_staging import stage_rooms
 from .routine_decision import load_routine_plans
+from .staging_error import StagingFailure
 from .successor_change_set import consent_authority_person_failure
 
 _LOGGER = logging.getLogger(__name__)
@@ -475,25 +478,97 @@ class StartupRuntimeCore:
                         ),
                         inventory_snapshot=inventory,
                     )
-                registry = stage_core_registry_candidate(
-                    "layer2-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
-                    definitions,
-                    ha_snapshot,
-                    core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
-                    core_unit_registry=build_initial_core_unit_registry(),
+                active_rooms = {} if active is None else active.registry.rooms.by_id
+                unheld = stage_rooms(
+                    definitions.rooms, inventory=inventory, answers=definitions.derivation_answers
                 )
-                preview = stage_change_set_preview(
-                    registry,
-                    labels=active.labels if active is not None else {},
-                    active=active,
-                    stored_layer5=(
-                        cast(StoredLayerDefinition, active.records[3])
-                        if active is not None
-                        else None
-                    ),
-                    base_composed_generation_id=base_composed_generation_id,
-                    current_invalidated=self._current_invalidated,
-                )
+                derived_rooms = unheld.by_id
+                holds = {hold.object_id: hold for hold in definitions.reconciliation_holds}
+                for room_id, hold in tuple(holds.items()):
+                    derived = derived_rooms.get(room_id)
+                    definition = (
+                        None if derived is None else encode_layer2_definition("room", derived)
+                    )
+                    if definition == hold.held_definition:
+                        del holds[room_id]
+                changed_ids = []
+                for room_id in sorted(set(active_rooms) | set(derived_rooms)):
+                    if room_id in holds:
+                        continue
+                    if active_rooms.get(room_id) != derived_rooms.get(room_id):
+                        changed_ids.append(room_id)
+                changed = tuple(sorted(changed_ids))
+
+                def stage_with_holds(candidate_holds):
+                    candidate_definitions = replace(
+                        definitions,
+                        reconciliation_holds=tuple(
+                            candidate_holds[key] for key in sorted(candidate_holds)
+                        ),
+                    )
+                    candidate_registry = stage_core_registry_candidate(
+                        "layer2-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
+                        candidate_definitions,
+                        ha_snapshot,
+                        core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
+                        core_unit_registry=build_initial_core_unit_registry(),
+                    )
+                    candidate_preview = stage_change_set_preview(
+                        candidate_registry,
+                        labels=active.labels if active is not None else {},
+                        active=active,
+                        stored_layer5=(
+                            cast(StoredLayerDefinition, active.records[3])
+                            if active is not None
+                            else None
+                        ),
+                        base_composed_generation_id=base_composed_generation_id,
+                        current_invalidated=self._current_invalidated,
+                    )
+                    return candidate_registry, candidate_preview
+
+                while True:
+                    try:
+                        registry, preview = stage_with_holds(holds)
+                        break
+                    except StagingFailure as failure:
+                        identity = (
+                            failure.owner_layer,
+                            failure.object_kind,
+                            failure.object_id,
+                            failure.field_path,
+                            failure.code,
+                        )
+                        attributed = None
+                        for room_id in changed:
+                            if room_id in holds:
+                                continue
+                            previous = active_rooms.get(room_id)
+                            trial_hold = ReconciliationHold(
+                                "room",
+                                room_id,
+                                None
+                                if previous is None
+                                else encode_layer2_definition("room", previous),
+                                "staging_error",
+                                (),
+                            )
+                            try:
+                                stage_with_holds({**holds, room_id: trial_hold})
+                            except StagingFailure as trial_failure:
+                                if (
+                                    trial_failure.owner_layer,
+                                    trial_failure.object_kind,
+                                    trial_failure.object_id,
+                                    trial_failure.field_path,
+                                    trial_failure.code,
+                                ) == identity:
+                                    continue
+                            attributed = trial_hold
+                            break
+                        if attributed is None:
+                            raise
+                        holds[attributed.object_id] = attributed
                 manifest = ComposedGenerationManifest(
                     "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
                     base_composed_generation_id,

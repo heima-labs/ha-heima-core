@@ -184,7 +184,8 @@ def decode_layer2_quantitative_sensors(
         | ({"person_sources"} if "person_sources" in definition_fields else set())
         | ({"actuator_defaults"} if "actuator_defaults" in definition_fields else set())
         | ({"inventory_snapshot"} if "inventory_snapshot" in definition_fields else set())
-        | ({"derivation_answers"} if "derivation_answers" in definition_fields else set()),
+        | ({"derivation_answers"} if "derivation_answers" in definition_fields else set())
+        | ({"reconciliation_holds"} if "reconciliation_holds" in definition_fields else set()),
     )
     if type(row["sensors"]) is not list:
         raise ValueError("Quantitative Sensor archive has an invalid inventory")
