@@ -65,9 +65,16 @@ def platforms(monkeypatch):
         "BinarySensorDeviceClass", "OCCUPANCY"
     )
     modules["homeassistant.helpers.entity"].EntityCategory = Enum("EntityCategory", "DIAGNOSTIC")
-    registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(async_get=lambda _id: None))
-    modules["homeassistant.helpers"].area_registry = registry
-    modules["homeassistant.helpers"].entity_registry = registry
+    modules["homeassistant.helpers"].area_registry = SimpleNamespace(
+        async_get=lambda _hass: SimpleNamespace(
+            async_get_area=lambda area_id: (
+                SimpleNamespace(name="Kitchen") if area_id == "kitchen" else None
+            )
+        )
+    )
+    modules["homeassistant.helpers"].entity_registry = SimpleNamespace(
+        async_get=lambda _hass: SimpleNamespace(async_get=lambda _id: None)
+    )
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     for name in ("custom_components.heima.sensor", "custom_components.heima.binary_sensor"):
@@ -94,6 +101,34 @@ def _occupancy_feed():
         "heima_v3_occupancy_room_lab_room", object(), "lab_room", None, "Lab Room"
     )
     return SimpleNamespace(facts={}), definition
+
+
+def test_automation_name_reads_live_area_name(platforms):
+    sensor, _binary_sensor = platforms
+    definition = ReactionEntityDefinition(
+        "kitchen_entry_on", "routine.actuation_bundle", "kitchen_room", "kitchen", None
+    )
+    feed = SimpleNamespace(
+        states={},
+        translated_name=lambda _definition, **kwargs: f"{kwargs['subject_name']} routine",
+    )
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"))
+
+    entity = sensor.HeimaAutomationEntity(hass, feed, definition)
+
+    assert entity._attr_translation_placeholders["reaction_name"] == "Kitchen routine"
+
+
+def test_occupancy_name_reads_live_area_name(platforms):
+    _sensor, binary_sensor = platforms
+    definition = OccupancyEntityDefinition(
+        "heima_v3_occupancy_room_kitchen_room", object(), "kitchen_room", "kitchen", None
+    )
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"))
+
+    entity = binary_sensor.HeimaOccupancyEntity(hass, SimpleNamespace(facts={}), definition)
+
+    assert entity._attr_translation_placeholders["room_name"] == "Kitchen"
 
 
 @pytest.mark.parametrize("kind", ["automation", "occupancy"])

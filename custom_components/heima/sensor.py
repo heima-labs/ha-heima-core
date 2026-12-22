@@ -75,7 +75,7 @@ class HeimaAutomationEntity(SensorEntity):
         self._definition = definition
         room_name = definition.room_display_name
         if room_name is None and definition.ha_area_id is not None:
-            area = area_registry.async_get(self._ha).async_get(definition.ha_area_id)
+            area = area_registry.async_get(self._ha).async_get_area(definition.ha_area_id)
             room_name = None if area is None else area.name
         room_name = render_effective_name(room_name or definition.room_id)
         locale = getattr(self._ha.config, "language", "en")

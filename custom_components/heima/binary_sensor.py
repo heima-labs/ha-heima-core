@@ -45,7 +45,7 @@ class HeimaOccupancyEntity(BinarySensorEntity):
             return
         name = definition.display_name
         if name is None and definition.ha_area_id is not None:
-            area = area_registry.async_get(self._ha).async_get(definition.ha_area_id)
+            area = area_registry.async_get(self._ha).async_get_area(definition.ha_area_id)
             name = None if area is None else area.name
         self._attr_translation_placeholders = {
             "room_name": render_effective_name(name or definition.room_id)

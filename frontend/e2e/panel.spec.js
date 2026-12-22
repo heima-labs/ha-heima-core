@@ -83,6 +83,7 @@ test.describe('clean HA panel', () => {
     await page.getByRole('tab', {name: label('house')}).click();
     await page.getByRole('button', {name: 'Kitchen', exact: true}).click();
     await button(page, 'edit_object_button').click();
+    await button(page, 'advanced').click();
     await page.getByLabel(label('field.floor')).fill('0');
     await select(page, 'field.enclosure', label('choice.enclosure.interior'));
     await button(page, 'stage_replace').click();

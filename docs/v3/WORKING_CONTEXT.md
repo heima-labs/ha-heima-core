@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-22
+## Verified state — 2026-12-23
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -110,37 +110,29 @@ HEAD changes.
   under the system actor. D-RC2-1/2 failure and operation-id rules are active.
 - RC-2-FIX (CA4-254): HA bus and person callbacks run on the event loop; state
   events use an entity index; unexpected commit errors leave pending work intact.
+- RC-2-FIX2 (CA4-254): derived-Room occupancy and automation entity names read
+  the live HA area through `async_get_area`; E1 opens Advanced before Room fields.
 
-## Current slice — RC-2-FIX (CA4-254), complete (2026-12-23)
+## Current slice — RC-2-FIX2 (CA4-254), complete (2026-12-23)
 
-Base `d1a29b09`; planning HEAD `d8572e35`. GPT-6 Sol Medium was the explicit
-launcher choice. Changed `custom_components/heima/__init__.py`, the HA inventory
-reconciler and its focused tests. Registry, state and started bus listeners now
-run on the HA event loop; person collection receives an async listener. An
-entity-id index is rebuilt on capture and updated with each snapshot; unknown
-and unchanged state events build no snapshot. Unexpected commit errors log and
-retain pending work for a later change. No public HA or persisted contract
-changed. No open spec question.
+Base `b51419a1`; planning HEAD `d8572e35`; explicit GPT-6 Sol Medium.
+Changed `custom_components/heima/{binary_sensor,sensor}.py`,
+`tests/v3/adapters/ha/test_entity_platform_writes.py`, and
+`frontend/e2e/panel.spec.js`. Occupancy and automation entities resolve a
+null Room display name through the live HA area. E1 opens Advanced before
+editing floor and enclosure. No public identity, stored contract, or open
+spec question changed. The two regression tests failed on the base commit
+with the expected `AttributeError`, then focused tests passed 7/7. Gate
+`bash scripts/v3_gates.sh CA4-254 CA4-255`: 6,764 passed, 2 skipped;
+blocking checks passed, spec coverage informational. C-08 mutmut exempt:
+HA presentation adapter lookup. E2E not run by developer instruction.
+Preserve unrelated untracked files. Next: developer runs E2E on this commit.
 
-Four new regression tests were added; the first three failed on `d1a29b09`
-for the expected reasons. Focused inventory tests: 18 passed. Gate
-`bash scripts/v3_gates.sh CA4-254 CA4-255`: 6,762 passed, 2 skipped; Ruff
-format/check, mypy, economy, diff check and compound decisions passed.
-Coverage remains informational for carried scenarios. C-08 mutmut exempt:
-adapter callback wiring and logging. E2E not run by developer instruction.
-Preserve unrelated untracked files. Next: developer runs E2E after this commit;
-then begin RC-4 in a fresh session.
-
-Spec digest: L2 §2.11 lines 814–1090: snapshot excludes names; valid state
-objects update four metadata values; only registry removal removes inventory;
-no recording or reconciliation before HA started. Compare derived Rooms and
-holds after staging; no difference means no commit and no snapshot store.
-Only one reconciliation runs; a changed flag schedules the next current
-snapshot. A stale base retries. Writer failure retains pending work until a
-snapshot change, committed write or bootstrap. L0 §4.7 system reconciliation
-requires the active base. D-RC2-1 releases failed writer command, retaining
-system health until work resolves. D-RC2-2 hashes base and projected snapshot.
-D-RC3-1 attributes staging failure to one Room in canonical order.
+Spec digest: L2 §2.6: derived Room `display_name=None` until set by the
+administrator. L2 §2.7 and §2.11 “Minimal content”: names are presentation,
+read live at render time. HA `AreaRegistry.async_get_area(area_id)` returns
+the area used for the displayed name. E1 Room floor and enclosure are in
+Advanced (FIX-ADV).
 
 ## Previous slice — RC-1b (CA4-254/255), complete (2026-12-22)
 
