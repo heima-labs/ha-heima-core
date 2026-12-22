@@ -42,15 +42,21 @@ with the RC-1a system commit function.
    no timer; no commit when nothing derived changes; rerun on a stale base;
    `persistence_write_failing` retained work; restage-mismatch rejection. Panel E2E runs here.
    Scenarios S1–S6, S14–S16, S19, S20. Mutmut: persistence.
-3. **RC-3 Holds.** Stored `ReconciliationHold`, restage rounds in canonical order, held definition
-   emission, missing-HA-reference staging diagnostic, automatic end, `remove` with preview.
-   Scenarios S7–S10, S18. Mutmut: authority and safety.
+3. **RC-3 Holds (`staging_error` only, D-RC3-1..4).** Stored `ReconciliationHold`, restage rounds
+   in canonical order, held definition emission, missing-HA-reference staging diagnostic,
+   automatic end, `remove` with preview, `conflict` on `replace` of a held object, typed
+   Room-reference staging failures. Scenarios CA4-254 S8, S9 (held Room removal), S18, S20;
+   CA4-255 S4, S5, S8. The `impact` branch and CA4-254 S7, S10 move to the first CA4-256 slice
+   (D-RC3-2). Mutmut: authority and safety.
 4. **RC-4 Exclusions.** `derivation_exclusion` `add`/`remove`; panel "Exclude" and excluded entries
    in "Show dismissed"; labels in `frontend/locales/{en,it}.json`. Scenarios S11, S12, S17.
    Mutmut: persistence.
 5. **RC-5 Notification.** `ConfigurationReconciliationOccurrence`, Layer-6 kind
    `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items. Scenario
    S13. Mutmut exempt: presentation.
+
+Carried to CA4-256 (first slice): `cause="impact"` holds with their `consumers`, CA4-254 S7 and
+S10 (D-RC3-2).
 
 ## Reordering 2026-10-28 — integrate before extending (P-16)
 
