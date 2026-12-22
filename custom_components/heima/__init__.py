@@ -265,7 +265,11 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     elif getattr(hass, "is_running", False):
         inventory.start()
     else:
-        hass.bus.async_listen_once(started_event, lambda _event: inventory.start())
+
+        async def start_inventory_when_started(_event: object) -> None:
+            inventory.start()
+
+        hass.bus.async_listen_once(started_event, start_inventory_when_started)
 
     async def stop(_event: object) -> None:
         nonlocal stopping

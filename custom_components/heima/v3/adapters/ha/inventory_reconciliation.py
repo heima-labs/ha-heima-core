@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from hashlib import sha256
 from importlib import import_module
@@ -32,7 +32,7 @@ class _Event(Protocol):
 
 class _ObservedPersonCollection(Protocol):
     def async_add_change_set_listener(
-        self, callback: Callable[[object], None]
+        self, callback: Callable[[object], Awaitable[None]]
     ) -> Callable[[], None]: ...
 
 
@@ -40,7 +40,7 @@ class _Bus(Protocol):
     def async_listen_once(self, event_type: str, callback: object) -> object: ...
 
     def async_listen(
-        self, event_type: str, callback: Callable[[object], None]
+        self, event_type: str, callback: Callable[[object], Awaitable[None]]
     ) -> Callable[[], None]: ...
 
 
@@ -143,6 +143,7 @@ class HAInventoryReconciler:
         self._runtime = runtime
         self._health = health
         self.snapshot: HaInventorySnapshot | None = None
+        self._entity_index: dict[str, HaEntityRecord] = {}
         self._task: asyncio.Task[None] | None = None
         self._changed = False
         self._pending_write = False
@@ -164,6 +165,7 @@ class HAInventoryReconciler:
             ).snapshot
         )
         self.snapshot = snapshot_inventory(self._hass, stored)
+        self._entity_index = {row.entity_id: row for row in self.snapshot.entities}
         for module_name, event_name in (
             ("area_registry", "EVENT_AREA_REGISTRY_UPDATED"),
             ("floor_registry", "EVENT_FLOOR_REGISTRY_UPDATED"),
@@ -172,23 +174,32 @@ class HAInventoryReconciler:
         ):
             module = import_module("homeassistant.helpers." + module_name)
             self._unsubscribers.append(
-                self._hass.bus.async_listen(getattr(module, event_name), self._registry_changed)
+                self._hass.bus.async_listen(getattr(module, event_name), self._on_registry_event)
             )
         const = import_module("homeassistant.const")
         self._unsubscribers.append(
-            self._hass.bus.async_listen(const.EVENT_STATE_CHANGED, self._state_changed)
+            self._hass.bus.async_listen(const.EVENT_STATE_CHANGED, self._on_state_event)
         )
         person_data = self._hass.data.get("person")
         if person_data is not None:
             for collection in _person_collections(person_data):
                 self._unsubscribers.append(
                     cast(_ObservedPersonCollection, collection).async_add_change_set_listener(
-                        self._registry_changed
+                        self._on_person_change
                     )
                 )
         self._unsubscribers.append(self._runtime.writer_host.listen_outcome(self._write_outcome))
         self._changed = True
         self._wake()
+
+    async def _on_registry_event(self, event: object) -> None:
+        self._registry_changed(event)
+
+    async def _on_state_event(self, event: object) -> None:
+        self._state_changed(event)
+
+    async def _on_person_change(self, changes: object) -> None:
+        self._registry_changed(changes)
 
     def _registry_changed(self, _event: object) -> None:
         current = self.snapshot
@@ -197,6 +208,7 @@ class HAInventoryReconciler:
         updated = snapshot_inventory(self._hass, current)
         if updated != current:
             self.snapshot = updated
+            self._entity_index = {row.entity_id: row for row in updated.entities}
             self._changed = True
             self._wake()
 
@@ -205,7 +217,7 @@ class HAInventoryReconciler:
         if current is None or self._closed:
             return
         entity_id = cast(_Event, event).data.get("entity_id")
-        prior = next((row for row in current.entities if row.entity_id == entity_id), None)
+        prior = self._entity_index.get(entity_id) if isinstance(entity_id, str) else None
         if prior is None:
             return
         state = self._hass.states.get(prior.entity_id)
@@ -230,6 +242,7 @@ class HAInventoryReconciler:
                 updated if row.entity_id == entity_id else row for row in current.entities
             ),
         )
+        self._entity_index[prior.entity_id] = updated
         self._changed = True
         self._wake()
 
@@ -291,6 +304,8 @@ class HAInventoryReconciler:
                 else:
                     _LOGGER.exception("Heima V3 inventory reconciliation failed")
                 self._resolve_pending()
+            except Exception:
+                _LOGGER.exception("Heima V3 inventory reconciliation failed unexpectedly")
             else:
                 self._resolve_pending()
         self._task = None

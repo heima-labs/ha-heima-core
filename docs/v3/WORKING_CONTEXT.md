@@ -108,24 +108,28 @@ HEAD changes.
 - RC-2 (CA4-254): the HA adapter owns a live inventory snapshot and serialized
   system reconciliation after HA startup; derived Room and hold changes commit
   under the system actor. D-RC2-1/2 failure and operation-id rules are active.
+- RC-2-FIX (CA4-254): HA bus and person callbacks run on the event loop; state
+  events use an entity index; unexpected commit errors leave pending work intact.
 
-## Current slice — RC-2 (CA4-254), complete (2026-12-23)
+## Current slice — RC-2-FIX (CA4-254), complete (2026-12-23)
 
-Base `35458246`; planning HEAD `d8572e35`. GPT-6 Sol Medium is the
-explicit launcher choice. Added the HA inventory adapter, registry/person/state
-subscriptions, restart metadata seed, one-at-a-time reconciler and lifecycle
-wiring. System commits now skip unchanged derived Rooms/holds, reject stale
-bases with `StaleChangeSetBase`, and release failed writer commands. Health
-releases retained system work after a non-failed rerun. Updated E1 for the
-derived Kitchen Room and removed two RC-1b dead assertions. Changed runtime,
-storage, HA adapter, panel E2E, tests and this handoff. No public HA entity or
-persisted schema changed. No open spec question.
+Base `d1a29b09`; planning HEAD `d8572e35`. GPT-6 Sol Medium was the explicit
+launcher choice. Changed `custom_components/heima/__init__.py`, the HA inventory
+reconciler and its focused tests. Registry, state and started bus listeners now
+run on the HA event loop; person collection receives an async listener. An
+entity-id index is rebuilt on capture and updated with each snapshot; unknown
+and unchanged state events build no snapshot. Unexpected commit errors log and
+retain pending work for a later change. No public HA or persisted contract
+changed. No open spec question.
 
-Gate `bash scripts/v3_gates.sh CA4-254 CA4-255`: 6,758 passed, 2 skipped;
-Ruff format/check, mypy, economy and diff check passed. Node forms: 41 passed.
-E2E not run per developer instruction. Scoped mutmut results and limits:
-`testing/RC2_MUTATION_EVIDENCE.md`. Preserve the listed unrelated untracked
-files. Next: begin RC-4 in a fresh session from this handoff.
+Four new regression tests were added; the first three failed on `d1a29b09`
+for the expected reasons. Focused inventory tests: 18 passed. Gate
+`bash scripts/v3_gates.sh CA4-254 CA4-255`: 6,762 passed, 2 skipped; Ruff
+format/check, mypy, economy, diff check and compound decisions passed.
+Coverage remains informational for carried scenarios. C-08 mutmut exempt:
+adapter callback wiring and logging. E2E not run by developer instruction.
+Preserve unrelated untracked files. Next: developer runs E2E after this commit;
+then begin RC-4 in a fresh session.
 
 Spec digest: L2 §2.11 lines 814–1090: snapshot excludes names; valid state
 objects update four metadata values; only registry removal removes inventory;

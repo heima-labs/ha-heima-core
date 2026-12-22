@@ -1,15 +1,22 @@
 """Live HA inventory input and serialized reconciliation behavior."""
 
 import asyncio
-from types import SimpleNamespace
+import inspect
+import sys
+import threading
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 
+from custom_components import heima
 from custom_components.heima.v3.adapters.ha import inventory_reconciliation as subject
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
-from custom_components.heima.v3.runtime.ha_inventory_snapshot import HaInventorySnapshot
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
+    HaEntityRecord,
+    HaInventorySnapshot,
+)
 from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.staging_error import StagingFailure, StaleChangeSetBase
@@ -160,7 +167,7 @@ async def test_changes_during_commit_coalesce_and_stale_base_retries(monkeypatch
     await entered.wait()
     for area in ("study", "bedroom", "bathroom"):
         snapshots.append(HaInventorySnapshot(areas=(("kitchen", None), (area, None))))
-        listeners["area_changed"](object())
+        await listeners["area_changed"](object())
     proceed.set()
     await reconciler._task
     assert calls == [inventory, snapshots[-1]]
@@ -300,7 +307,7 @@ async def test_live_first_start_and_failed_system_write_retry(monkeypatch, tmp_p
         if fail_first:
             assert runtime.active_composition is None and reconciler._pending_write
             current = HaInventorySnapshot(areas=(("kitchen", None), ("study", None)))
-            callbacks["area_changed"](object())
+            await callbacks["area_changed"](object())
             await reconciler._task
             assert releases == [True]
         active = runtime.active_composition
@@ -534,7 +541,7 @@ async def test_failed_write_waits_for_trigger_then_releases_health(monkeypatch, 
     assert len(attempts) == 1 and reconciler._pending_write and not releases
     if trigger == "snapshot":
         inventory = HaInventorySnapshot(areas=(("kitchen", None), ("study", None)))
-        callbacks["area_changed"](object())
+        await callbacks["area_changed"](object())
     else:
         callbacks["outcome"](DurableWriteOutcome("other", "committed", False))
     await reconciler._task
@@ -622,9 +629,269 @@ async def test_change_during_failed_write_retries_with_latest_snapshot(monkeypat
     reconciler.start()
     await entered.wait()
     current = HaInventorySnapshot(areas=(("kitchen", None), ("study", None)))
-    callbacks["area_changed"](object())
+    await callbacks["area_changed"](object())
     proceed.set()
     await reconciler._task
     assert calls == [HaInventorySnapshot(areas=(("kitchen", None),)), current]
     assert releases == [True]
     await reconciler.aclose()
+
+
+@pytest.mark.spec("CA4-254/S4")
+@pytest.mark.asyncio
+async def test_bus_and_person_notifications_run_on_loop(monkeypatch):
+    loop = asyncio.get_running_loop()
+    callbacks = {}
+    errors = []
+    row = HaEntityRecord(
+        "sensor.kitchen", None, None, "sensor", False, False, None, None, None, None, None
+    )
+    snapshots = [HaInventorySnapshot(areas=(("kitchen", None),), entities=(row,))]
+    calls = []
+    states = {}
+
+    class Bus:
+        def async_listen(self, name, listener):
+            callbacks[name] = listener
+            return lambda: None
+
+        async def fire(self, name, event):
+            listener = callbacks[name]
+            if inspect.iscoroutinefunction(listener):
+                await listener(event)
+            else:
+
+                def invoke():
+                    try:
+                        listener(event)
+                    except Exception as exc:
+                        errors.append(exc)
+
+                thread = threading.Thread(target=invoke)
+                thread.start()
+                thread.join()
+
+    class Collection:
+        def async_add_change_set_listener(self, listener):
+            callbacks["person"] = listener
+            return lambda: None
+
+        async def notify_changes(self):
+            await asyncio.gather(callbacks["person"](object()))
+
+    class Runtime:
+        active_composition = None
+        stored_composition = None
+        writer_host = SimpleNamespace(listen_outcome=lambda _callback: lambda: None)
+
+        async def commit_system_reconciliation(self, current, _ha, **_kwargs):
+            calls.append(current)
+
+    collection = Collection()
+    hass = SimpleNamespace(
+        bus=Bus(),
+        data={"person": (collection,)},
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id)),
+    )
+    monkeypatch.setattr(subject, "_person_collections", lambda _data: (collection,))
+    monkeypatch.setattr(subject, "snapshot_inventory", lambda _hass, _prior: snapshots[-1])
+    monkeypatch.setattr(subject, "snapshot_registry_ha_with_persons", async_snapshot)
+    monkeypatch.setattr(
+        subject,
+        "import_module",
+        lambda _name: SimpleNamespace(
+            EVENT_AREA_REGISTRY_UPDATED="area_changed",
+            EVENT_FLOOR_REGISTRY_UPDATED="floor_changed",
+            EVENT_DEVICE_REGISTRY_UPDATED="device_changed",
+            EVENT_ENTITY_REGISTRY_UPDATED="entity_changed",
+            EVENT_STATE_CHANGED="state_changed",
+        ),
+    )
+    reconciler = subject.HAInventoryReconciler(hass, Runtime(), SimpleNamespace())
+    reconciler.start()
+    await reconciler._task
+    snapshots.append(
+        HaInventorySnapshot(areas=(("kitchen", None), ("study", None)), entities=(row,))
+    )
+    await hass.bus.fire("area_changed", object())
+    await reconciler._task
+    snapshots.append(
+        HaInventorySnapshot(
+            areas=(("kitchen", None), ("study", None), ("hall", None)), entities=(row,)
+        )
+    )
+    await collection.notify_changes()
+    assert reconciler.snapshot == snapshots[-1]
+    if reconciler._task is not None:
+        await reconciler._task
+    states[row.entity_id] = SimpleNamespace(state="on", attributes={})
+    await hass.bus.fire("state_changed", SimpleNamespace(data={"entity_id": row.entity_id}))
+    if reconciler._task is not None:
+        await reconciler._task
+    assert not errors
+    assert calls[:3] == snapshots
+    assert calls[-1].entities[0].is_group is False
+    assert loop is asyncio.get_running_loop()
+    await reconciler.aclose()
+
+
+@pytest.mark.spec("CA4-254/S2")
+@pytest.mark.asyncio
+async def test_state_lookup_skips_scan_and_unchanged_snapshot(monkeypatch):
+    row = HaEntityRecord(
+        "sensor.kitchen", None, None, "sensor", False, False, None, None, None, None, False
+    )
+    snapshot = HaInventorySnapshot(entities=(row,))
+    reconciler = subject.HAInventoryReconciler(
+        SimpleNamespace(
+            states=SimpleNamespace(get=lambda _id: SimpleNamespace(state="on", attributes={}))
+        ),
+        SimpleNamespace(),
+        SimpleNamespace(),
+    )
+    reconciler.snapshot = snapshot
+    reconciler._entity_index = {row.entity_id: row}
+
+    class NoScan(tuple):
+        def __iter__(self):
+            raise AssertionError("state event scanned inventory")
+
+    object.__setattr__(snapshot, "entities", NoScan((row,)))
+    reconciler._state_changed(SimpleNamespace(data={"entity_id": "sensor.other"}))
+    reconciler._state_changed(SimpleNamespace(data={"entity_id": row.entity_id}))
+    assert reconciler.snapshot is snapshot
+
+
+@pytest.mark.spec("CA4-254/S4")
+@pytest.mark.asyncio
+async def test_unexpected_commit_error_allows_later_change(monkeypatch, caplog):
+    inventory = HaInventorySnapshot(areas=(("kitchen", None),))
+    attempts = []
+
+    class Runtime:
+        active_composition = None
+
+        async def commit_system_reconciliation(self, current, _ha, **_kwargs):
+            attempts.append(current)
+            if len(attempts) == 1:
+                raise RuntimeError("unexpected commit error")
+
+    monkeypatch.setattr(subject, "snapshot_registry_ha_with_persons", async_snapshot)
+    reconciler = subject.HAInventoryReconciler(
+        SimpleNamespace(), Runtime(), SimpleNamespace(release_failed_composition=lambda: None)
+    )
+    reconciler.snapshot = inventory
+    reconciler._pending_write = True
+    reconciler._changed = True
+    await reconciler._run()
+    assert reconciler._task is None and reconciler._pending_write
+    assert "unexpected commit error" in caplog.text
+    reconciler._changed = True
+    reconciler._wake()
+    await reconciler._task
+    assert attempts == [inventory, inventory]
+
+
+@pytest.mark.spec("CA4-254/S4")
+@pytest.mark.asyncio
+async def test_started_event_starts_inventory_on_loop(monkeypatch, tmp_path):
+    const = ModuleType("homeassistant.const")
+    const.EVENT_HOMEASSISTANT_STOP = "stop"
+    const.EVENT_HOMEASSISTANT_STARTED = "started"
+    monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
+    monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+    listeners = {}
+    starts = []
+
+    class Inventory:
+        def __init__(self, *_args):
+            pass
+
+        def start(self):
+            starts.append(asyncio.get_running_loop())
+
+    class Notifications:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def rebuild_ready(self):
+            pass
+
+    class Health:
+        def __init__(self, *_args):
+            pass
+
+        def record_write_outcome(self, _outcome):
+            pass
+
+        def rebuild(self, **_kwargs):
+            pass
+
+    class Refresh:
+        def __init__(self, *_args):
+            pass
+
+        async def bootstrap(self):
+            pass
+
+    async def executor(call):
+        return call()
+
+    async def start_runtime(_path):
+        return SimpleNamespace(
+            stored_composition=None,
+            active_composition=None,
+            writer_host=SimpleNamespace(listen_outcome=lambda _callback: lambda: None),
+            cycle_clock=None,
+            listen_active_composition=lambda _callback: None,
+            listen_reaction_authority=lambda _callback: lambda: None,
+        )
+
+    async def panel(_hass):
+        pass
+
+    async def forward(_entry, _platforms):
+        pass
+
+    for name in (
+        "register_session_websocket",
+        "register_info_websocket",
+        "register_diagnostics_websocket",
+        "register_object_websocket",
+        "register_validate_edit_websocket",
+        "register_preview_websocket",
+        "register_apply_websocket",
+        "register_reaction_governance_websocket",
+        "register_panel_governance_websocket",
+    ):
+        monkeypatch.setattr(heima, name, lambda *_args: None)
+    monkeypatch.setattr(heima, "start_ha_runtime", start_runtime)
+    monkeypatch.setattr(heima, "register_panel", panel)
+    monkeypatch.setattr(heima, "HAInventoryReconciler", Inventory)
+    monkeypatch.setattr(heima, "HASystemHealthNotifications", Notifications)
+    monkeypatch.setattr(heima, "HealthProjection", Health)
+    monkeypatch.setattr(heima, "HAResourceHealthRefresh", Refresh)
+    monkeypatch.setattr(heima, "load_build_identity", lambda _path: object())
+    monkeypatch.setattr(heima, "load_notification_fallback_texts", lambda: {})
+    monkeypatch.setattr(heima, "load_notification_templates", lambda: {})
+    monkeypatch.setattr(heima, "reaction_descriptor_labels", lambda: {})
+    monkeypatch.setattr(
+        heima.HAControlContextIngress,
+        "for_hass",
+        lambda _hass: SimpleNamespace(start=lambda _hass: None),
+    )
+    hass = SimpleNamespace(
+        config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
+        async_add_executor_job=executor,
+        config_entries=SimpleNamespace(async_forward_entry_setups=forward),
+        bus=SimpleNamespace(
+            async_listen_once=lambda name, callback: listeners.setdefault(name, callback)
+        ),
+        data={},
+        is_running=False,
+    )
+    assert await heima.async_setup_entry(hass, object())
+    assert not starts
+    assert inspect.iscoroutinefunction(listeners["started"])
+    await listeners["started"](object())
+    assert starts == [asyncio.get_running_loop()]
