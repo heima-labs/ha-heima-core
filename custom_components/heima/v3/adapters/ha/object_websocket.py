@@ -253,14 +253,13 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 None,
             )
         )
-        if item is not None and message["object_kind"] == "room":
-            if active is not None:
-                room = active.registry.rooms.by_id[message["object_id"]]
-                key = room_derivation_key(room)
-                item = {
-                    **item,
-                    "derivation_key": {"source": key.source, "source_id": key.source_id},
-                }
+        if active is not None and item is not None and message["object_kind"] == "room":
+            room = active.registry.rooms.by_id[message["object_id"]]
+            key = room_derivation_key(room)
+            item = {
+                **item,
+                "derivation_key": {"source": key.source, "source_id": key.source_id},
+            }
         connection.send_result(
             message["id"],
             {

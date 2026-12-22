@@ -4712,6 +4712,8 @@ async def test_cancelled_failed_successor_commit_keeps_base_active_and_unrecorde
     runtime = await start_ha_runtime(path)
     try:
         initial, candidate = await _rename_after_first_start(runtime)
+        outcomes = []
+        runtime.writer_host.listen_outcome(outcomes.append)
 
         def failing_write(self, connection):
             raise RuntimeError("injected successor write failure")
@@ -4736,6 +4738,87 @@ async def test_cancelled_failed_successor_commit_keeps_base_active_and_unrecorde
             )
             is None
         )
+        assert outcomes[-1].kind == "composed_generation" and not outcomes[-1].retained
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S15")
+@pytest.mark.asyncio
+async def test_failed_successor_write_is_not_retained_and_later_admin_commit_succeeds(
+    tmp_path, monkeypatch
+):
+    runtime = await start_ha_runtime(tmp_path / "successor-not-retained.sqlite3")
+    try:
+        initial, candidate = await _rename_after_first_start(runtime)
+        outcomes = []
+        runtime.writer_host.listen_outcome(outcomes.append)
+        original = ConfirmedComposedGenerationWrite.__call__
+
+        def failing_write(self, connection):
+            raise RuntimeError("injected successor write failure")
+
+        monkeypatch.setattr(ConfirmedComposedGenerationWrite, "__call__", failing_write)
+        with pytest.raises(RuntimeError, match="successor composed generation commit failed"):
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=initial.composed_generation_id,
+                actor_ref="admin",
+                operation_id="failed-admin",
+                change_set_fingerprint="rename-request",
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        assert outcomes[-1].kind == "composed_generation" and not outcomes[-1].retained
+        monkeypatch.setattr(ConfirmedComposedGenerationWrite, "__call__", original)
+        committed = await runtime.commit_successor(
+            candidate,
+            base_composed_generation_id=initial.composed_generation_id,
+            actor_ref="admin",
+            operation_id="later-admin",
+            change_set_fingerprint="rename-request",
+            reviewed_fingerprint=candidate.impact.fingerprint,
+        )
+        assert committed.previous_composed_generation_id == initial.composed_generation_id
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S15")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_failed_first_start_write_releases_command(tmp_path, monkeypatch, cancelled):
+    runtime = await start_ha_runtime(tmp_path / "first-start-not-retained.sqlite3")
+    try:
+        source = routine_change_set()
+        first = stage_routine(source)
+        outcomes = []
+        runtime.writer_host.listen_outcome(outcomes.append)
+        original = ConfirmedComposedGenerationWrite.__call__
+
+        def failing_write(self, connection):
+            raise RuntimeError("injected first-start write failure")
+
+        monkeypatch.setattr(ConfirmedComposedGenerationWrite, "__call__", failing_write)
+        if cancelled:
+            _cancel_first_wait(runtime, monkeypatch)
+        with pytest.raises(asyncio.CancelledError if cancelled else RuntimeError):
+            await runtime.commit_first_start(
+                first,
+                actor_ref="admin",
+                operation_id="failed-first",
+                change_set_fingerprint=fingerprint_change_set(source),
+                reviewed_fingerprint=first.impact.fingerprint,
+            )
+        assert outcomes[-1].kind == "composed_generation" and not outcomes[-1].retained
+        monkeypatch.setattr(ConfirmedComposedGenerationWrite, "__call__", original)
+        committed = await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="later-first",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        assert committed.previous_composed_generation_id is None
     finally:
         await runtime.aclose()
 

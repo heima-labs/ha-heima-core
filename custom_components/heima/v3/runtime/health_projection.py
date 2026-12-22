@@ -53,6 +53,11 @@ class HealthProjection:
         self.persistence.record(outcome)
         self._refresh()
 
+    def release_failed_composition(self) -> None:
+        """The reconciliation owner has finished retained failed work."""
+        self.persistence.release_failed_work("composed_generation")
+        self._refresh()
+
     def set_degradation(self, code: DegradationCode, active: bool) -> None:
         if active:
             self._degradations.add(code)

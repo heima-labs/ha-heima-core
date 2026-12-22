@@ -32,6 +32,7 @@ from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnap
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.runtime.topology_staging import Opening
+from custom_components.heima.v3.storage.decode_layer2_inventory import decode_layer2_inventory
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -49,6 +50,7 @@ from tests.v3.storage.test_sqlite_recovery_checkpoint import make_prepared
 from tests.v3.support.first_start_builders import routine_change_set
 from tests.v3.support.occupancy_builders import numeric_sensor_edit
 from tests.v3.support.registry_solar_candidate import build_definitions, build_snapshot
+from tests.v3.support.successor_builders import successor_edit
 
 
 def _ha_snapshot():
@@ -58,6 +60,179 @@ def _ha_snapshot():
 def _count(path):
     with sqlite3.connect(path) as connection:
         return connection.execute("SELECT count(*) FROM composed_generations_v1").fetchone()[0]
+
+
+@pytest.mark.spec("CA4-254/S5")
+@pytest.mark.asyncio
+async def test_empty_first_start_and_non_derived_change_do_not_write(tmp_path):
+    path = tmp_path / "no-derived-change.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        assert (
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(),
+                _ha_snapshot(),
+                base_composed_generation_id=None,
+                operation_id="empty",
+            )
+            is None
+        )
+        assert (
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(floors=(("ground", 0),)),
+                _ha_snapshot(),
+                base_composed_generation_id=None,
+                operation_id="floor-only",
+            )
+            is None
+        )
+        assert runtime.active_composition is None
+        assert _count(path) == 0
+        first = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("kitchen", "ground"),), floors=(("ground", 0),)),
+            _ha_snapshot(),
+            base_composed_generation_id=None,
+            operation_id="room",
+        )
+        assert first is not None
+        assert (
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(
+                    areas=(("kitchen", "ground"),), floors=(("ground", 0), ("upper", 1))
+                ),
+                _ha_snapshot(),
+                base_composed_generation_id=first.composed_generation_id,
+                operation_id="floor-after-room",
+            )
+            is None
+        )
+        assert _count(path) == 1
+        active = runtime.active_composition
+        assert active is not None
+        stored = decode_layer2_inventory(read_layer2_definition_archive(active.records[0]))
+        assert stored.snapshot.floors == (("ground", 0),)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S5")
+@pytest.mark.asyncio
+async def test_area_removal_commits_room_removal_once(tmp_path):
+    path = tmp_path / "area-removal.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        first = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("kitchen", None),)),
+            _ha_snapshot(),
+            base_composed_generation_id=None,
+            operation_id="area-present",
+        )
+        assert first is not None
+        second = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            _ha_snapshot(),
+            base_composed_generation_id=first.composed_generation_id,
+            operation_id="area-removed",
+        )
+        assert second is not None
+        assert runtime.active_composition.registry.rooms.rooms == ()
+        assert _count(path) == 2
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-254/S6")
+@pytest.mark.asyncio
+async def test_system_commit_stales_admin_apply_and_rebased_room_references(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "system-admin-race.sqlite3")
+    try:
+        first = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("kitchen", None),)),
+            _ha_snapshot(),
+            base_composed_generation_id=None,
+            operation_id="first-room",
+        )
+        assert first is not None
+        original = runtime.active_composition
+        assert original is not None
+        room = original.registry.rooms.by_id["kitchen"]
+        request = {
+            "base_composed_generation_id": first.composed_generation_id,
+            "edits": [
+                successor_edit(
+                    "room",
+                    "kitchen",
+                    room,
+                    "replace",
+                    {
+                        **encode_layer2_definition("room", room),
+                        "floor": 1,
+                    },
+                )
+            ],
+        }
+        decoded = decode_successor_change_set(request, original)
+        candidate = stage_change_set_preview(
+            stage_change_set(decoded, _ha_snapshot()),
+            active=original,
+            stored_layer5=original.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+            labels=reaction_descriptor_labels(),
+        )
+        second = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("kitchen", None),), floors=(("ground", 0),)),
+            _ha_snapshot(),
+            base_composed_generation_id=first.composed_generation_id,
+            operation_id="floor-changed",
+        )
+        assert second is not None
+        with pytest.raises(ValueError, match="base is no longer active"):
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=first.composed_generation_id,
+                actor_ref="admin",
+                operation_id="stale-admin",
+                change_set_fingerprint=fingerprint_change_set(request),
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        with pytest.raises(StagingFailure) as conflict:
+            decode_successor_change_set(
+                {**request, "base_composed_generation_id": second.composed_generation_id},
+                runtime.active_composition,
+            )
+        assert (conflict.value.code, conflict.value.field_path) == (
+            "conflict",
+            "/expected_fingerprint",
+        )
+        third = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            _ha_snapshot(),
+            base_composed_generation_id=second.composed_generation_id,
+            operation_id="area-removed",
+        )
+        assert third is not None
+        reference = {
+            "base_composed_generation_id": third.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "opening",
+                    "object_id": "window",
+                    "operation": "add",
+                    "expected_fingerprint": None,
+                    "payload": encode_layer2_definition(
+                        "opening", Opening("window", "kitchen", "window")
+                    ),
+                }
+            ],
+        }
+        with pytest.raises(StagingFailure) as missing:
+            stage_change_set(
+                decode_successor_change_set(reference, runtime.active_composition), _ha_snapshot()
+            )
+        assert missing.value.code == "unknown_reference"
+    finally:
+        await runtime.aclose()
 
 
 async def _authored_opening_runtime(path):
@@ -921,6 +1096,7 @@ async def test_first_system_commit_stores_five_areas_under_system_actor(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.spec("CA4-254/S16")
 async def test_stale_base_and_restage_mismatch_reject_without_write(tmp_path):
     path = tmp_path / "system-fence.sqlite3"
     runtime = await start_ha_runtime(path)

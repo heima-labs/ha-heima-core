@@ -217,7 +217,6 @@ test('all approved lab kinds have complete form starters and correct owners', ()
     'reaction', 'guard_profile', 'recipient']);
   for (const kind of kinds) {
     const payload = newPayload(kind, descriptor);
-    if (kind === 'room') assert.equal(payload, null);
     // Opening forms start only from the backend schema (NAV-5); there is no local starter.
     if (kind === 'opening' || kind === 'room') assert.equal(payload, null);
     else assert.ok(payload && typeof payload === 'object', kind);

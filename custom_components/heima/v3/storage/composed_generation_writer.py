@@ -25,6 +25,7 @@ class ComposedGenerationWriter:
         self._pending: ConfirmedComposedGenerationWrite | SystemComposedGenerationWrite | None = (
             None
         )
+        self._reopen_after_failure = False
 
     def dispatch(
         self,
@@ -47,8 +48,12 @@ class ComposedGenerationWriter:
             return TransactionResult(result, result.inserted)
 
         attempt = self._host.dispatch(
-            "composed_generation", write, write_pending=True, retry_failed=retry_failed
+            "composed_generation",
+            write,
+            write_pending=True,
+            retry_failed=retry_failed or self._reopen_after_failure,
         )
+        self._reopen_after_failure = False
         self._pending = operation
         self._active = attempt
         return attempt
@@ -57,10 +62,14 @@ class ComposedGenerationWriter:
         self,
         attempt: WriterAttempt[ComposedGenerationWriteResult],
         completion: WriterCompletion[ComposedGenerationWriteResult],
+        *,
+        retained: bool = True,
     ) -> tuple[DurableWriteOutcome | None, ComposedGenerationWriteResult | None]:
         if attempt is not self._active:
             raise RuntimeError("Composed generation attempt is not current")
-        outcome = self._host.settle(attempt, completion, retained=completion.error is not None)
+        outcome = self._host.settle(
+            attempt, completion, retained=retained and completion.error is not None
+        )
         self._active = None
         if completion.error is not None:
             return outcome, None
@@ -78,4 +87,5 @@ class ComposedGenerationWriter:
             raise RuntimeError("No settled failed composition to abandon")
         pending = self._pending
         self._pending = None
+        self._reopen_after_failure = True
         return pending

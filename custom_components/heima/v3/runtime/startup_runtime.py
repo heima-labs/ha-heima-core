@@ -15,13 +15,16 @@ from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import EvidenceInstant, format_instant
 from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..storage.composed_generation_writer import ComposedGenerationWriter
+from ..storage.decode_layer2_inventory import decode_layer2_inventory
 from ..storage.layer2_definition_archive import read_layer2_definition_archive
 from ..storage.queued_fact_codec import FactValueDecoder, LatestStateHeader
 from ..storage.read_composed_generation import (
     StoredLayerDefinition,
     UnvalidatedComposition,
 )
-from ..storage.restage_supported_layer2_archive import decode_supported_layer2_definitions
+from ..storage.restage_supported_layer2_archive import (
+    decode_supported_layer2_definitions,
+)
 from ..storage.sqlite_clean_shutdown import (
     CleanCycleMarker,
     ConsumedCleanCycle,
@@ -78,11 +81,15 @@ from .recovery_confirmation import PendingRecoveryTransition
 from .registry_candidate import RegistryDefinitions, RegistryHASnapshot
 from .room_staging import stage_rooms
 from .routine_decision import load_routine_plans
-from .staging_error import StagingFailure
+from .staging_error import StagingFailure, StaleChangeSetBase
 from .successor_change_set import consent_authority_person_failure
 
 _LOGGER = logging.getLogger(__name__)
 AUTHORITY_RELOAD_RETRY_SECONDS = 5
+
+
+class SystemCompositionWriteFailure(RuntimeError):
+    """The system candidate staged, but its durable write did not commit."""
 
 
 def _reaction_invalidation_hooks(
@@ -395,7 +402,9 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                 except BaseException:
                     completion = await self._host.wait(attempt)
-                    self._composition_writer.settle(attempt, completion)
+                    self._composition_writer.settle(attempt, completion, retained=False)
+                    if completion.error is not None:
+                        self._composition_writer.abandon_failed()
                     if completion.error is None:
                         reload_error = await self._reload_after_commit()
                         self._publish_active(committed)
@@ -408,8 +417,9 @@ class StartupRuntimeCore:
                         if reload_error is not None:
                             raise reload_error
                     raise
-                self._composition_writer.settle(attempt, completion)
+                self._composition_writer.settle(attempt, completion, retained=False)
                 if completion.error is not None:
+                    self._composition_writer.abandon_failed()
                     raise RuntimeError(
                         "V3 successor composed generation commit failed"
                     ) from completion.error
@@ -432,9 +442,9 @@ class StartupRuntimeCore:
         *,
         base_composed_generation_id: str | None,
         operation_id: str,
-    ) -> ComposedGenerationManifest:
+    ) -> ComposedGenerationManifest | None:
         """Stage and commit one inventory reconciliation at the active boundary."""
-        async with self._host.exclusive():
+        async with self._host.exclusive():  # noqa: SIM117 - keep writer and state leases separate
             async with self._composition_lock:
                 if self._restage_mismatches:
                     raise ValueError(
@@ -449,7 +459,7 @@ class StartupRuntimeCore:
                     or active is None
                     and self._stored_composition is not None
                 ):
-                    raise ValueError("Composed generation base is no longer active")
+                    raise StaleChangeSetBase()
                 if not operation_id:
                     raise ValueError("System reconciliation needs an operation id")
                 if active is None:
@@ -480,7 +490,9 @@ class StartupRuntimeCore:
                     )
                 active_rooms = {} if active is None else active.registry.rooms.by_id
                 unheld = stage_rooms(
-                    definitions.rooms, inventory=inventory, answers=definitions.derivation_answers
+                    definitions.rooms,
+                    inventory=inventory,
+                    answers=definitions.derivation_answers,
                 )
                 derived_rooms = unheld.by_id
                 holds = {hold.object_id: hold for hold in definitions.reconciliation_holds}
@@ -569,6 +581,18 @@ class StartupRuntimeCore:
                         if attributed is None:
                             raise
                         holds[attributed.object_id] = attributed
+                active_holds = (
+                    ()
+                    if active is None
+                    else decode_layer2_inventory(
+                        read_layer2_definition_archive(
+                            cast(StoredLayerDefinition, active.records[0])
+                        )
+                    ).holds
+                )
+                if registry.rooms.by_id == active_rooms:
+                    if tuple(holds[key] for key in sorted(holds)) == active_holds:
+                        return None
                 manifest = ComposedGenerationManifest(
                     "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
                     base_composed_generation_id,
@@ -596,7 +620,8 @@ class StartupRuntimeCore:
                         committed.records,
                         (
                             lambda connection: invalidate_recovery_targets_for_generation(
-                                connection, dict(committed.registry.recovery.active_channels)
+                                connection,
+                                dict(committed.registry.recovery.active_channels),
                             ),
                         )
                         + _reaction_invalidation_hooks(
@@ -615,16 +640,21 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                 except BaseException:
                     completion = await self._host.wait(attempt)
-                    self._composition_writer.settle(attempt, completion)
+                    self._composition_writer.settle(attempt, completion, retained=True)
+                    if completion.error is not None:
+                        self._composition_writer.abandon_failed()
                     if completion.error is None:
                         reload_error = await self._reload_after_commit()
                         self._publish_active(committed)
                         if reload_error is not None:
                             raise reload_error
                     raise
-                self._composition_writer.settle(attempt, completion)
+                self._composition_writer.settle(attempt, completion, retained=True)
                 if completion.error is not None:
-                    raise RuntimeError("V3 system composition commit failed") from completion.error
+                    self._composition_writer.abandon_failed()
+                    raise SystemCompositionWriteFailure(
+                        "V3 system composition commit failed"
+                    ) from completion.error
                 reload_error = await self._reload_after_commit()
                 self._publish_active(committed)
                 if reload_error is not None:
@@ -805,7 +835,9 @@ class StartupRuntimeCore:
                     completion = await self._host.wait(attempt)
                 except BaseException:
                     completion = await self._host.wait(attempt)
-                    self._composition_writer.settle(attempt, completion)
+                    self._composition_writer.settle(attempt, completion, retained=False)
+                    if completion.error is not None:
+                        self._composition_writer.abandon_failed()
                     if completion.error is None:
                         reload_error = await self._reload_after_commit()
                         self._publish_active(committed)
@@ -819,8 +851,9 @@ class StartupRuntimeCore:
                         if reload_error is not None:
                             raise reload_error
                     raise
-                self._composition_writer.settle(attempt, completion)
+                self._composition_writer.settle(attempt, completion, retained=False)
                 if completion.error is not None:
+                    self._composition_writer.abandon_failed()
                     raise RuntimeError("V3 composed generation commit failed") from completion.error
                 reload_error = await self._reload_after_commit()
                 self._publish_active(committed)

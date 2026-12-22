@@ -3,6 +3,7 @@
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import pytest
 from hypothesis import given, settings
@@ -19,6 +20,49 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
 from tests.v3.support.confirmed_composed_generation import write as _write
+
+
+@pytest.mark.parametrize(
+    ("explicit_retry", "abandoned_failure", "expected"),
+    [(False, False, False), (True, False, True), (False, True, True)],
+)
+def test_retry_admission_mcdc(explicit_retry, abandoned_failure, expected):
+    requests = []
+
+    def dispatch(_kind, _write, *, write_pending, retry_failed):
+        requests.append((write_pending, retry_failed))
+        return object()
+
+    owner = ComposedGenerationWriter(SimpleNamespace(dispatch=dispatch))
+    owner._reopen_after_failure = abandoned_failure
+    write, impact = _write()
+    owner.dispatch(
+        ConfirmedComposedGenerationWrite(write, impact, None), retry_failed=explicit_retry
+    )
+    assert requests == [(True, expected)]
+
+
+@pytest.mark.parametrize(
+    ("retain", "failed", "expected"),
+    [(True, True, True), (False, True, False), (True, False, False)],
+)
+def test_settlement_retention_mcdc(retain, failed, expected):
+    dispositions = []
+
+    def settle(_attempt, _completion, *, retained):
+        dispositions.append(retained)
+        return None
+
+    owner = ComposedGenerationWriter(SimpleNamespace(settle=settle))
+    attempt = object()
+    owner._active = attempt
+    write, impact = _write()
+    owner._pending = ConfirmedComposedGenerationWrite(write, impact, None)
+    completion = SimpleNamespace(
+        error=RuntimeError("failure") if failed else None, value=None if failed else object()
+    )
+    owner.settle(attempt, completion, retained=retain)
+    assert dispositions == [expected]
 
 
 def _host(path):
@@ -77,6 +121,35 @@ async def test_failed_review_is_retained_until_explicit_abandonment(tmp_path):
             retry = owner.dispatch(accepted, retry_failed=True)
             committed, result = owner.settle(retry, await host.wait(retry))
             assert committed is not None and committed.outcome == "committed"
+            assert result is not None and result.inserted
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.spec("CA4-254/S15")
+@pytest.mark.asyncio
+async def test_abandoned_failed_admin_command_does_not_block_later_commit(tmp_path):
+    host = _host(tmp_path / "v3.sqlite3")
+    owner = ComposedGenerationWriter(host)
+    entry = ComposedImpactEntry("layer5", "reaction.a", "breaking", "sensor removed")
+    write, impact = _write(impact_entries=(entry,))
+    refused = ConfirmedComposedGenerationWrite(write, impact, None)
+    accepted = ConfirmedComposedGenerationWrite(write, impact, impact.fingerprint)
+    try:
+        async with host.exclusive():
+            failed = owner.dispatch(refused)
+            outcome, result = owner.settle(
+                failed,
+                await host.wait(failed),
+                retained=False,
+            )
+            assert outcome is not None and outcome.kind == "composed_generation"
+            assert not outcome.retained and result is None
+            owner.abandon_failed()
+            later = owner.dispatch(accepted)
+            committed, result = owner.settle(later, await host.wait(later), retained=False)
+            assert committed is not None and committed.kind == "composed_generation"
+            assert committed.outcome == "committed"
             assert result is not None and result.inserted
     finally:
         await host.aclose()

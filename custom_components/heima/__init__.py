@@ -17,6 +17,7 @@ from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
 from .v3.adapters.ha.diagnostics import register_diagnostics_websocket
 from .v3.adapters.ha.house_avatar_feed import HouseAvatarFeed
 from .v3.adapters.ha.info_websocket import register_info_websocket
+from .v3.adapters.ha.inventory_reconciliation import HAInventoryReconciler, _Bus
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
 from .v3.adapters.ha.panel import register_panel
@@ -64,10 +65,6 @@ class _HAConfig(Protocol):
     def path(self, filename: str) -> str: ...
 
 
-class _HABus(Protocol):
-    def async_listen_once(self, event_type: str, callback: object) -> object: ...
-
-
 class _HAConfigEntries(Protocol):
     async def async_forward_entry_setups(
         self, entry: object, platforms: tuple[str, ...]
@@ -77,7 +74,7 @@ class _HAConfigEntries(Protocol):
 class _Hass(Protocol):
     config: _HAConfig
     config_entries: _HAConfigEntries
-    bus: _HABus
+    bus: _Bus
     data: dict[str, object]
     states: HAStateRegistry
     loop: AbstractEventLoop
@@ -148,6 +145,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         templates=notification_templates,
     )
     health = HealthProjection(notifications)
+    inventory = HAInventoryReconciler(hass, runtime, health)
     hass.data["heima_health"] = health
     resource_health = RuntimeResourceHealthOwner()
     resource_budget = _LiveResourceBudget(hass)
@@ -242,6 +240,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
             except Exception:
                 _LOGGER.exception("Heima V3 stored composition restage failed")
             finally:
+                inventory.start()
                 health.rebuild(
                     manifest_active=runtime.active_composition is not None,
                     restage_mismatch=runtime.restage_mismatch,
@@ -255,6 +254,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                 except Exception:
                     _LOGGER.exception("Heima V3 stored composition restage failed")
                 finally:
+                    inventory.start()
                     health.rebuild(
                         manifest_active=runtime.active_composition is not None,
                         restage_mismatch=runtime.restage_mismatch,
@@ -262,6 +262,10 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                     await notifications.rebuild_ready()
 
             hass.bus.async_listen_once(started_event, restage_when_started)
+    elif getattr(hass, "is_running", False):
+        inventory.start()
+    else:
+        hass.bus.async_listen_once(started_event, lambda _event: inventory.start())
 
     async def stop(_event: object) -> None:
         nonlocal stopping
@@ -269,6 +273,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         hass.data.pop("heima_active_cycle", None)
         hass.data.pop("heima_system_health_notifications", None)
         notifications.close()
+        await inventory.aclose()
         await resource_refresh.aclose()
         if active_cycle is not None:
             await active_cycle.aclose()

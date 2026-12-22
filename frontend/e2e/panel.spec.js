@@ -79,14 +79,13 @@ test.describe('clean HA panel', () => {
     await context.close();
   });
 
-  test('E1 accepts the Kitchen Room suggestion', async () => {
+  test('E1 edits the Kitchen Room derived from its HA area', async () => {
     await page.getByRole('tab', {name: label('house')}).click();
-    const kitchen = page.locator('heima-v3-panel').getByText(/Kitchen ·/).first();
-    await expect(kitchen).toBeVisible();
-    await kitchen.locator('..').getByRole('button', {name: label('accept_suggestion')}).click();
+    await page.getByRole('button', {name: 'Kitchen', exact: true}).click();
+    await button(page, 'edit_object_button').click();
     await page.getByLabel(label('field.floor')).fill('0');
     await select(page, 'field.enclosure', label('choice.enclosure.interior'));
-    await button(page, 'stage_add').click();
+    await button(page, 'stage_replace').click();
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
