@@ -35,8 +35,9 @@ with the RC-1a system commit function.
    (base `None` at first start); migration D-RC1-1/D-RC1-2; test builders. Panel E2E stays red
    until RC-2 ends (no Room source in the lab). Mutmut: persistence.
 1b. **RC-1b Panel and suggestions.** Room suggestions and the Room add form removed (Layer 8
-   §6.5); `objects/get` carries `derivation_key` and the Room `editable_fields`. Labels in
-   `frontend/locales/{en,it}.json`.
+   §6.5); the first-start `rooms` step removed (Layer 8 §11: no step asks for a Room);
+   `objects/get` carries `derivation_key` and the Room `editable_fields`. Labels in
+   `frontend/locales/{en,it}.json`. Remove of a derived object is not changed (RC-4).
 2. **RC-2 Adapter snapshot and reconciler.** In-memory snapshot updates on registry events and
    state-object metadata, after HA has started; one reconciliation at a time with a changed flag,
    no timer; no commit when nothing derived changes; rerun on a stale base;
@@ -48,7 +49,8 @@ with the RC-1a system commit function.
    Room-reference staging failures. Scenarios CA4-254 S8, S9 (held Room removal), S18, S20;
    CA4-255 S4, S5, S8. The `impact` branch and CA4-254 S7, S10 move to the first CA4-256 slice
    (D-RC3-2). Mutmut: authority and safety.
-4. **RC-4 Exclusions.** `derivation_exclusion` `add`/`remove`; panel "Exclude" and excluded entries
+4. **RC-4 Exclusions.** `derivation_exclusion` `add`/`remove`; the "Remove" action of an object with a
+   `derivation_key` stages the `add` of its exclusion (Layer 8 §6.2), and excluded entries
    in "Show dismissed"; labels in `frontend/locales/{en,it}.json`. Scenarios S11, S12, S17.
    Mutmut: persistence.
 5. **RC-5 Notification.** `ConfigurationReconciliationOccurrence`, Layer-6 kind
@@ -57,6 +59,11 @@ with the RC-1a system commit function.
 
 Carried to CA4-256 (first slice): `cause="impact"` holds with their `consumers`, CA4-254 S7 and
 S10 (D-RC3-2).
+
+Carried to CA4-258 (developer decision 2026-12-22): the floor Zone suggestion lists a Room with
+`floor=None` as a floor decision (Layer 8 §6.5 table, CA4-255 D1). `ConfigurationSuggestion` has no
+field for it and the card derives nothing else (CA4-217); CA4-258 needs a spec amendment for where
+the decision is listed. Until then the floor Zone suggestion omits such Rooms.
 
 ## Reordering 2026-10-28 — integrate before extending (P-16)
 
