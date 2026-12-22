@@ -127,19 +127,14 @@ test('CA4-248/S2: attribute template slot derives casa ids', () => {
   assert.equal(result.fact_type, 'external.wind.outdoor_wind');
 });
 
-test('area Rooms form one selectable group, while Zones and People stay in their sections', () => {
-  const rooms = ['kitchen', 'bedroom'].map(id => ({key: {source: 'ha_area', source_id: id},
-    object_kind: 'room', definition: {room_id: id, floor: null, enclosure: null}}));
+test('Zones and People stay in their sections', () => {
   const zone = {key: {source: 'ha_label', source_id: 'upstairs'}, object_kind: 'zone'};
   const person = {key: {source: 'person_user', source_id: 'p1'}, object_kind: 'person'};
-  assert.deepEqual(suggestionGroups([...rooms, zone, person], 'house').map(group => group.key),
-    ['rooms:areas', 'single:ha_label:upstairs']);
+  assert.deepEqual(suggestionGroups([zone, person], 'house').map(group => group.key),
+    ['single:ha_label:upstairs']);
   assert.equal(suggestionGroups([person], 'people').length, 1);
   assert.equal(suggestionSection(person), 'people');
   assert.equal(suggestionSection(zone), 'house');
-  const copy = suggestionPayload(rooms[0]);
-  copy.floor = 2;
-  assert.equal(rooms[0].definition.floor, null);
 });
 
 test('required source decisions mark both the field and its nested inputs', () => {

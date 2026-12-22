@@ -144,6 +144,7 @@ test('CA4-245/S50: topology is next and offers its primary Opening form', async 
   instance._dataError = false;
   instance._setupActive = true;
   const view = markup(instance._renderAdmin('house'));
+  assert.doesNotMatch(view, /Add Room/);
   const openingIndex = view.indexOf('Add Opening');
   const openingButton = view.slice(view.lastIndexOf('<ha-button', openingIndex),
     view.indexOf('</ha-button>', openingIndex));

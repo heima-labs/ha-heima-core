@@ -77,6 +77,11 @@ class Room:
             )
 
 
+def room_derivation_key(room: Room) -> DerivationKey:
+    """Return the HA-area key that derives this Room."""
+    return DerivationKey("ha_area", room.ha_area_id)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class StagedRoomInventory:
     rooms: tuple[Room, ...]

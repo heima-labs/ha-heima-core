@@ -24,6 +24,7 @@ from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from ...runtime.registry_producer_signatures import registry_producer_signatures
+from ...runtime.room_staging import room_derivation_key
 from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
 from ...runtime.successor_change_set import decode_successor_change_set
 from .change_set_snapshot import _HassWithServices, snapshot_notify_services
@@ -240,24 +241,33 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 "Committed configuration has not been restaged",
             )
             return
+        item = (
+            None
+            if active is None
+            else next(
+                (
+                    candidate
+                    for candidate in _objects(active, message["object_kind"])
+                    if candidate["object_id"] == message["object_id"]
+                ),
+                None,
+            )
+        )
+        if item is not None and message["object_kind"] == "room":
+            if active is not None:
+                room = active.registry.rooms.by_id[message["object_id"]]
+                key = room_derivation_key(room)
+                item = {
+                    **item,
+                    "derivation_key": {"source": key.source, "source_id": key.source_id},
+                }
         connection.send_result(
             message["id"],
             {
                 "composed_generation_id": (
                     None if active is None else active.producers.manifest.composed_generation_id
                 ),
-                "object": (
-                    None
-                    if active is None
-                    else next(
-                        (
-                            item
-                            for item in _objects(active, message["object_kind"])
-                            if item["object_id"] == message["object_id"]
-                        ),
-                        None,
-                    )
-                ),
+                "object": item,
             },
         )
 
@@ -326,7 +336,13 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 definitions.actuator_defaults,
             )
         suggestions = compute_configuration_suggestions(generation, snapshot_suggestion_ha(_hass))
-        dismissed = await dismissals.retain(frozenset(item.key for item in suggestions))
+        room_keys = frozenset(
+            SuggestionKey(cast(SuggestionSource, key.source), key.source_id)
+            for room in generation.rooms
+            for key in (room_derivation_key(room),)
+        )
+        valid_keys = frozenset(item.key for item in suggestions) | room_keys
+        dismissed = await dismissals.retain(valid_keys)
         show_dismissed = message.get("show_dismissed", False) is True
         visible = [
             {**suggestion.as_dict(), "dismissed": suggestion.key in dismissed}

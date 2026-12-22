@@ -9,8 +9,6 @@ const fill = (p, fields) => Object.entries(fields).reduce((acc, [path, v]) => se
 let edits = [];
 const add = (kind, id, p) => { edits = putEdit(edits, makeEdit(kind, id, p)); };
 
-add('room', 'cucina', fill(newPayload('room'), {'/room_id': 'cucina', '/display_name': 'Cucina', '/floor': '0'}));
-
 const motion = (id, entity, scope, group) => {
   let p = fill(newPayload('sensor'), {'/sensor_id': id, '/binding/entity_id': entity,
     '/fact_type': `occupancy.evidence.motion.${id}`, '/correlation_group': group});

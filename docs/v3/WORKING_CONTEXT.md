@@ -164,26 +164,37 @@ HEAD changes.
   drafts and guard bindings, and panel flow from the core draft. The
   confirmation cards and derived candidates remain later slices.
 
-## Current slice — RC-3 (CA4-254/255), complete (2026-12-22)
+## Current slice — RC-1b (CA4-254/255), complete (2026-12-22)
 
-Base `63dd40eb`; planning HEAD `d8572e35`. Sol Medium was the explicit choice.
-Typed Room-reference staging failures, stored Room holds, held derivation and
-diagnostics, attributable system rounds, and administrator hold removal are
-implemented. Changed runtime and archive paths plus focused tests; no public HA
-entity or service contract changed. Focused: 26 system, 9 typed, 11 archive passed;
-full gates: 6,734 passed, 2 skipped; Ruff, mypy, economy, diff and compound checks
-passed. Mutmut and limitations: `docs/v3/testing/RC3_MUTATION_EVIDENCE.md`.
-CA4-254/255 coverage is informational; no open spec question. Preserve the
-unrelated untracked paths listed below. Next: RC-1b panel and suggestions in a
-fresh session.
+Base `9ff89884`; planning HEAD `d8572e35`. GPT-6 Luna High was the explicit
+launcher choice. Removed HA-area Room suggestions, the panel Room starter/add
+choice and first-start Rooms step. A shared Room derivation-key function now
+feeds Room answer storage and `objects/get`; `objects/list` and non-Room gets
+remain without the key. HA-area dismissal keys are retained for derived Rooms.
+Changed runtime, websocket, panel, locale, test fixture and focused test files.
+CA4-241/S5 is superseded by CA4-255; floorless Rooms remain out of floor
+suggestions until CA4-258. No open spec question.
 
-Spec digest: L2 §2.11 lines 908–947: hold the attributable derived change,
-restage in canonical order, emit its active definition, store the hold in L2;
-end only on exact unheld match or administrator remove. Missing HA reference
-in a held definition is a diagnostic. L2 lines 1080–1085: hold-only commit
-writes; unremovable staging failure writes nothing. L8 §6.2: hold remove only.
-D-RC3-1..5 fix attribution, staging_error-only scope, Room replace conflict,
-diagnostic shape, and hold id.
+Focused Python: 114 passed. Node: 384 passed. V3 gate
+`bash scripts/v3_gates.sh CA4-254 CA4-255 CA4-241`: 6,731 passed, 2 skipped;
+Ruff format/check, mypy, economy and diff check passed. Coverage is informational;
+compound-decision output is INFO. Mutmut exempt under C-08 (suggestions,
+presentation and panel adapter wiring). E2E not run per the slice scope. Preserve
+untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`,
+`frontend/e2e-repro/` and `playwright.repro.config.js`. Bootstrap also found
+planning-only untracked `CHIAVI` and `docs/community_homeassistant_v3_post_2026-11-10.md`;
+these remain untouched. Next: start RC-2 in a fresh session.
+
+Spec digest: L8 §6.5 Accepting, lines 836–838: Rooms and Persons are HA-derived,
+never suggested. L8 §6.5 SuggestionKey, lines 793–795: `ha_area` remains a
+SuggestionSource for dismissal of derived Room cards. L2 §2.6 intro/Validation,
+lines 337–338, 385–387: administrator Room add/remove is conflict. L8 §6.2,
+lines 627–629: `objects/get` for a derived object includes `derivation_key`.
+L2 §2.11, lines 922–925, and §2.6, lines 351–352: Room key is
+`DerivationKey("ha_area", room.ha_area_id)`. Room editable fields and Remove
+action stay unchanged. `floor=None` remains omitted from floor suggestions until
+CA4-258. CA4-241/S5 (Room suggestion with floor) is superseded by CA4-255.
+
 
 ## Previous slice — RC-1a-FIX, complete (2026-12-21)
 

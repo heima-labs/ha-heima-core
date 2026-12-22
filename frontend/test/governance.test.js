@@ -53,17 +53,17 @@ test('buttons depend on current mode and exact preconditions', () => {
 });
 
 test('CA4-245/S50-S53 setup progress follows applied objects and visit choices', () => {
-  assert.equal(setupStep({}), 'rooms');
+  assert.equal(setupStep({}), 'topology');
   assert.equal(setupStep({room: [{}]}), 'topology');
-  assert.equal(setupStep({room: [{}], opening: [{}]}), 'goals');
-  assert.equal(setupStep({room: [{}], opening: [{}], sensor: [{}]}), 'goals');
-  assert.equal(setupStep({room: [{}], opening: [{}], reaction: [{}]}), 'devices');
-  assert.equal(setupStep({room: [{}], opening: [{}]}, true), 'devices');
-  assert.equal(setupStep({room: [{}], opening: [{}]}, true, true), 'people');
-  assert.equal(setupStep({room: [{}], opening: [{}], actuator: [{}]}, true), 'people');
-  assert.equal(setupStep({room: [{}], opening: [{}], fusion_rule: [{}], person: [{}],
+  assert.equal(setupStep({opening: [{}]}), 'goals');
+  assert.equal(setupStep({opening: [{}], sensor: [{}]}), 'goals');
+  assert.equal(setupStep({opening: [{}], reaction: [{}]}), 'devices');
+  assert.equal(setupStep({opening: [{}]}, true), 'devices');
+  assert.equal(setupStep({opening: [{}]}, true, true), 'people');
+  assert.equal(setupStep({opening: [{}], actuator: [{}]}, true), 'people');
+  assert.equal(setupStep({opening: [{}], fusion_rule: [{}], person: [{}],
     reaction: [{}]}), null);
-  assert.equal(setupStep({room: [{}], opening: [{}], person: [{}]}, true, true), null);
+  assert.equal(setupStep({opening: [{}], person: [{}]}, true, true), null);
 });
 
 test('resident todo has a stable address', () => {

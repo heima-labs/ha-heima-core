@@ -382,7 +382,6 @@ export function newPayload(kind, descriptor, variant = null) {
     return payload;
   }
   switch (kind) {
-    case 'room': return {room_id: '', ha_area_id: null, display_name: null, floor: 0, enclosure: 'interior'};
     case 'zone': return {zone_id: '', display_name: null, room_ids: ['']};
     case 'sensor': return {
       sensor_id: '', binding: {kind: 'state_read_binding', entity_id: '', source: 'state'},

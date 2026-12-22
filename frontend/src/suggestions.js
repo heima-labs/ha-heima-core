@@ -1,5 +1,5 @@
 export function suggestionSection(suggestion) {
-  if (suggestion.object_kind === 'room' || suggestion.object_kind === 'zone') return 'house';
+  if (suggestion.object_kind === 'zone') return 'house';
   if (suggestion.object_kind === 'person') return 'people';
   return 'devices';
 }
@@ -21,8 +21,6 @@ export function suggestionGroups(suggestions, section, registeredDeviceIds = new
         ? `device:${suggestion.device_id}`
         : suggestion.suggested_location?.room_id
           ? `room:${suggestion.suggested_location.room_id}:${suggestion.object_kind}`
-      : suggestion.object_kind === 'room' && suggestion.key.source === 'ha_area'
-        ? 'rooms:areas'
         : `single:${suggestion.key.source}:${suggestion.key.source_id}`;
     add(key, suggestion);
     if (section === 'devices' && suggestion.device_id &&

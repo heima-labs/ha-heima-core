@@ -217,8 +217,9 @@ test('all approved lab kinds have complete form starters and correct owners', ()
     'reaction', 'guard_profile', 'recipient']);
   for (const kind of kinds) {
     const payload = newPayload(kind, descriptor);
+    if (kind === 'room') assert.equal(payload, null);
     // Opening forms start only from the backend schema (NAV-5); there is no local starter.
-    if (kind === 'opening') assert.equal(payload, null);
+    if (kind === 'opening' || kind === 'room') assert.equal(payload, null);
     else assert.ok(payload && typeof payload === 'object', kind);
     assert.equal(ownerLayer(kind), kind === 'recipient' ? 'layer6'
       : ['guard_profile', 'reaction'].includes(kind) ? 'layer5' : 'layer2');
@@ -315,8 +316,8 @@ test('Reaction form uses the backend descriptor without sharing its envelope', (
 });
 
 test('session edit replaces the same object and sorts by owner, kind and id', () => {
-  const room = newPayload('room');
-  room.room_id = 'living';
+  const room = {room_id: 'living', ha_area_id: 'living', display_name: null, floor: 0,
+    enclosure: 'interior'};
   assert.equal(objectIdFor('room', room), 'living');
   assert.equal(objectIdFor('reaction', {reaction_id: 'lights'}), 'lights');
   const first = makeEdit('room', 'living', room);

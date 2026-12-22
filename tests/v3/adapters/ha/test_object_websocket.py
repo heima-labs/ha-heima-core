@@ -608,7 +608,7 @@ def test_first_start_object_queries_return_null_generation(monkeypatch):
     ]
 
 
-def test_first_start_suggestions_list_all_ha_areas_and_reject_non_admin(monkeypatch):
+def test_first_start_room_suggestions_are_empty_and_non_admin_is_rejected(monkeypatch):
     snapshot = SuggestionHASnapshot(
         (AreaSnapshot("living", "Living", "ground", frozenset()),),
         (FloorSnapshot("ground", "Ground", 0),),
@@ -628,11 +628,7 @@ def test_first_start_suggestions_list_all_ha_areas_and_reject_non_admin(monkeypa
     asyncio.run(commands["heima/v3/suggestions/list"](hass, admin, {"id": 2}))
     result = admin.results[0][1]
     assert result["composed_generation_id"] is None
-    assert result["suggestions"][0]["key"] == {
-        "source": "ha_area",
-        "source_id": "living",
-    }
-    assert result["suggestions"][0]["definition"]["floor"] == 0
+    assert result["suggestions"] == []
 
 
 def test_suggestion_commands_require_admin_and_valid_identity(monkeypatch):
@@ -748,7 +744,15 @@ def test_dismissal_is_shared_persistent_restorable_and_recomputed(monkeypatch):
     )
     monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
     store = _MemoryStore()
-    commands, hass = _commands(monkeypatch, store=store)
+    change_set = {
+        "base_composed_generation_id": None,
+        "edits": [edit for edit in make_change_set()["edits"] if edit["object_kind"] == "room"],
+    }
+    registry = stage_first_start_change_set(
+        change_set, area_names={}, states=SimpleNamespace(get=lambda _entity_id: None)
+    )
+    active = stage_first_start_preview(registry)
+    commands, hass = _commands(monkeypatch, store=store, active_composition=active)
     key = {"source": "ha_area", "source_id": "living"}
     admin = _Connection()
     asyncio.run(
@@ -767,25 +771,15 @@ def test_dismissal_is_shared_persistent_restorable_and_recomputed(monkeypatch):
     asyncio.run(commands["heima/v3/suggestions/list"](hass, another_admin, {"id": 11}))
     assert another_admin.results[0][1]["suggestions"] == []
 
-    # A new websocket registration reloads the Store and computes a fresh suggestion.
-    snapshot = SuggestionHASnapshot(
-        (AreaSnapshot("living", "Updated living", "ground", frozenset()),),
-        (FloorSnapshot("ground", "Ground", 0),),
-        (),
-        (),
-        (),
-        (),
-        (),
-    )
-    restarted, restarted_hass = _commands(monkeypatch, store=store)
+    # HA-area dismissal keys remain valid for derived Room cards; there are no Room suggestions.
+    restarted, restarted_hass = _commands(monkeypatch, store=store, active_composition=active)
     asyncio.run(
         restarted["heima/v3/suggestions/list"](
             restarted_hass, another_admin, {"id": 12, "show_dismissed": True}
         )
     )
-    restored_view = another_admin.results[-1][1]["suggestions"][0]
-    assert restored_view["dismissed"] is True
-    assert restored_view["definition"]["display_name"] == "Updated living"
+    assert another_admin.results[-1][1]["suggestions"] == []
+    assert store.data == {"keys": [key]}
 
     asyncio.run(
         restarted["heima/v3/suggestions/restore"](
@@ -793,7 +787,8 @@ def test_dismissal_is_shared_persistent_restorable_and_recomputed(monkeypatch):
         )
     )
     asyncio.run(restarted["heima/v3/suggestions/list"](restarted_hass, admin, {"id": 14}))
-    assert admin.results[-1][1]["suggestions"][0]["dismissed"] is False
+    assert admin.results[-1][1]["suggestions"] == []
+    assert store.data == {"keys": []}
 
 
 @pytest.mark.spec("CA4-197/S15")
@@ -1221,7 +1216,7 @@ def test_goals_query_reports_stale_base_and_bound_decode_failure(monkeypatch):
     }
 
 
-def test_device_suggestions_include_group_room(monkeypatch):
+def test_device_suggestions_use_derived_room_without_room_suggestion(monkeypatch):
     generation = object_websocket.SuggestionGeneration(
         (Room("living", "kitchen", "Living", 0),),
     )
@@ -1244,10 +1239,7 @@ def test_device_suggestions_include_group_room(monkeypatch):
         ]
         == "living"
     )
-    assert (
-        next(item for item in suggestions if item.key.source == "ha_area").as_dict()["room_id"]
-        is None
-    )
+    assert all(item.object_kind != "room" for item in suggestions)
 
 
 def test_non_admin_rejects_before_runtime_and_unknown_kind_rejects(monkeypatch):
@@ -1297,9 +1289,13 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     assert admin.results[0][1]["composed_generation_id"] == generation_id
     assert admin.results[0][1]["objects"][0]["object_id"] == "living"
     assert admin.results[1][1]["composed_generation_id"] == generation_id
-    assert admin.results[1][1]["object"] == admin.results[0][1]["objects"][0]
+    listed_room = admin.results[0][1]["objects"][0]
+    fetched_room = admin.results[1][1]["object"]
+    assert "derivation_key" not in listed_room
+    assert fetched_room["derivation_key"] == {"source": "ha_area", "source_id": "living"}
     assert admin.results[2][1]["composed_generation_id"] == generation_id
     assert admin.results[2][1]["object"]["object_id"] == "motion"
+    assert "derivation_key" not in admin.results[2][1]["object"]
     sensor_definition = admin.results[2][1]["object"]["definition"]
     assert sensor_definition["fact_type"] == "occupancy.evidence.motion.motion"
     json.dumps(sensor_definition)

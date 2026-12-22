@@ -69,7 +69,6 @@ async def test_panel_built_kitchen_change_set_stages_and_commits(tmp_path, casa)
     change_set = _panel_change_set(tmp_path, casa)
     kinds = {edit["object_kind"] for edit in change_set["edits"]}
     assert kinds == {
-        "room",
         "sensor",
         "actuator",
         "fusion_rule",
@@ -79,8 +78,7 @@ async def test_panel_built_kitchen_change_set_stages_and_commits(tmp_path, casa)
     }
     runtime = await start_ha_runtime(tmp_path / "contract.sqlite3")
     try:
-        room_edit = next(edit for edit in change_set["edits"] if edit["object_kind"] == "room")
-        room_id = room_edit["payload"]["room_id"]
+        room_id = "cucina"
         inventory, _ = room_inputs((Room(room_id, room_id, None, 0),))
         base = await runtime.commit_system_reconciliation(
             inventory,
@@ -89,9 +87,6 @@ async def test_panel_built_kitchen_change_set_stages_and_commits(tmp_path, casa)
             operation_id=f"panel-room-{casa}",
         )
         change_set["base_composed_generation_id"] = base.composed_generation_id
-        change_set["edits"] = [
-            edit for edit in change_set["edits"] if edit["object_kind"] != "room"
-        ]
         active = runtime.active_composition
         assert active is not None
         decoded = decode_successor_change_set(change_set, active)

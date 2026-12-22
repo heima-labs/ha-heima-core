@@ -642,8 +642,6 @@ test('CA4-198/S8-S9: HA pickers use schema filters and copy linked ids', async (
   panel.hass = {callWS: async ({type}) => ({
     'config/entity_registry/list': [{entity_id: 'sensor.temp', device_id: 'dev'}],
     'person/list': {storage: [{id: 'person', user_id: 'user'}]},
-    'config/area_registry/list': [{area_id: 'area', floor_id: 'floor'}],
-    'config/floor_registry/list': [{floor_id: 'floor', level: 2}],
   })[type]};
   const entity = panel._renderSchemaField({field_path: '/entity_id', widget: 'ha_picker',
     picker: {registry: 'entity', domains: ['sensor'], device_classes: ['temperature']}},
@@ -658,8 +656,6 @@ test('CA4-198/S8-S9: HA pickers use schema filters and copy linked ids', async (
     widget: 'ha_picker', picker: {registry: 'person'}}, panel._draft.payload, '');
   assert.match(templates(personPicker).map(item => item.strings.join('')).join(''), /ha-generic-picker/);
   assert.deepEqual(panel._personPickerItems(), [{id: 'person', primary: 'Alex'}]);
-  await panel._setHAPickerField('/ha_area_id', 'area', 'area');
-  assert.equal(panel._draft.payload.floor, 2);
   await panel._setHAPickerField('/binding/entity_id', null, 'entity');
   assert.equal(panel._draft.payload.device_id, null);
   await panel._setHAPickerField('/ha_person_id', null, 'person');

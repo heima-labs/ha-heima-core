@@ -35,7 +35,7 @@ from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
-from .room_staging import Room
+from .room_staging import Room, room_derivation_key
 from .staging_error import StagingFailure, StaleChangeSetBase
 
 _SUPPORTED_SUCCESSOR_KINDS = frozenset(
@@ -282,7 +282,7 @@ def decode_successor_change_set(
                         "/" + field,
                         "Only Room presentation and placement are editable",
                     ).bind_edit(raw)
-            key = DerivationKey("ha_area", previous_room.ha_area_id)
+            key = room_derivation_key(previous_room)
             updated_answer = _record_room_changes(
                 key, answers_by_key.get(key), previous_room, replacement_room
             )

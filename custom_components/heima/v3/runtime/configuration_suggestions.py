@@ -24,7 +24,7 @@ from .object_definition_fingerprint import object_definition_fingerprint
 from .person_staging import Person
 from .room_staging import Room
 from .sensor_staging import SensorDefinition
-from .suggestion_snapshot import EntitySnapshot, FloorSnapshot, SuggestionHASnapshot
+from .suggestion_snapshot import EntitySnapshot, SuggestionHASnapshot
 from .zone_staging import Zone
 
 type SuggestionSource = Literal[
@@ -102,7 +102,7 @@ class ConfigurationSuggestion:
 
 
 def _rooms_by_area(rooms: tuple[Room, ...]) -> dict[str, str]:
-    return {room.ha_area_id: room.room_id for room in rooms if room.ha_area_id is not None}
+    return {room.ha_area_id: room.room_id for room in rooms}
 
 
 def is_group_entity(attributes: Mapping[str, object]) -> bool:
@@ -204,35 +204,9 @@ def compute_configuration_suggestions(
 ) -> tuple[ConfigurationSuggestion, ...]:
     """Derive on-demand suggestions; never mutate a generation or HA snapshot."""
     result: list[ConfigurationSuggestion] = []
-    floors_by_id: dict[str | None, FloorSnapshot] = {
-        floor.floor_id: floor for floor in snapshot.floors
-    }
     floor_names = {floor.level: floor.name for floor in snapshot.floors if floor.level is not None}
-    linked_areas = {room.ha_area_id for room in generation.rooms if room.ha_area_id is not None}
-    room_ids = {room.room_id for room in generation.rooms}
     zone_ids = {zone.zone_id for zone in generation.zones}
     zone_memberships = {zone.room_ids for zone in generation.zones}
-
-    for area in sorted(snapshot.areas, key=lambda item: item.area_id):
-        if area.area_id in linked_areas:
-            continue
-        floor = floors_by_id.get(area.floor_id)
-        result.append(
-            ConfigurationSuggestion(
-                SuggestionKey("ha_area", area.area_id),
-                "room",
-                {
-                    "room_id": next_prefill_id(area.area_id, room_ids),
-                    "ha_area_id": area.area_id,
-                    "display_name": area.name,
-                    "floor": None if floor is None else floor.level,
-                    "enclosure": None,
-                },
-                ("/enclosure",)
-                if floor is not None and floor.level is not None
-                else ("/floor", "/enclosure"),
-            )
-        )
 
     rooms_by_area = _rooms_by_area(generation.rooms)
     for label in sorted(snapshot.labels, key=lambda item: item.label_id):

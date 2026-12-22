@@ -77,12 +77,6 @@ test('CA4-217/S1-S4: topology cards show names, members, floors, and decisions',
   assert.match(result, /Confirm Name/);
   result = card('ha_label', {display_name: 'Zona giorno', room_ids: ['cucina', 'soggiorno']}).text;
   assert.match(result, /Zona giorno.*Cucina and Soggiorno/);
-  result = card('ha_area', {display_name: 'Studio', floor: 1},
-    {kind: 'room', decisions: ['/enclosure']}).text;
-  assert.match(result, /Studio.*Floor 1.*Confirm Enclosure/);
-  result = card('ha_area', {display_name: 'Studio', floor: null},
-    {kind: 'room', decisions: ['/floor', '/enclosure']}).text;
-  assert.match(result, /Floor undecided.*Confirm Floor.*Confirm Enclosure/);
 });
 
 test('CA4-217/S5-S7: device cards show HA name, template and location', () => {

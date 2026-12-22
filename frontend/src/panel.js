@@ -1386,9 +1386,6 @@ class HeimaV3Panel extends LitElement {
     const objectLabel = (kind, id) => referenceLabel({reference: kind}, id, '',
       this._items, this._edits, key => this._t(key), language,
       (kind, definition) => this._objectName(kind, definition, ''));
-    if (source === 'ha_area') return [definition.display_name || suggestion.key.source_id,
-      definition.floor == null ? this._t('suggestion.floor_undecided')
-        : `${this._t('field.floor')} ${definition.floor}`].join(' · ');
     if (source === 'ha_label' || source === 'floor') return new Intl.ListFormat(language).format(
       (definition.room_ids || []).map(id => objectLabel('room', id)));
     if (['discovery_entity', 'device_sibling', 'actuator_entity'].includes(source)) {
@@ -1430,7 +1427,7 @@ class HeimaV3Panel extends LitElement {
           : group.key.startsWith('actuator:') ? html`<h4>${this._t('suggested_actuator_group', {
             room: this._roomName(group.items[0].suggested_location?.room_id || '')})}</h4>` : ''}
         ${group.items.map(suggestion => html`<div class="suggestion">
-          ${((group.key === 'rooms:areas' || group.key.startsWith('actuator:') ||
+          ${((group.key.startsWith('actuator:') ||
             (group.key.startsWith('room:') && group.key.endsWith(':sensor') &&
               suggestion.key.source === 'discovery_entity' &&
               (suggestion.template_id === 'layer2.occupancy_evidence' ||
@@ -1454,7 +1451,7 @@ class HeimaV3Panel extends LitElement {
               ? 'suggestion_staged' : 'accept_suggestion')}</ha-button><ha-button @click=${() => this._dismissSuggestion(suggestion)}>
             ${this._t('dismiss_suggestion')}</ha-button>`}
         </div>`)}
-        ${group.items.length > 1 && (group.key.startsWith('actuator:') || group.key === 'rooms:areas' ||
+        ${group.items.length > 1 && (group.key.startsWith('actuator:') ||
           (group.key.startsWith('room:') && group.key.endsWith(':sensor'))) ? (() => {
           const selected = group.items.filter(item => !this._isSuggestionStaged(item) &&
             (group.key.endsWith(':sensor') ? item.key.source === 'discovery_entity' &&
@@ -3588,14 +3585,6 @@ class HeimaV3Panel extends LitElement {
           relatedPath = '/device_id';
           relatedValue = entities.find(item => item.entity_id === value)?.device_id ?? null;
         }
-      } else if (registry === 'area' && path === '/ha_area_id') {
-        const [areas, floors] = await Promise.all([
-          this.hass.callWS({type: 'config/area_registry/list'}),
-          this.hass.callWS({type: 'config/floor_registry/list'}),
-        ]);
-        const area = areas.find(item => item.area_id === value);
-        relatedValue = floors.find(item => item.floor_id === area?.floor_id)?.level;
-        if (typeof relatedValue === 'number') relatedPath = '/floor';
       }
       const current = path.slice(1).split('/').reduce((item, part) => item?.[part],
         this._draft?.payload);
@@ -4137,7 +4126,7 @@ class HeimaV3Panel extends LitElement {
       : this._items[kind] || []).map(item => ({kind, item})));
     const hasConfigured = configured.length > 0 || (section === 'automations' &&
       (this._overview?.automations || []).length > 0);
-    const addChoices = visibleKinds.flatMap(kind => kind === 'reaction'
+    const addChoices = visibleKinds.filter(kind => kind !== 'room').flatMap(kind => kind === 'reaction'
       ? []
       : kind === 'actuator_defaults' ? [] : [{kind}]);
     const primaryKind = firstStartTopology ? 'opening' : addChoices[0]?.kind;
