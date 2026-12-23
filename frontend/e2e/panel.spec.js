@@ -90,6 +90,8 @@ test.describe('clean HA panel', () => {
     await page.getByRole('button', {name: label('review_changes').replace('{count}', '1')}).click();
     await expect(page.getByText(label('no_errors'))).toBeVisible();
     await button(page, 'apply_changes').click();
+    // A replace keeps the object page open; return to the House list.
+    await page.getByRole('button', {name: label('house'), exact: true}).click();
     await expect(page.getByRole('button', {name: 'Kitchen', exact: true})).toBeVisible();
   });
 
