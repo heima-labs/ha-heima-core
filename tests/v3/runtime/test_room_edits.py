@@ -1,6 +1,7 @@
 """Administrator Room edits bind to stored derivation answers."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
@@ -12,12 +13,17 @@ from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     DerivationAnswer,
     DerivationKey,
     HaInventorySnapshot,
+    ReconciliationHold,
 )
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     _record_room_changes,
     decode_successor_change_set,
+)
+from custom_components.heima.v3.storage.decode_layer2_inventory import decode_layer2_inventory
+from custom_components.heima.v3.storage.layer2_definition_archive import (
+    read_layer2_definition_archive,
 )
 from tests.v3.support.first_start_builders import sample_states
 from tests.v3.support.successor_builders import successor_base, successor_edit, successor_preview
@@ -63,7 +69,6 @@ def test_successor_room_add_or_remove_conflicts(operation):
     assert (failure.value.code, failure.value.field_path) == ("conflict", "/object_kind")
 
 
-@pytest.mark.spec("CA4-254/S12")
 @pytest.mark.parametrize(
     ("operation", "object_id", "payload", "expected"),
     (
@@ -128,6 +133,46 @@ def test_exclusion_of_underived_key_is_accepted():
     )
     assert decoded.definitions.derivation_exclusions[0].key == DerivationKey("ha_area", "future")
     assert "future" not in successor_preview(base, edit, sample_states()).registry.rooms.by_id
+
+
+@pytest.mark.spec("CA4-254/S12")
+def test_suffixed_held_addition_requires_matching_exclusion_remove():
+    base, _ = successor_base()
+    inventory = decode_layer2_inventory(read_layer2_definition_archive(base.records[0]))
+    held = replace(
+        inventory,
+        snapshot=HaInventorySnapshot(areas=(("casa", None),)),
+        holds=(ReconciliationHold("room", "casa_2", None, "staging_error", ()),),
+    )
+    exclusion = {
+        "owner_layer": "layer2",
+        "object_kind": "derivation_exclusion",
+        "object_id": "ha_area:casa",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"key": {"source": "ha_area", "source_id": "casa"}},
+    }
+    envelope = {"base_composed_generation_id": base.producers.manifest.composed_generation_id}
+    with patch(
+        "custom_components.heima.v3.runtime.successor_change_set.decode_layer2_inventory",
+        return_value=held,
+    ):
+        with pytest.raises(StagingFailure) as failure:
+            decode_successor_change_set({**envelope, "edits": [exclusion]}, base)
+        assert (
+            failure.value.owner_layer,
+            failure.value.object_kind,
+            failure.value.object_id,
+            failure.value.field_path,
+            failure.value.code,
+        ) == ("layer2", "derivation_exclusion", "ha_area:casa", "/object_id", "conflict")
+        remove_hold = successor_edit(
+            "reconciliation_hold", "room:casa_2", held.holds[0], "remove", None
+        )
+        decoded = decode_successor_change_set({**envelope, "edits": [exclusion, remove_hold]}, base)
+    assert decoded.definitions.reconciliation_holds == ()
+    assert decoded.definitions.derivation_exclusions[0].key == DerivationKey("ha_area", "casa")
+    assert "casa_2" not in {room.room_id for room in decoded.definitions.rooms}
 
 
 @pytest.mark.spec("CA4-255/S10")

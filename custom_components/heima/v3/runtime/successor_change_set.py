@@ -48,7 +48,7 @@ from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
-from .room_staging import Room, room_derivation_key, stage_rooms
+from .room_staging import Room, derived_room_ids, room_derivation_key, stage_rooms
 from .staging_error import StagingFailure, StaleChangeSetBase
 
 _SUPPORTED_SUCCESSOR_KINDS = frozenset(
@@ -193,6 +193,12 @@ def decode_successor_change_set(
     actuators = decode_layer2_actuator_definitions(archive)
     actuator_defaults = context.actuator_defaults
     rooms_by_id = {room.room_id: room for room in spatial.rooms}
+    area_by_room_id = {
+        room_id: DerivationKey("ha_area", area_id)
+        for area_id, room_id in derived_room_ids(
+            spatial.rooms, inventory_snapshot.snapshot, inventory_snapshot.exclusions
+        ).items()
+    }
     answers_by_key = {answer.key: answer for answer in inventory_snapshot.answers}
     removed_holds: set[str] = set()
     exclusions_by_key = {item.key: item for item in inventory_snapshot.exclusions}
@@ -319,7 +325,7 @@ def decode_successor_change_set(
                         and (
                             room_derivation_key(rooms_by_id[hold.object_id])
                             if hold.object_id in rooms_by_id
-                            else DerivationKey("ha_area", hold.object_id)
+                            else area_by_room_id.get(hold.object_id)
                         )
                         == key
                     ),

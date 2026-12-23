@@ -102,23 +102,17 @@ class StagedRoomInventory:
         return frozenset(self.by_id)
 
 
-def stage_rooms(
+def derived_room_ids(
     rooms: tuple[Room, ...],
-    *,
     inventory: HaInventorySnapshot,
-    answers: tuple[DerivationAnswer, ...] = (),
-    holds: tuple[ReconciliationHold, ...] = (),
     exclusions: tuple[DerivationExclusion, ...] = (),
-) -> StagedRoomInventory:
-    """Derive Rooms from the stored snapshot and answers, retaining active ids."""
+) -> dict[str, str]:
+    """Assign stable Room ids to the HA areas that remain derivable."""
     prior = {room.ha_area_id: room.room_id for room in rooms}
     used = {room.room_id for room in rooms} | {"outside", "casa"}
-    by_answer = {answer.key: answer.values for answer in answers}
     excluded = {item.key for item in exclusions}
-    levels = dict(inventory.floors)
-    ids: dict[str, Room] = {}
-    diagnostics: list[StagingError] = []
-    for area_id, floor_id in inventory.areas:
+    assigned: dict[str, str] = {}
+    for area_id, _ in inventory.areas:
         _identifier(area_id, "HA area id", "/ha_area_id")
         if DerivationKey("ha_area", area_id) in excluded:
             continue
@@ -130,6 +124,28 @@ def stage_rooms(
                 room_id = f"{area_id}_{suffix}"
                 suffix += 1
             used.add(room_id)
+        assigned[area_id] = room_id
+    return assigned
+
+
+def stage_rooms(
+    rooms: tuple[Room, ...],
+    *,
+    inventory: HaInventorySnapshot,
+    answers: tuple[DerivationAnswer, ...] = (),
+    holds: tuple[ReconciliationHold, ...] = (),
+    exclusions: tuple[DerivationExclusion, ...] = (),
+) -> StagedRoomInventory:
+    """Derive Rooms from the stored snapshot and answers, retaining active ids."""
+    by_answer = {answer.key: answer.values for answer in answers}
+    levels = dict(inventory.floors)
+    ids: dict[str, Room] = {}
+    diagnostics: list[StagingError] = []
+    assigned = derived_room_ids(rooms, inventory, exclusions)
+    for area_id, floor_id in inventory.areas:
+        if area_id not in assigned:
+            continue
+        room_id = assigned[area_id]
         values = by_answer.get(DerivationKey("ha_area", area_id), {})
         default_floor = 0 if not inventory.floors else levels.get(floor_id) if floor_id else None
         display = values.get("/display_name")

@@ -120,6 +120,21 @@ def successor_edit(kind, object_id, previous, operation, payload):
     }
 
 
+def exclusion_edit(source_id, *, operation="add", fingerprint=None, payload=None):
+    return {
+        "owner_layer": "layer2",
+        "object_kind": "derivation_exclusion",
+        "object_id": f"ha_area:{source_id}",
+        "operation": operation,
+        "expected_fingerprint": fingerprint,
+        "payload": (
+            {"key": {"source": "ha_area", "source_id": source_id}}
+            if operation == "add" and payload is None
+            else payload
+        ),
+    }
+
+
 def stage_decoded_change_set(decoded, *, with_person=False, person_source=None):
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     with patch.object(change_set_snapshot, "import_module", return_value=area_registry):

@@ -115,7 +115,26 @@ HEAD changes.
 - RC-4 (CA4-254): stored exclusions suppress derived Rooms across reconciliation
   and restart; administrator add/remove and panel Remove/Restore use ordinary preview.
 
-## Current slice — RC-4 (CA4-254), complete (2026-12-23)
+## Current slice — RC-4-FIX (CA4-254), complete (2026-12-23)
+
+Base `9c86f53d`; planning HEAD `d8572e35`; explicit GPT-6 Sol Medium.
+F1 regression first failed on the base behavior: `ha_area:casa` exclusion was
+accepted while held Room addition `casa_2` remained. Changed Room staging,
+successor decoder, test support and runtime tests: shared pure Room id assignment
+now serves staging and hold matching; F2 MC/DC and typed-error rows added;
+F3 marker removed. Focused 18 passed. Full V3 gate: 6,795 passed, 2 skipped;
+Ruff format/check, mypy, economy and diff check passed. C-08 exempt as directed;
+no mutmut, npm or e2e. No spec question or new decision. Preserve unrelated
+untracked files. Next: RC-5 in a new session.
+
+Spec digest: L2 §2.6: new Room id takes area id, suffix `_2`, `_3`, ...
+when taken or reserved `outside`/`casa`; active key retains its id.
+D-RC3-5: hold id is `<object_kind>:<object_id>`, held addition has no Room.
+D-RC4-4: exclusion add for a held key needs hold remove in the same change
+set, else `conflict` at `/object_id`. C-09 (a): parametrized MC/DC pairs for
+compound persistence decisions, with one `MC/DC:` commit line.
+
+## Previous slice — RC-4 (CA4-254), complete (2026-12-23)
 
 Base `2e66252b`; planning HEAD `d8572e35`; explicit GPT-6 Sol Medium.
 Changed Layer-2 derivation/storage/decoder, successor staging, object queries,
