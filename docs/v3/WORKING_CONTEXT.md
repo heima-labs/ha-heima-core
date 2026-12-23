@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `d8572e35`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `6fd9ead7`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 

@@ -14,7 +14,7 @@ CA4-254 alone derives nothing (review S19), so its mechanisms would have no prod
 `DerivationAnswer` (Layer 2 §2.11, CA4-256) for the Room fields only. CA4-255 then keeps the
 Person derivation and its Layer-6 recipients; CA4-256 extends `DerivationAnswer` to Sensors and
 Actuators. Order (revised 2026-12-21 after the RC-1a review): RC-1a, RC-1a-FIX, RC-3, RC-1b,
-RC-2, RC-4, RC-5. RC-3 precedes RC-2 because the adapter reconciler must not commit a change that
+RC-2, RC-4, RC-5, RC-6 (added 2026-12-23, D-RC5-1). RC-3 precedes RC-2 because the adapter reconciler must not commit a change that
 makes an administrator-authored consumer `breaking` (Layer 2 §2.11 "Holds"); holds are testable
 with the RC-1a system commit function.
 
@@ -54,8 +54,14 @@ with the RC-1a system commit function.
    in "Show dismissed"; labels in `frontend/locales/{en,it}.json`. Scenarios S11, S12, S17.
    Mutmut: persistence.
 5. **RC-5 Notification.** `ConfigurationReconciliationOccurrence`, Layer-6 kind
-   `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items. Scenario
-   S13. Mutmut exempt: presentation.
+   `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items with
+   "Apply the change" (D-RC5-2), `room_id` of a Room (D-RC5-3), F4 fix. Scenarios S13, S21.
+   Mutmut exempt: presentation.
+6. **RC-6 History entry (D-RC5-1).** Layer 8 §7 entry of one composed generation at
+   `/heima/system/history/<composed_generation_id>`: `history/diff` against the previous
+   generation (actor, time, field-level diff); a system reconciliation entry shows "Heima", groups
+   by Room, offers "Exclude" on added derived objects and "Apply the change" on held changes.
+   Generic for every generation. Out: `history/list`, filters, object slice, restore (D-RC4-3).
 
 Tracked (RC-4 preflight, 2026-12-23, D-RC4-3): Layer 8 §7 history and restore is in no plan phase.
 When it is planned, its slice covers CA4-254 S17 and the "across restore" part of S11 (restore loads
