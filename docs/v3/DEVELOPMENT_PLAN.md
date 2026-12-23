@@ -78,6 +78,10 @@ Also carried to CA4-256 (RC-4 review, 2026-12-23): CA4-254 S3 (an entity disable
 categorized in HA), because Rooms are the only derived kind and no object is derived from an entity
 before CA4-256.
 
+Tracked (RC-5 preflight, 2026-12-23): `reaction.action_notice` and `reaction.follow_up` have no
+phase name (Layer 5 §6.0 occurrences have no phase field), while Layer 6 §4.1 `delivered_phases`
+and the §7.8 event need one. Decide it in a CA4 before the slice that implements those kinds.
+
 Tracked (RC-4 review F4, 2026-12-23): a change set with a Room `replace` and the exclusion of the
 same Room may list two preview diffs for that Room (`successor_change_set.py`, exclusion Room diff
 block). Probe it in the RC-5 preflight; if confirmed, fix it in RC-5 with one diff per Room.

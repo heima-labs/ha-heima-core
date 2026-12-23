@@ -126,6 +126,7 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-RC5-3 | `ReconciliationChangeCount.room_id` of an object of kind `room` is the Room's own id (planning CA4-254 A1, `6fd9ead7`, scenario S21). | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
 | D-RC5-4 | A system commit that only ends holds by themselves yields an occurrence with `released` counts only, recorded audit only (fact appended, record retired without delivery); `released` is also reported in a delivered message; `held` counts only holds the commit adds (planning CA4-254 A2, `8c3f6710`, scenarios S22, S23). | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
 | D-RC5-5 | The `configuration.reconciled` message renders entries in the canonical order of `changes` while they fit the Layer 6 §8.1 bound; the rest become one localized "and N more changes" (planning CA4-254 A3, `6e73ae39`, scenario S24). | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
+| D-RC5-6 | The `configuration.reconciled` adapter derives the phase from `changes`: `committed` (any `added`, `removed`, `changed` or `held`; delivered) or `holds_released` (audit only); it is a context entry and the bus event `phase` (planning CA4-254 A4, `560fa250`). | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
 
 ## Established conventions
 
