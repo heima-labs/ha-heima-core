@@ -57,6 +57,15 @@ with the RC-1a system commit function.
    `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items. Scenario
    S13. Mutmut exempt: presentation.
 
+Tracked (RC-4 preflight, 2026-12-23, D-RC4-3): Layer 8 §7 history and restore is in no plan phase.
+When it is planned, its slice covers CA4-254 S17 and the "across restore" part of S11 (restore loads
+the administrator's answers and exclusions as edits, stages no derived edit and no hold).
+
+Tracked (RC-4 preflight, 2026-12-23): the code `SuggestionSource` (`runtime/configuration_suggestions.py`)
+differs from Layer 8 §6.5: it has `person_user` and `device_sibling` (withdrawn, §6.5) and lacks
+`ha_person`, `ha_person_recipient`, `consent_authority` and `goal_preset`. Align it in the slice that
+first needs one of the missing values (CA4-255 Person derivation at the latest).
+
 Carried to CA4-256 (first slice): `cause="impact"` holds with their `consumers`, CA4-254 S7 and
 S10 (D-RC3-2).
 
