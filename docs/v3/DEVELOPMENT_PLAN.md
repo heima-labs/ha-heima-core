@@ -55,7 +55,7 @@ with the RC-1a system commit function.
    Mutmut: persistence.
 5. **RC-5 Notification.** `ConfigurationReconciliationOccurrence`, Layer-6 kind
    `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items with
-   "Apply the change" (D-RC5-2), `room_id` of a Room (D-RC5-3), `released` (D-RC5-4), F4 fix. Scenarios S13, S21–S23.
+   "Apply the change" (D-RC5-2), `room_id` of a Room (D-RC5-3), `released` (D-RC5-4), message bound (D-RC5-5), F4 fix. Scenarios S13, S21–S24.
    Mutmut exempt: presentation.
 6. **RC-6 History entry (D-RC5-1).** Layer 8 §7 entry of one composed generation at
    `/heima/system/history/<composed_generation_id>`: `history/diff` against the previous
