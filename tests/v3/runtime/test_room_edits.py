@@ -63,6 +63,73 @@ def test_successor_room_add_or_remove_conflicts(operation):
     assert (failure.value.code, failure.value.field_path) == ("conflict", "/object_kind")
 
 
+@pytest.mark.spec("CA4-254/S12")
+@pytest.mark.parametrize(
+    ("operation", "object_id", "payload", "expected"),
+    (
+        ("remove", "ha_area:missing", None, ("unknown_reference", "/object_id")),
+        (
+            "add",
+            "ha_area:wrong",
+            {"key": {"source": "ha_area", "source_id": "living"}},
+            ("invalid_value", "/object_id"),
+        ),
+        (
+            "add",
+            "other:x",
+            {"key": {"source": "other", "source_id": "x"}},
+            ("invalid_value", "/payload/key"),
+        ),
+        (
+            "replace",
+            "ha_area:living",
+            {"key": {"source": "ha_area", "source_id": "living"}},
+            ("unsupported", "/operation"),
+        ),
+    ),
+)
+def test_exclusion_edit_validation(operation, object_id, payload, expected):
+    base, _ = successor_base()
+    candidate = {
+        "owner_layer": "layer2",
+        "object_kind": "derivation_exclusion",
+        "object_id": object_id,
+        "operation": operation,
+        "expected_fingerprint": None,
+        "payload": payload,
+    }
+    with pytest.raises(StagingFailure) as failure:
+        decode_successor_change_set(
+            {
+                "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                "edits": [candidate],
+            },
+            base,
+        )
+    assert (failure.value.code, failure.value.field_path) == expected
+
+
+def test_exclusion_of_underived_key_is_accepted():
+    base, _ = successor_base()
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "derivation_exclusion",
+        "object_id": "ha_area:future",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"key": {"source": "ha_area", "source_id": "future"}},
+    }
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+            "edits": [edit],
+        },
+        base,
+    )
+    assert decoded.definitions.derivation_exclusions[0].key == DerivationKey("ha_area", "future")
+    assert "future" not in successor_preview(base, edit, sample_states()).registry.rooms.by_id
+
+
 @pytest.mark.spec("CA4-255/S10")
 def test_room_replace_records_changed_field_and_rejects_source_change():
     base, _ = successor_base()

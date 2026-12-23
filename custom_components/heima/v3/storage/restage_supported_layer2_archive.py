@@ -12,7 +12,10 @@ from ..runtime.registry_candidate import (
 )
 from .decode_layer2_actuator import decode_layer2_actuator_definitions
 from .decode_layer2_context import decode_layer2_context_definitions
-from .decode_layer2_fusion import decode_layer2_fusions, decode_layer2_generated_stability
+from .decode_layer2_fusion import (
+    decode_layer2_fusions,
+    decode_layer2_generated_stability,
+)
 from .decode_layer2_inventory import decode_layer2_inventory
 from .decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from .decode_layer2_spatial import decode_layer2_spatial_definitions
@@ -111,4 +114,5 @@ def decode_supported_layer2_definitions(
         inventory.snapshot,
         inventory.answers,
         inventory.holds,
+        inventory.exclusions,
     )

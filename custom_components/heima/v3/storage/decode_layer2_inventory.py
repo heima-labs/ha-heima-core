@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from typing import cast
 
 from ..runtime.ha_inventory_snapshot import (
+    DERIVATION_SOURCES,
     DerivationAnswer,
+    DerivationExclusion,
     DerivationKey,
     HaEntityRecord,
     HaInventorySnapshot,
@@ -23,6 +25,7 @@ class DecodedInventory:
     answers: tuple[DerivationAnswer, ...]
     legacy: bool
     holds: tuple[ReconciliationHold, ...] = ()
+    exclusions: tuple[DerivationExclusion, ...] = ()
 
 
 def _record(value: object, cls: type[object], names: frozenset[str]) -> dict[str, object]:
@@ -175,10 +178,42 @@ def decode_layer2_inventory(archive: Layer2DefinitionArchive) -> DecodedInventor
         {answer.key.source_id for answer in answers}
     ):
         raise ValueError("Room answers need canonical unique order")
-    return DecodedInventory(snapshot, tuple(answers), False, _decode_reconciliation_holds(fields))
+    return DecodedInventory(
+        snapshot,
+        tuple(answers),
+        False,
+        _decode_reconciliation_holds(fields),
+        _decode_derivation_exclusions(fields),
+    )
 
 
-def _decode_reconciliation_holds(fields: dict[str, object]) -> tuple[ReconciliationHold, ...]:
+def _decode_derivation_exclusions(
+    fields: dict[str, object],
+) -> tuple[DerivationExclusion, ...]:
+    raw_exclusions = fields.get("derivation_exclusions", [])
+    if not isinstance(raw_exclusions, list):
+        raise ValueError("Derivation exclusions need an array")
+    exclusions: list[DerivationExclusion] = []
+    for item in raw_exclusions:
+        exclusion = _record(item, DerivationExclusion, frozenset({"key"}))
+        key = _record(exclusion["key"], DerivationKey, frozenset({"source", "source_id"}))
+        if (
+            not isinstance(key["source"], str)
+            or key["source"] not in DERIVATION_SOURCES
+            or not isinstance(key["source_id"], str)
+            or not key["source_id"]
+        ):
+            raise ValueError("Unknown derivation exclusion key")
+        exclusions.append(DerivationExclusion(DerivationKey(key["source"], key["source_id"])))
+    keys = [(item.key.source, item.key.source_id) for item in exclusions]
+    if keys != sorted(set(keys)):
+        raise ValueError("Derivation exclusions need canonical unique order")
+    return tuple(exclusions)
+
+
+def _decode_reconciliation_holds(
+    fields: dict[str, object],
+) -> tuple[ReconciliationHold, ...]:
     """Decode the optional, canonically ordered Room hold archive field."""
     raw_holds = fields.get("reconciliation_holds", [])
     if type(raw_holds) is not list:

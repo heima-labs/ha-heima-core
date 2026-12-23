@@ -33,7 +33,12 @@ from .fusion_staging import (
     Stability,
     stage_fusion_candidates,
 )
-from .ha_inventory_snapshot import DerivationAnswer, HaInventorySnapshot, ReconciliationHold
+from .ha_inventory_snapshot import (
+    DerivationAnswer,
+    DerivationExclusion,
+    HaInventorySnapshot,
+    ReconciliationHold,
+)
 from .numeric_interpretation import CoreUnitConversionRegistry
 from .person_producers import (
     HAPersonSource,
@@ -79,6 +84,7 @@ class RegistryDefinitions:
     inventory_snapshot: HaInventorySnapshot = dataclass_field(default_factory=HaInventorySnapshot)
     derivation_answers: tuple[DerivationAnswer, ...] = ()
     reconciliation_holds: tuple[ReconciliationHold, ...] = ()
+    derivation_exclusions: tuple[DerivationExclusion, ...] = ()
 
 
 _SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
@@ -147,6 +153,7 @@ def stage_registry_candidate(
         inventory=definitions.inventory_snapshot,
         answers=definitions.derivation_answers,
         holds=definitions.reconciliation_holds,
+        exclusions=definitions.derivation_exclusions,
     )
     zones = stage_zones(definitions.zones, definitions.zone_roles, rooms=rooms)
     topology = stage_topology(definitions.openings, rooms=rooms)

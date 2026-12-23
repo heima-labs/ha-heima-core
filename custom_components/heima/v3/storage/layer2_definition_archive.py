@@ -35,7 +35,9 @@ class Layer2DefinitionArchive:
     resolved_execution_bytes: bytes
 
 
-def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2DefinitionArchive:
+def read_layer2_definition_archive(
+    stored: StoredLayerDefinition,
+) -> Layer2DefinitionArchive:
     """Reject an unknown archive envelope before typed restaging at bootstrap."""
     if type(stored.ref) is not LayerGenerationRef:
         raise ValueError("Layer-2 archive needs a stored layer definition")
@@ -66,6 +68,7 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
         "inventory_snapshot",
         "derivation_answers",
         "reconciliation_holds",
+        "derivation_exclusions",
     }:
         raise ValueError("Layer-2 archive has an unknown definition field set")
     declared = cast(dict[str, object], fields)
@@ -83,6 +86,10 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
     if "reconciliation_holds" in declared:
         if not isinstance(declared["reconciliation_holds"], list):
             raise ValueError("Layer-2 archive reconciliation holds must be an array")
+    if "derivation_exclusions" in declared and not isinstance(
+        declared["derivation_exclusions"], list
+    ):
+        raise ValueError("Layer-2 archive derivation exclusions must be an array")
     if type(declared["guest_stay_defaults"]) is not dict:
         raise ValueError("Layer-2 archive guest defaults need a tagged record")
     if "actuator_defaults" in declared:

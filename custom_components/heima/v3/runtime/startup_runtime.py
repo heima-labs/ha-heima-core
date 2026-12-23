@@ -493,6 +493,7 @@ class StartupRuntimeCore:
                     definitions.rooms,
                     inventory=inventory,
                     answers=definitions.derivation_answers,
+                    exclusions=definitions.derivation_exclusions,
                 )
                 derived_rooms = unheld.by_id
                 holds = {hold.object_id: hold for hold in definitions.reconciliation_holds}

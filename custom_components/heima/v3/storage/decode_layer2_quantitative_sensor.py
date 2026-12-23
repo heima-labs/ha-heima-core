@@ -78,7 +78,9 @@ def _input(
     value: object, registry: CoreUnitConversionRegistry, source_units: Mapping[str, str]
 ) -> StagedSensorInput:
     row = _record(
-        value, StagedSensorInput, {"read", "interpretation", "unit_contract", "expected_unit"}
+        value,
+        StagedSensorInput,
+        {"read", "interpretation", "unit_contract", "expected_unit"},
     )
     read = _read(row["read"])
     unit = _unit(row["unit_contract"], registry)
@@ -185,7 +187,8 @@ def decode_layer2_quantitative_sensors(
         | ({"actuator_defaults"} if "actuator_defaults" in definition_fields else set())
         | ({"inventory_snapshot"} if "inventory_snapshot" in definition_fields else set())
         | ({"derivation_answers"} if "derivation_answers" in definition_fields else set())
-        | ({"reconciliation_holds"} if "reconciliation_holds" in definition_fields else set()),
+        | ({"reconciliation_holds"} if "reconciliation_holds" in definition_fields else set())
+        | ({"derivation_exclusions"} if "derivation_exclusions" in definition_fields else set()),
     )
     if type(row["sensors"]) is not list:
         raise ValueError("Quantitative Sensor archive has an invalid inventory")

@@ -25,6 +25,7 @@ from custom_components.heima.v3.runtime.registry_candidate import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.storage.decode_layer2_inventory import _decode_derivation_exclusions
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -109,6 +110,39 @@ def test_valid_archive_returns_canonical_immutable_sections():
         "layer2.casa_occupancy.no_input",
     }
     assert archive.definitions_bytes != archive.resolved_execution_bytes
+
+
+def _exclusion(source, source_id):
+    root = "custom_components.heima.v3.runtime.ha_inventory_snapshot."
+    return {
+        "$type": root + "DerivationExclusion",
+        "$fields": {
+            "key": {
+                "$type": root + "DerivationKey",
+                "$fields": {"source": source, "source_id": source_id},
+            }
+        },
+    }
+
+
+def test_legacy_archive_has_no_exclusions():
+    assert _decode_derivation_exclusions({}) == ()
+
+
+@pytest.mark.parametrize(
+    "source,source_id", [("unknown", "x"), ("ha_area", ""), (7, "x"), ("ha_area", 7)]
+)
+def test_exclusion_archive_rejects_invalid_key(source, source_id):
+    with pytest.raises(ValueError, match="Unknown derivation exclusion key"):
+        _decode_derivation_exclusions({"derivation_exclusions": [_exclusion(source, source_id)]})
+
+
+def test_archive_rejects_non_array_exclusions():
+    stored = _changed(
+        _stored(), lambda value: value["definitions"]["$fields"].update(derivation_exclusions={})
+    )
+    with pytest.raises(ValueError, match="derivation exclusions must be an array"):
+        read_layer2_definition_archive(stored)
 
 
 def test_archive_accepts_every_known_optional_field_together():

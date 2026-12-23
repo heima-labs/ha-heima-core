@@ -35,10 +35,31 @@ class DerivationKey:
     source_id: str
 
 
+DERIVATION_SOURCES = frozenset(
+    {
+        "ha_area",
+        "ha_label",
+        "floor",
+        "discovery_entity",
+        "actuator_entity",
+        "producer_requirement",
+        "ha_person",
+        "ha_person_recipient",
+        "consent_authority",
+        "goal_preset",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class DerivationAnswer:
     key: DerivationKey
     values: Mapping[str, str | int | None] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class DerivationExclusion:
+    key: DerivationKey
 
 
 @dataclass(frozen=True, slots=True)

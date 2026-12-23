@@ -9,6 +9,7 @@ from unicodedata import normalize
 from ..contracts.canonical_json import canonical_json_bytes
 from .ha_inventory_snapshot import (
     DerivationAnswer,
+    DerivationExclusion,
     DerivationKey,
     HaInventorySnapshot,
     ReconciliationHold,
@@ -71,9 +72,14 @@ class Room:
             raise StagingFailure(
                 "invalid_type", "/floor", "Room floor must be a non-boolean integer"
             )
-        if type(self.enclosure) is not str or self.enclosure not in ("interior", "exterior"):
+        if type(self.enclosure) is not str or self.enclosure not in (
+            "interior",
+            "exterior",
+        ):
             raise StagingFailure(
-                "invalid_value", "/enclosure", "Room enclosure must be interior or exterior"
+                "invalid_value",
+                "/enclosure",
+                "Room enclosure must be interior or exterior",
             )
 
 
@@ -102,16 +108,20 @@ def stage_rooms(
     inventory: HaInventorySnapshot,
     answers: tuple[DerivationAnswer, ...] = (),
     holds: tuple[ReconciliationHold, ...] = (),
+    exclusions: tuple[DerivationExclusion, ...] = (),
 ) -> StagedRoomInventory:
     """Derive Rooms from the stored snapshot and answers, retaining active ids."""
     prior = {room.ha_area_id: room.room_id for room in rooms}
     used = {room.room_id for room in rooms} | {"outside", "casa"}
     by_answer = {answer.key: answer.values for answer in answers}
+    excluded = {item.key for item in exclusions}
     levels = dict(inventory.floors)
     ids: dict[str, Room] = {}
     diagnostics: list[StagingError] = []
     for area_id, floor_id in inventory.areas:
         _identifier(area_id, "HA area id", "/ha_area_id")
+        if DerivationKey("ha_area", area_id) in excluded:
+            continue
         room_id = prior.get(area_id)
         if room_id is None:
             room_id = area_id
@@ -144,7 +154,11 @@ def stage_rooms(
             )
             enclosure = "interior"
         room = Room(
-            room_id, area_id, display, floor, cast(Literal["interior", "exterior"], enclosure)
+            room_id,
+            area_id,
+            display,
+            floor,
+            cast(Literal["interior", "exterior"], enclosure),
         )
         ids[room_id] = room
     _emit_held_rooms(ids, holds, {area_id for area_id, _ in inventory.areas}, diagnostics)

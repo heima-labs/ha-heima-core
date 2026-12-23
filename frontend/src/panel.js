@@ -1061,7 +1061,8 @@ class HeimaV3Panel extends LitElement {
     try {
       const loadedKinds = this._isFirstStartPeopleStep() ? [...kinds, 'recipient'] : kinds;
       const listedKinds = [...new Set([...loadedKinds, 'room', 'zone', 'opening', 'sensor', 'fusion_rule',
-        'actuator', ...(this._address.section === 'devices' ? ['reaction'] : [])])];
+        'actuator', 'derivation_exclusion', 'reconciliation_hold',
+        ...(this._address.section === 'devices' ? ['reaction'] : [])])];
       const responses = await Promise.all(listedKinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
       const schemas = await Promise.all(loadedKinds.filter(kind => kind !== 'reaction').map(object_kind =>
@@ -1420,6 +1421,14 @@ class HeimaV3Panel extends LitElement {
         .checked=${this._showDismissed}
         @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}></ha-checkbox>
         ${this._t('show_dismissed')}</label>
+      ${section === 'house' && this._showDismissed ?
+        (this._items.derivation_exclusion || []).map(item => html`<div class="suggestion">
+          <strong>${item.definition.key.source === 'ha_area'
+            ? this._haAreas?.find(area => area.area_id === item.definition.key.source_id)?.name ||
+              item.definition.key.source_id : item.definition.key.source_id}</strong>
+          <p>${this._t('excluded_derived_object')}</p>
+          <ha-button @click=${() => this._restoreExclusion(item)}>${this._t('restore_suggestion')}</ha-button>
+        </div>`) : ''}
       ${groups.length ? groups.map(group => html`<article class="suggestion-group">
         ${group.key.startsWith('room:') ? html`<h4>${this._t('suggested_room',
           {id: this._roomName(group.key.split(':')[1])})}</h4>` : group.key.startsWith('device:')
@@ -2843,8 +2852,14 @@ class HeimaV3Panel extends LitElement {
 
   async _stageRemove(current = this._selected) {
     if (!current) return;
-    const edit = savedEdit(current, 'remove');
-    const edits = putEdit(this._edits, edit);
+    const key = current.derivation_key;
+    const edit = key ? {owner_layer: 'layer2', object_kind: 'derivation_exclusion',
+      object_id: `${key.source}:${key.source_id}`, operation: 'add', expected_fingerprint: null,
+      payload: {key}} : savedEdit(current, 'remove');
+    const hold = key ? (this._items.reconciliation_hold || []).find(item =>
+      item.object_id === `${current.object_kind}:${current.object_id}`) : null;
+    const groupEdits = hold ? [edit, savedEdit(hold, 'remove')] : [edit];
+    const edits = groupEdits.reduce((all, item) => putEdit(all, item), this._edits);
     this._validationUnavailable = false;
     try {
       const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
@@ -2854,6 +2869,26 @@ class HeimaV3Panel extends LitElement {
       this._edits = edits;
       const groupId = this._newChangeGroup('remove', {objectKind: edit.object_kind,
         objectId: edit.object_id, section: this._address.section});
+      this._recordChangeGroup(groupId, groupEdits);
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this.requestUpdate();
+    } catch { this._validationUnavailable = true; }
+  }
+
+  async _restoreExclusion(item) {
+    const edit = savedEdit(item, 'remove');
+    const edits = putEdit(this._edits, edit);
+    this._validationUnavailable = false;
+    try {
+      const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+        edit, change_set: changeSet(this._baseGeneration, edits)});
+      this._errors = response.errors;
+      if (response.errors.length) return;
+      this._edits = edits;
+      const groupId = this._newChangeGroup('remove', {objectKind: edit.object_kind,
+        objectId: edit.object_id, section: 'house'});
       this._recordChangeGroup(groupId, [edit]);
       this._preview = null;
       this._operationId = null;

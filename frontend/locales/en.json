@@ -105,6 +105,7 @@
   "add_object": "Add {kind}",
   "suggestions": "Suggestions",
   "show_dismissed": "Show dismissed",
+  "excluded_derived_object": "Excluded",
   "no_suggestions": "No suggestions right now.",
   "accept_suggestion": "Accept",
   "suggestion_staged": "Already staged",

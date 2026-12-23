@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from custom_components.heima.v3.adapters.ha.object_websocket import _objects
 from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
@@ -23,7 +24,10 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
     build_core_formula_registry,
     build_initial_core_unit_registry,
 )
-from custom_components.heima.v3.runtime.ha_inventory_snapshot import HaInventorySnapshot
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
+    DerivationKey,
+    HaInventorySnapshot,
+)
 from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
@@ -60,6 +64,168 @@ def _ha_snapshot():
 def _count(path):
     with sqlite3.connect(path) as connection:
         return connection.execute("SELECT count(*) FROM composed_generations_v1").fetchone()[0]
+
+
+@pytest.mark.spec("CA4-254/S11")
+@pytest.mark.asyncio
+async def test_exclusion_survives_reconciliation_and_restart_then_restores_answer(tmp_path):
+    path = tmp_path / "exclusion.sqlite3"
+    runtime = await start_ha_runtime(path)
+    snapshot = HaInventorySnapshot(areas=(("living", None),))
+    try:
+        first = await runtime.commit_system_reconciliation(
+            snapshot, _ha_snapshot(), base_composed_generation_id=None, operation_id="area"
+        )
+        assert first is not None
+        active = runtime.active_composition
+        room = active.registry.rooms.by_id["living"]
+        answer_edit = successor_edit(
+            "room",
+            "living",
+            room,
+            "replace",
+            {**encode_layer2_definition("room", room), "display_name": "Lounge"},
+        )
+        request = {
+            "base_composed_generation_id": first.composed_generation_id,
+            "edits": [answer_edit],
+        }
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, _ha_snapshot()),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+            labels={},
+        )
+        answered = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=first.composed_generation_id,
+            actor_ref="admin",
+            operation_id="answer",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        active = runtime.active_composition
+        exclusion_edit = {
+            "owner_layer": "layer2",
+            "object_kind": "derivation_exclusion",
+            "object_id": "ha_area:living",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {"key": {"source": "ha_area", "source_id": "living"}},
+        }
+        request = {
+            "base_composed_generation_id": answered.composed_generation_id,
+            "edits": [exclusion_edit],
+        }
+        decoded = decode_successor_change_set(request, active)
+        assert decoded.definitions.derivation_exclusions[0].key == DerivationKey(
+            "ha_area", "living"
+        )
+        assert [(change["object_kind"], change["operation"]) for change in decoded.changes] == [
+            ("derivation_exclusion", "add"),
+            ("room", "remove"),
+        ]
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, _ha_snapshot()),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=answered.composed_generation_id,
+            labels={},
+        )
+        assert "living" not in preview.registry.rooms.by_id
+        excluded = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=answered.composed_generation_id,
+            actor_ref="admin",
+            operation_id="exclude",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert "living" not in runtime.active_composition.registry.rooms.by_id
+        item = _objects(runtime.active_composition, "derivation_exclusion")[0]
+        assert item["object_id"] == "ha_area:living"
+        with pytest.raises(StagingFailure) as duplicate:
+            decode_successor_change_set(
+                {
+                    "base_composed_generation_id": excluded.composed_generation_id,
+                    "edits": [exclusion_edit],
+                },
+                runtime.active_composition,
+            )
+        assert (duplicate.value.code, duplicate.value.field_path) == ("duplicate", "/object_id")
+        assert (
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(),
+                _ha_snapshot(),
+                base_composed_generation_id=excluded.composed_generation_id,
+                operation_id="area-leaves",
+            )
+            is None
+        )
+        assert (
+            await runtime.commit_system_reconciliation(
+                snapshot,
+                _ha_snapshot(),
+                base_composed_generation_id=excluded.composed_generation_id,
+                operation_id="area-returns",
+            )
+            is None
+        )
+        assert _objects(runtime.active_composition, "derivation_exclusion")[0] == item
+        after = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("living", None), ("study", None))),
+            _ha_snapshot(),
+            base_composed_generation_id=excluded.composed_generation_id,
+            operation_id="study",
+        )
+        assert after is not None
+        assert "living" not in runtime.active_composition.registry.rooms.by_id
+        before_bytes = runtime.active_composition.records[0].definition_bytes
+        active = runtime.active_composition
+        archive = read_layer2_definition_archive(active.records[0])
+        request = {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [
+                successor_edit(
+                    "derivation_exclusion",
+                    item["object_id"],
+                    decode_layer2_inventory(archive).exclusions[0],
+                    "remove",
+                    None,
+                )
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        assert [(change["object_kind"], change["operation"]) for change in decoded.changes] == [
+            ("derivation_exclusion", "remove"),
+            ("room", "add"),
+        ]
+        preview = stage_change_set_preview(
+            stage_change_set(decoded, _ha_snapshot()),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=request["base_composed_generation_id"],
+            labels={},
+        )
+        assert preview.registry.rooms.by_id["living"].display_name == "Lounge"
+    finally:
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        archive = read_layer2_definition_archive(restarted.stored_composition.layers[0])
+        staged = restage_supported_layer2_archive(
+            archive,
+            _ha_snapshot(),
+            core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
+            unit_registry=build_initial_core_unit_registry(),
+            formulas=build_core_formula_registry(),
+        )
+        assert staged.definition_bytes == before_bytes
+        assert "living" not in staged.rooms.by_id
+    finally:
+        await restarted.aclose()
 
 
 @pytest.mark.spec("CA4-254/S5")
@@ -907,6 +1073,49 @@ async def test_opening_and_hold_remove_commit_together(tmp_path):
         assert not decode_layer2_inventory(
             read_layer2_definition_archive(runtime.active_composition.records[0])
         ).holds
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_exclusion_requires_held_room_remove_in_same_change_set(tmp_path):
+    runtime, snapshot, admin = await _opening_only_runtime(tmp_path / "held-exclusion.sqlite3")
+    try:
+        await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(),
+            snapshot,
+            base_composed_generation_id=admin.composed_generation_id,
+            operation_id="area-leaves",
+        )
+        active = runtime.active_composition
+        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        base = active.producers.manifest.composed_generation_id
+        exclusion = {
+            "owner_layer": "layer2",
+            "object_kind": "derivation_exclusion",
+            "object_id": "ha_area:living",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {"key": {"source": "ha_area", "source_id": "living"}},
+        }
+        with pytest.raises(StagingFailure) as failure:
+            decode_successor_change_set(
+                {"base_composed_generation_id": base, "edits": [exclusion]},
+                active,
+            )
+        assert (failure.value.code, failure.value.field_path) == ("conflict", "/object_id")
+        remove_hold = successor_edit("reconciliation_hold", "room:living", hold, "remove", None)
+        decoded = decode_successor_change_set(
+            {"base_composed_generation_id": base, "edits": [exclusion, remove_hold]},
+            active,
+        )
+        assert decoded.definitions.reconciliation_holds == ()
+        assert decoded.definitions.derivation_exclusions[0].key == DerivationKey(
+            "ha_area", "living"
+        )
+        with pytest.raises(StagingFailure) as affected:
+            stage_change_set(decoded, snapshot)
+        assert (affected.value.object_kind, affected.value.object_id) == ("opening", "window")
     finally:
         await runtime.aclose()
 

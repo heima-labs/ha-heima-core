@@ -112,27 +112,31 @@ HEAD changes.
   events use an entity index; unexpected commit errors leave pending work intact.
 - RC-2-FIX2 (CA4-254): derived-Room occupancy and automation entity names read
   the live HA area through `async_get_area`; E1 opens Advanced before Room fields.
+- RC-4 (CA4-254): stored exclusions suppress derived Rooms across reconciliation
+  and restart; administrator add/remove and panel Remove/Restore use ordinary preview.
 
-## Current slice — RC-2-FIX2 (CA4-254), complete (2026-12-23)
+## Current slice — RC-4 (CA4-254), complete (2026-12-23)
 
-Base `b51419a1`; planning HEAD `d8572e35`; explicit GPT-6 Sol Medium.
-Changed `custom_components/heima/{binary_sensor,sensor}.py`,
-`tests/v3/adapters/ha/test_entity_platform_writes.py`, and
-`frontend/e2e/panel.spec.js`. Occupancy and automation entities resolve a
-null Room display name through the live HA area. E1 opens Advanced before
-editing floor and enclosure. No public identity, stored contract, or open
-spec question changed. The two regression tests failed on the base commit
-with the expected `AttributeError`, then focused tests passed 7/7. Gate
-`bash scripts/v3_gates.sh CA4-254 CA4-255`: 6,764 passed, 2 skipped;
-blocking checks passed, spec coverage informational. C-08 mutmut exempt:
-HA presentation adapter lookup. E2E not run by developer instruction.
-Preserve unrelated untracked files. Next: developer runs E2E on this commit.
+Base `2e66252b`; planning HEAD `d8572e35`; explicit GPT-6 Sol Medium.
+Changed Layer-2 derivation/storage/decoder, successor staging, object queries,
+panel Remove/Show dismissed/Restore, locales, bundle and focused tests. No
+open spec question. The stored schema adds optional `derivation_exclusions`;
+older archives decode as empty. Full V3 gate: 6,777 passed, 2 skipped; Node:
+387 passed. C-08: archive decoder and reader scoped run; seven actionable
+survivors killed on one targeted rerun. Successor function exceeds 300 mutants;
+typed staging errors used scenario tests. Mutmut stats removal was rejected by
+automatic approval review; the run completed using existing stats metadata.
+E2E not run by explicit developer instruction. Preserve unrelated untracked
+files. Next: RC-5 in a new session.
 
-Spec digest: L2 §2.6: derived Room `display_name=None` until set by the
-administrator. L2 §2.7 and §2.11 “Minimal content”: names are presentation,
-read live at render time. HA `AreaRegistry.async_get_area(area_id)` returns
-the area used for the displayed name. E1 Room floor and enclosure are in
-Advanced (FIX-ADV).
+Spec digest: L2 §2.11: stored `DerivationExclusion(key)` suppresses an object
+across re-derivation/restart; answers persist. System never changes exclusions
+(D-RC4-2). L8 §6.2: add/remove use ordinary preview; derived Room add/remove
+conflict; exclusion payload is `{key:{source,source_id}}`, id is
+`<source>:<source_id>` (D-RC4-1). A held Room exclusion needs hold remove in the
+same change set (D-RC4-4). L8 §6.5: Show dismissed lists exclusions; restore
+removes one. L8 §13: objects/list/get expose fingerprint and editable fields.
+L2 §2.7: live area name, else id. §7 restore deferred (D-RC4-3).
 
 ## Previous slice — RC-1b (CA4-254/255), complete (2026-12-22)
 

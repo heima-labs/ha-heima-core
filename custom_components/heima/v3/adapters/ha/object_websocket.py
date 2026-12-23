@@ -27,6 +27,9 @@ from ...runtime.registry_producer_signatures import registry_producer_signatures
 from ...runtime.room_staging import room_derivation_key
 from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
 from ...runtime.successor_change_set import decode_successor_change_set
+from ...storage.decode_layer2_inventory import decode_layer2_inventory
+from ...storage.layer2_definition_archive import read_layer2_definition_archive
+from ...storage.read_composed_generation import StoredLayerDefinition
 from .change_set_snapshot import _HassWithServices, snapshot_notify_services
 from .startup import HAStartupRuntime
 from .suggestion_dismissal_store import SuggestionDismissalStore
@@ -55,6 +58,8 @@ _OBJECT_KINDS = frozenset(
         "recipient",
         "house_endpoint",
         "family_options",
+        "derivation_exclusion",
+        "reconciliation_hold",
     }
 )
 
@@ -101,9 +106,32 @@ def _suggestion_key(value: object) -> SuggestionKey | None:
 
 
 def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
+    if kind in ("derivation_exclusion", "reconciliation_hold"):
+        inventory = decode_layer2_inventory(
+            read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
+        )
+        if kind == "derivation_exclusion":
+            return [
+                {
+                    "object_kind": kind,
+                    "object_id": f"{item.key.source}:{item.key.source_id}",
+                    "definition": asdict(item),
+                    "fingerprint": object_definition_fingerprint(kind, item),
+                    "editable_fields": [],
+                }
+                for item in inventory.exclusions
+            ]
+        return [
+            {
+                "object_kind": kind,
+                "object_id": f"{item.object_kind}:{item.object_id}",
+                "definition": asdict(item),
+                "fingerprint": object_definition_fingerprint(kind, item),
+                "editable_fields": [],
+            }
+            for item in inventory.holds
+        ]
     if kind == "recipient":
-        from dataclasses import asdict
-
         return [
             {
                 "object_kind": kind,
