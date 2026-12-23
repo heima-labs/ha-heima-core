@@ -68,6 +68,13 @@ first needs one of the missing values (CA4-255 Person derivation at the latest).
 
 Carried to CA4-256 (first slice): `cause="impact"` holds with their `consumers`, CA4-254 S7 and
 S10 (D-RC3-2).
+Also carried to CA4-256 (RC-4 review, 2026-12-23): CA4-254 S3 (an entity disabled, hidden or
+categorized in HA), because Rooms are the only derived kind and no object is derived from an entity
+before CA4-256.
+
+Tracked (RC-4 review F4, 2026-12-23): a change set with a Room `replace` and the exclusion of the
+same Room may list two preview diffs for that Room (`successor_change_set.py`, exclusion Room diff
+block). Probe it in the RC-5 preflight; if confirmed, fix it in RC-5 with one diff per Room.
 
 Tracked (RC-2 E2E, 2026-12-23): HA 2026.12.1 warns that `device_registry.devices` is used as a
 mapping (`adapters/ha/inventory_reconciliation.py:120`, `adapters/ha/suggestion_snapshot.py:80`).
