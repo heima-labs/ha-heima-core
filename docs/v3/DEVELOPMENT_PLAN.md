@@ -60,6 +60,11 @@ with the RC-1a system commit function.
 Carried to CA4-256 (first slice): `cause="impact"` holds with their `consumers`, CA4-254 S7 and
 S10 (D-RC3-2).
 
+Tracked (RC-2 E2E, 2026-12-23): HA 2026.12.1 warns that `device_registry.devices` is used as a
+mapping (`adapters/ha/inventory_reconciliation.py:120`, `adapters/ha/suggestion_snapshot.py:80`).
+Fix in one adapter slice with the iteration form that the supported HA versions accept; check the
+minimum supported HA version first, because HA 2025.1 iterates the mapping by key.
+
 Carried to CA4-258 (developer decision 2026-12-22): the floor Zone suggestion lists a Room with
 `floor=None` as a floor decision (Layer 8 §6.5 table, CA4-255 D1). `ConfigurationSuggestion` has no
 field for it and the card derives nothing else (CA4-217); CA4-258 needs a spec amendment for where
