@@ -124,6 +124,7 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-RC5-1 | The `configuration.reconciled` link opens a generic Layer 8 §7 history entry for one composed generation (`history/diff` against the previous generation: actor, time, field-level diff; a system reconciliation entry adds the "Heima" actor, grouping by Room, "Exclude" and "Apply the change"). It is slice RC-6, after RC-5; `history/list`, filters, the object history slice and restore stay tracked (D-RC4-3). No entry specific to system commits. | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
 | D-RC5-2 | The Overview item to do of a hold (Layer 8 §7, CA4-254 S7) offers "Apply the change": the `remove` of its `reconciliation_hold` with the ordinary preview (Layer 8 §6.2, RC-3). CA4-258 later shows the same hold as a "Held changes" card counted by the Overview. | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
 | D-RC5-3 | `ReconciliationChangeCount.room_id` of an object of kind `room` is the Room's own id (planning CA4-254 A1, `6fd9ead7`, scenario S21). | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
+| D-RC5-4 | A system commit that only ends holds by themselves yields an occurrence with `released` counts only, recorded audit only (fact appended, record retired without delivery); `released` is also reported in a delivered message; `held` counts only holds the commit adds (planning CA4-254 A2, `8c3f6710`, scenarios S22, S23). | 2026-12-23 | developer-approved before RC-5 (CA4-254) |
 
 ## Established conventions
 
