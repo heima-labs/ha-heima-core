@@ -66,6 +66,40 @@ def _count(path):
         return connection.execute("SELECT count(*) FROM composed_generations_v1").fetchone()[0]
 
 
+@pytest.mark.spec("CA4-254/S21")
+@pytest.mark.asyncio
+async def test_first_system_commit_hands_off_two_room_counts(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "two-rooms.sqlite3")
+    occurrences = []
+    runtime.listen_configuration_reconciliation(occurrences.append)
+    try:
+        manifest = await runtime.commit_system_reconciliation(
+            HaInventorySnapshot(areas=(("cucina", None), ("sala", None))),
+            _ha_snapshot(),
+            base_composed_generation_id=None,
+            operation_id="two-areas",
+        )
+        assert manifest is not None
+        assert len(occurrences) == 1
+        assert [
+            (item.object_kind, item.change, item.room_id, item.count)
+            for item in occurrences[0].changes
+        ] == [("room", "added", "cucina", 1), ("room", "added", "sala", 1)]
+        assert occurrences[0].effective_at == manifest.effective_at
+        assert (
+            await runtime.commit_system_reconciliation(
+                HaInventorySnapshot(areas=(("cucina", None), ("sala", None))),
+                _ha_snapshot(),
+                base_composed_generation_id=manifest.composed_generation_id,
+                operation_id="unchanged-areas",
+            )
+            is None
+        )
+        assert len(occurrences) == 1
+    finally:
+        await runtime.aclose()
+
+
 @pytest.mark.spec("CA4-254/S11")
 @pytest.mark.asyncio
 async def test_exclusion_survives_reconciliation_and_restart_then_restores_answer(tmp_path):
@@ -696,6 +730,8 @@ async def test_returned_area_ends_hold_at_recorded_floor_answer(tmp_path):
 async def test_removed_authored_room_is_held_while_other_area_commits_and_then_returns(tmp_path):
     path = tmp_path / "held-room.sqlite3"
     runtime, ha_snapshot, admin = await _authored_opening_runtime(path)
+    occurrences = []
+    runtime.listen_configuration_reconciliation(occurrences.append)
     try:
         held = await runtime.commit_system_reconciliation(
             HaInventorySnapshot(areas=(("attic", None),)),
@@ -737,6 +773,10 @@ async def test_removed_authored_room_is_held_while_other_area_commits_and_then_r
             operation_id="return-area",
         )
         assert returned.actor_ref == "system"
+        assert [
+            (item.object_kind, item.change, item.room_id, item.count)
+            for item in occurrences[-1].changes
+        ] == [("room", "released", "living", 1)]
         assert not decode_layer2_inventory(
             read_layer2_definition_archive(runtime.active_composition.records[0])
         ).holds

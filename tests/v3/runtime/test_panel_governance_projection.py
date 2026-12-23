@@ -7,6 +7,7 @@ import pytest
 
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.runtime import panel_governance_projection
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import ReconciliationHold
 from custom_components.heima.v3.runtime.reaction_authority import (
     FrozenReactionAuthorityView,
     ReactionAuthorityRequest,
@@ -47,7 +48,12 @@ def _snapshot(
     person = SimpleNamespace(ha_person_id="person-1", household_role="resident")
     guest = SimpleNamespace(ha_person_id="guest-1", household_role="guest")
     active = SimpleNamespace(
-        records=(None, None, None, SimpleNamespace(definition_bytes=json.dumps(archive).encode())),
+        records=(
+            base.records[0],
+            None,
+            None,
+            SimpleNamespace(definition_bytes=json.dumps(archive).encode()),
+        ),
         registry=SimpleNamespace(
             rooms=base.registry.rooms,
             persons=SimpleNamespace(by_user_id={"resident-1": person, "guest-1": guest}),
@@ -65,6 +71,38 @@ def _snapshot(
         tuple((reaction_id, "generation-1", mode) for reaction_id in ids), "layer5", "view"
     )
     return PanelGovernanceSnapshot(active, heads, modes, "authority-1", authority_ids)
+
+
+def test_admin_overview_lists_each_active_hold_with_edit_identity(monkeypatch):
+    snapshot = _snapshot()
+    holds = (
+        ReconciliationHold("room", "living", None, "staging_error", ()),
+        ReconciliationHold("room", "study", {"room_id": "study"}, "staging_error", ()),
+    )
+    monkeypatch.setattr(
+        panel_governance_projection,
+        "decode_layer2_inventory",
+        lambda _archive: SimpleNamespace(holds=holds),
+    )
+    overview, _ = project_panel_governance(
+        snapshot,
+        ha_user_id="admin",
+        is_admin=True,
+        locale="en",
+        hold_names={"living": "Living Room", "study": "Study"},
+    )
+    items = overview["pending_items"]
+    assert [
+        (item["object_id"], item["effective_name"], item["held_addition"]) for item in items
+    ] == [("room:living", "Living Room", True), ("room:study", "Study", False)]
+    assert all(
+        item["object_kind"] == "reconciliation_hold" and item["fingerprint"] and item["definition"]
+        for item in items
+    )
+    resident, _ = project_panel_governance(
+        snapshot, ha_user_id="resident-1", is_admin=False, locale="en"
+    )
+    assert "pending_items" not in resident
 
 
 @pytest.mark.spec("CA4-219/S4")

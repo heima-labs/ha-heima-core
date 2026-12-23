@@ -114,8 +114,34 @@ HEAD changes.
   the live HA area through `async_get_area`; E1 opens Advanced before Room fields.
 - RC-4 (CA4-254): stored exclusions suppress derived Rooms across reconciliation
   and restart; administrator add/remove and panel Remove/Restore use ordinary preview.
+- RC-5 (CA4-254): committed system reconciliation hands count-only occurrences to
+  Layer 6; governance delivery or audit-only retirement, active Overview holds
+  with Apply the change, and one Room preview diff per Room.
 
-## Current slice — RC-4-FIX (CA4-254), complete (2026-12-23)
+## Current slice — RC-5 (CA4-254), complete (2026-12-23)
+
+Base `b04e1963`; planning HEAD `560fa250`; explicit GPT-6 Sol Medium.
+Tracked tree clean at start. Preserve untracked `audit.json`, `audit_home.json`,
+`docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`, and
+`playwright.repro.config.js`. F4 regression failed twice before fix, then passed.
+Changed contracts, reconciliation builder/commit handoff, Layer-6 registration,
+delivery, HA rendering, Overview projection/panel, Room diff merge and tests.
+Full V3 gate: 6,811 passed, two skipped; format/check, mypy, economy, diff check
+passed. Node: 388 passed. Mutmut scoped run on F4 merge and phase derivation
+did not collect stats: baseline in `mutants/` failed on the new resource key;
+no mutant was active. C-09: no listed compound decision in the three required
+logic files. No e2e by explicit RC-5 instruction. No open spec question or new
+implementation decision. Next: RC-6 in a new session.
+
+Spec digest: L2 §2.11 occurrence: sha256 operation id from composed generation,
+nonempty canonical counts `(object_kind, change, room_id)`; held only newly
+added holds, released only ended holds; Room counts under its own id. Hand off
+after durable commit. L6 §4.2/§9.5: governance/info/admin, committed delivered,
+holds_released audit only; casa/effective_at; context `changes` canonical JSON;
+history address; message bound 600 bytes with remainder count. L8 §7: active
+holds are admin Overview pending items; D-RC5-2 removes hold through preview.
+
+## Previous slice — RC-4-FIX (CA4-254), complete (2026-12-23)
 
 Base `9c86f53d`; planning HEAD `d8572e35`; explicit GPT-6 Sol Medium.
 F1 regression first failed on the base behavior: `ha_area:casa` exclusion was
@@ -156,45 +182,6 @@ conflict; exclusion payload is `{key:{source,source_id}}`, id is
 same change set (D-RC4-4). L8 §6.5: Show dismissed lists exclusions; restore
 removes one. L8 §13: objects/list/get expose fingerprint and editable fields.
 L2 §2.7: live area name, else id. §7 restore deferred (D-RC4-3).
-
-## Previous slice — RC-1b (CA4-254/255), complete (2026-12-22)
-
-Base `9ff89884`; planning HEAD `d8572e35`. GPT-6 Luna High was the explicit
-launcher choice. Removed HA-area Room suggestions, the panel Room starter/add
-choice and first-start Rooms step. A shared Room derivation-key function now
-feeds Room answer storage and `objects/get`; `objects/list` and non-Room gets
-remain without the key. HA-area dismissal keys are retained for derived Rooms.
-Changed runtime, websocket, panel, locale, test fixture and focused test files.
-CA4-241/S5 is superseded by CA4-255; floorless Rooms remain out of floor
-suggestions until CA4-258. No open spec question.
-
-Focused Python: 114 passed. Node: 384 passed. V3 gate
-`bash scripts/v3_gates.sh CA4-254 CA4-255 CA4-241`: 6,731 passed, 2 skipped;
-Ruff format/check, mypy, economy and diff check passed. Coverage is informational;
-compound-decision output is INFO. Mutmut exempt under C-08 (suggestions,
-presentation and panel adapter wiring). E2E not run per the slice scope. Preserve
-untracked `audit.json`, `audit_home.json`, `docs/assets/heima-avatar-kit/`,
-`frontend/e2e-repro/` and `playwright.repro.config.js`. Bootstrap also found
-planning-only untracked `CHIAVI` and `docs/community_homeassistant_v3_post_2026-11-10.md`;
-these remain untouched. Next: start RC-2 in a fresh session.
-
-Spec digest: L8 §6.5 Accepting, lines 836–838: Rooms and Persons are HA-derived,
-never suggested. L8 §6.5 SuggestionKey, lines 793–795: `ha_area` remains a
-SuggestionSource for dismissal of derived Room cards. L2 §2.6 intro/Validation,
-lines 337–338, 385–387: administrator Room add/remove is conflict. L8 §6.2,
-lines 627–629: `objects/get` for a derived object includes `derivation_key`.
-L2 §2.11, lines 922–925, and §2.6, lines 351–352: Room key is
-`DerivationKey("ha_area", room.ha_area_id)`. Room editable fields and Remove
-action stay unchanged. `floor=None` remains omitted from floor suggestions until
-CA4-258. CA4-241/S5 (Room suggestion with floor) is superseded by CA4-255.
-
-
-## Previous slice — RC-1a-FIX, complete (2026-12-21)
-
-RC-1a-FIX preserved Room answers and invalidated Reactions on system commits;
-full gate 6,699 passed, 2 skipped. Untracked:
-`audit*.json`, `docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`,
-`playwright.repro.config.js`.
 
 ## Relevant decisions and limits
 

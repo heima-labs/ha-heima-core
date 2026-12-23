@@ -11,6 +11,7 @@ from sqlite3 import Connection
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.configuration_reconciliation import ConfigurationReconciliationOccurrence
 from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import EvidenceInstant, format_instant
 from ..contracts.recovery_view import RecoveryTargetSnapshot
@@ -57,6 +58,7 @@ from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from .change_set_preview import ChangeSetPreview, stage_change_set_preview
 from .clock import CycleClock
 from .composed_impact import validate_composed_impact_confirmation
+from .configuration_reconciliation import build_configuration_reconciliation_occurrence
 from .core_formula_bootstrap import (
     build_initial_core_unit_registry,
     stage_core_registry_candidate,
@@ -175,6 +177,9 @@ class StartupRuntimeCore:
             str, tuple[str, str, str | None, ComposedGenerationManifest]
         ] = {}
         self._active_listener: Callable[[ChangeSetPreview], None] | None = None
+        self._reconciliation_listener: (
+            Callable[[ConfigurationReconciliationOccurrence], None] | None
+        ) = None
         self._authority_listeners: set[Callable[[], None]] = set()
 
     @property
@@ -192,6 +197,15 @@ class StartupRuntimeCore:
         self._active_listener = listener
         if self._active_composition is not None:
             listener(self._active_composition)
+
+    def listen_configuration_reconciliation(
+        self, listener: Callable[[ConfigurationReconciliationOccurrence], None]
+    ) -> None:
+        self._reconciliation_listener = listener
+
+    def _publish_reconciliation(self, occurrence: ConfigurationReconciliationOccurrence) -> None:
+        if self._reconciliation_listener is not None:
+            self._reconciliation_listener(occurrence)
 
     def listen_reaction_authority(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Wake active owners after a committed authority transition."""
@@ -615,6 +629,13 @@ class StartupRuntimeCore:
                     ),
                     current_invalidated=self._current_invalidated,
                 )
+                occurrence = build_configuration_reconciliation_occurrence(
+                    active_rooms,
+                    registry.rooms.by_id,
+                    active_holds,
+                    tuple(holds[key] for key in sorted(holds)),
+                    manifest,
+                )
                 operation = SystemComposedGenerationWrite(
                     ComposedGenerationWrite(
                         manifest,
@@ -647,6 +668,7 @@ class StartupRuntimeCore:
                     if completion.error is None:
                         reload_error = await self._reload_after_commit()
                         self._publish_active(committed)
+                        self._publish_reconciliation(occurrence)
                         if reload_error is not None:
                             raise reload_error
                     raise
@@ -658,6 +680,7 @@ class StartupRuntimeCore:
                     ) from completion.error
                 reload_error = await self._reload_after_commit()
                 self._publish_active(committed)
+                self._publish_reconciliation(occurrence)
                 if reload_error is not None:
                     raise reload_error
                 return manifest

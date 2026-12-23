@@ -167,6 +167,7 @@ def build_active_cycle_configuration(
                 *target_streams,
                 *apply_streams,
                 EventBufferStream("system.health", Location("casa")),
+                EventBufferStream("configuration.reconciled", Location("casa")),
                 *(
                     EventBufferStream(event.fact_type, event.where)
                     for event in casa_transition_event_declarations(
@@ -240,6 +241,12 @@ def build_active_cycle_configuration(
             _stream_ref("event", "system.health", Location("casa")),
             "event",
             "system.health",
+            Location("casa"),
+        ),
+        LossStreamBinding(
+            _stream_ref("event", "configuration.reconciled", Location("casa")),
+            "event",
+            "configuration.reconciled",
             Location("casa"),
         ),
         *(

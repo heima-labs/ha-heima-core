@@ -1,5 +1,9 @@
 {
   "panel_title": "Heima",
+  "hold.pending_title": "Modifiche in sospeso",
+  "hold.pending_addition": "Un'aggiunta è in sospeso",
+  "hold.pending_removal": "Una rimozione o modifica è in sospeso",
+  "hold.apply_change": "Applica la modifica",
   "add_variant": "Aggiungi variante",
   "variant_replace_source": "Usa lo scenario complementare per la routine originale",
   "when.label": "Quando",

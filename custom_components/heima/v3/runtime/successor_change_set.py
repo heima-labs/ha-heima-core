@@ -1,6 +1,7 @@
 """Small supported post-install Layer-2 edits against an exact active base."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import cast
 
@@ -68,6 +69,32 @@ _SUPPORTED_SUCCESSOR_KINDS = frozenset(
         ("layer6", "recipient"),
     }
 )
+
+
+def _merge_room_diffs(
+    changes: list[dict[str, object]],
+    active_rooms: Mapping[str, Room],
+    candidate_rooms: Mapping[str, Room],
+) -> list[dict[str, object]]:
+    """Keep one active-to-candidate preview diff for each changed Room."""
+    merged = [change for change in changes if change["object_kind"] != "room"]
+    for room_id in sorted(set(active_rooms) | set(candidate_rooms)):
+        before = active_rooms.get(room_id)
+        after = candidate_rooms.get(room_id)
+        if before == after:
+            continue
+        operation = "add" if before is None else "remove" if after is None else "replace"
+        merged.append(
+            object_diff(
+                "layer2",
+                "room",
+                room_id,
+                operation,
+                {} if before is None else encode_layer2_definition("room", before),
+                {} if after is None else encode_layer2_definition("room", after),
+            )
+        )
+    return merged
 
 
 def consent_authority_person_failure(
@@ -807,33 +834,7 @@ def decode_successor_change_set(
             holds=definitions.reconciliation_holds,
             exclusions=definitions.derivation_exclusions,
         ).by_id
-        active_rooms = active.registry.rooms.by_id
-        for room_id in sorted(set(active_rooms) | set(candidate_rooms)):
-            derived_before = active_rooms.get(room_id)
-            derived_after = candidate_rooms.get(room_id)
-            if derived_before == derived_after:
-                continue
-            operation = (
-                "add"
-                if derived_before is None
-                else "remove"
-                if derived_after is None
-                else "replace"
-            )
-            changes.append(
-                object_diff(
-                    "layer2",
-                    "room",
-                    room_id,
-                    operation,
-                    {}
-                    if derived_before is None
-                    else encode_layer2_definition("room", derived_before),
-                    {}
-                    if derived_after is None
-                    else encode_layer2_definition("room", derived_after),
-                )
-            )
+        changes = _merge_room_diffs(changes, active.registry.rooms.by_id, candidate_rooms)
     digest = fingerprint_change_set(change_set)
     return DecodedChangeSet(
         "layer2-" + digest,

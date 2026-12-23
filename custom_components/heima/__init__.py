@@ -143,7 +143,13 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
             else ()
         ),
         templates=notification_templates,
+        active_rooms=lambda: (
+            runtime.active_composition.registry.rooms.by_id
+            if runtime.active_composition is not None
+            else {}
+        ),
     )
+    runtime.listen_configuration_reconciliation(notifications.on_configuration_reconciliation)
     health = HealthProjection(notifications)
     inventory = HAInventoryReconciler(hass, runtime, health)
     hass.data["heima_health"] = health

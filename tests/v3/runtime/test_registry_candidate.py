@@ -79,7 +79,10 @@ def test_empty_candidate_reserves_three_household_claims_without_activation():
     assert candidate.person_producers.initial_unavailable_claim is not None
     assert {
         (claim.fact_type, claim.where, claim.owner_id) for claim in candidate.producers.event_claims
-    } == {("system.health", Location("casa"), "layer6.system_health")}
+    } == {
+        ("system.health", Location("casa"), "layer6.system_health"),
+        ("configuration.reconciled", Location("casa"), "layer6.configuration_reconciliation"),
+    }
     assert sha256(candidate.definition_bytes).hexdigest() == candidate.definition_fingerprint
 
 
@@ -156,6 +159,7 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
         ("actuator.apply_outcome", Location("room", room_id="living")),
         ("manual_hold.lifecycle", Location("room", room_id="living")),
         ("system.health", Location("casa")),
+        ("configuration.reconciled", Location("casa")),
     }
     assert (
         "actuator.channel_state.317be802d521e428c45cc93834d1ef801e855c7ca4edaf1e2404a262276d71de",

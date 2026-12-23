@@ -5013,6 +5013,24 @@ class HeimaV3Panel extends LitElement {
     </ha-card>`;
   }
 
+  _renderOverviewHolds() {
+    const items = (this._overview?.pending_items || []).filter(item =>
+      item.kind === 'reconciliation_hold');
+    if (!items.length) return '';
+    return html`<ha-card class="object-list"><h3>${this._t('hold.pending_title')}</h3>
+      <div class="cards">${items.map(item => html`<ha-card class="auto">
+        <strong>${item.effective_name}</strong>
+        <div>${this._t(item.held_addition ? 'hold.pending_addition' : 'hold.pending_removal')}</div>
+        <div class="actions"><ha-button @click=${async () => {
+          await this._stageRemove(item);
+          if (this._edits.some(edit => edit.object_kind === 'reconciliation_hold' &&
+            edit.object_id === item.object_id && edit.operation === 'remove')) {
+            this._navigate('changes');
+          }
+        }}>${this._t('hold.apply_change')}</ha-button></div>
+      </ha-card>`)}</div></ha-card>`;
+  }
+
   _renderAuthority() {
     const authority = this._overview?.consent_authority;
     if (!authority) return '';
@@ -5151,7 +5169,8 @@ class HeimaV3Panel extends LitElement {
             ${isAdmin && this._setupStep ? html`<div class="empty"><p>${this._t('setup_intro')}</p>
               <p>${setupSections.map(step => this._t(`setup_step.${step}`)).join(' → ')}</p>
               <ha-button @click=${() => this._startSetup()}>${this._t('continue_setup')}</ha-button></div>` : ''}
-            ${this._renderAutomations(roles)}`
+            ${this._renderAutomations(roles)}
+            ${isAdmin ? this._renderOverviewHolds() : ''}`
             : section === 'todo' ? this._renderTodo()
               : section === 'automations' ? html`${this._renderAutomations(roles)}
                 ${isAdmin ? this._renderAdmin(section) : ''}`

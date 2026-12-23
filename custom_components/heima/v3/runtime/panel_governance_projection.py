@@ -1,10 +1,15 @@
 """Role-filtered Layer-8 governance reads from one committed snapshot."""
 
 import json
+from collections.abc import Mapping
 from typing import cast
 
+from ..storage.decode_layer2_inventory import decode_layer2_inventory
+from ..storage.layer2_definition_archive import read_layer2_definition_archive
+from ..storage.read_composed_generation import StoredLayerDefinition
 from .house_avatar import AvatarState, Season
 from .reaction_presentation import render_reaction_name
+from .reconciliation_hold_entry import reconciliation_hold_entry
 from .room_staging import presentation_name_key
 from .startup_runtime import PanelGovernanceSnapshot
 
@@ -17,6 +22,7 @@ def project_panel_governance(
     locale: str,
     avatar_state: AvatarState,
     season: Season,
+    hold_names: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, object], dict[str, object] | None]:
     """Return overview and the resident's consent-request items, with no client role input."""
     active = snapshot.active
@@ -41,6 +47,19 @@ def project_panel_governance(
         }
     if active is None:
         return overview, todo
+    if is_admin:
+        inventory = decode_layer2_inventory(
+            read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
+        )
+        overview["pending_items"] = [
+            {
+                **reconciliation_hold_entry(hold),
+                "kind": "reconciliation_hold",
+                "effective_name": (hold_names or {}).get(hold.object_id, hold.object_id),
+                "held_addition": hold.held_definition is None,
+            }
+            for hold in inventory.holds
+        ]
     assert snapshot.modes is not None
     modes = {reaction_id: mode for reaction_id, _, mode in snapshot.modes.active_modes}
     heads = {identity.reaction_id: (identity, state) for identity, state in snapshot.heads}

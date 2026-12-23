@@ -1,5 +1,9 @@
 {
   "panel_title": "Heima",
+  "hold.pending_title": "Held changes",
+  "hold.pending_addition": "An addition is held",
+  "hold.pending_removal": "A removal or change is held",
+  "hold.apply_change": "Apply the change",
   "add_variant": "Add variant",
   "variant_replace_source": "Use the complementary scenario for the original routine",
   "when.label": "When",

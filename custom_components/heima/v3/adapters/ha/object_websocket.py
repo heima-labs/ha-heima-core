@@ -23,6 +23,7 @@ from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
+from ...runtime.reconciliation_hold_entry import reconciliation_hold_entry
 from ...runtime.registry_producer_signatures import registry_producer_signatures
 from ...runtime.room_staging import room_derivation_key
 from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
@@ -121,16 +122,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
                 }
                 for item in inventory.exclusions
             ]
-        return [
-            {
-                "object_kind": kind,
-                "object_id": f"{item.object_kind}:{item.object_id}",
-                "definition": asdict(item),
-                "fingerprint": object_definition_fingerprint(kind, item),
-                "editable_fields": [],
-            }
-            for item in inventory.holds
-        ]
+        return [reconciliation_hold_entry(item) for item in inventory.holds]
     if kind == "recipient":
         return [
             {

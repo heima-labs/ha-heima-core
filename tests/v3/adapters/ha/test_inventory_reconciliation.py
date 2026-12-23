@@ -814,6 +814,9 @@ async def test_started_event_starts_inventory_on_loop(monkeypatch, tmp_path):
         def __init__(self, *_args, **_kwargs):
             pass
 
+        def on_configuration_reconciliation(self, _occurrence):
+            pass
+
         async def rebuild_ready(self):
             pass
 
@@ -844,6 +847,7 @@ async def test_started_event_starts_inventory_on_loop(monkeypatch, tmp_path):
             writer_host=SimpleNamespace(listen_outcome=lambda _callback: lambda: None),
             cycle_clock=None,
             listen_active_composition=lambda _callback: None,
+            listen_configuration_reconciliation=lambda _callback: None,
             listen_reaction_authority=lambda _callback: lambda: None,
         )
 

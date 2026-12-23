@@ -34,6 +34,7 @@ RESERVATIONS = (
     ("proposal.review_pending", "layer6.proposal_review", "event"),
     ("reaction.consent_request", "layer6.consent_request", "event"),
     ("system.health", "layer6.system_health", "event"),
+    ("configuration.reconciled", "layer6.configuration_reconciliation", "event"),
     ("reaction.advisory_feedback", "layer5.advisory_feedback", "event"),
 )
 ROOMS = frozenset(("a", "b", "c"))

@@ -65,3 +65,41 @@ test('CA4-254/S11: Show dismissed uses area name and fallback id', async () => {
   assert.deepEqual(instance._edits[0], {owner_layer: 'layer2', object_kind: 'derivation_exclusion',
     object_id: 'ha_area:living', operation: 'remove', expected_fingerprint: 'ex-fp', payload: null});
 });
+
+function findClick(value) {
+  if (Array.isArray(value)) return value.map(findClick).find(Boolean);
+  if (!value?.values) return null;
+  for (const candidate of value.values) {
+    if (typeof candidate === 'function') return candidate;
+    const nested = findClick(candidate);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+test('CA4-254/S7: Overview hold action stages a remove from the item itself', async () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  const hold = {kind: 'reconciliation_hold', object_kind: 'reconciliation_hold',
+    object_id: 'room:living', fingerprint: 'fingerprint', definition: {object_kind: 'room',
+      object_id: 'living', held_definition: null, cause: 'staging_error', consumers: []},
+    effective_name: 'Living', held_addition: true};
+  panel._overview = {pending_items: [hold]};
+  panel._edits = [];
+  panel._items = {};
+  panel._errors = [];
+  panel._baseGeneration = 'base';
+  panel._address = {section: 'overview'};
+  panel._t = key => key;
+  panel.requestUpdate = () => {};
+  panel._newChangeGroup = () => 'group';
+  panel._recordChangeGroup = () => {};
+  panel._navigate = section => { panel._address = {section}; };
+  let validated;
+  panel.hass = {callWS: async message => { validated = message; return {errors: []}; }};
+  await findClick(panel._renderOverviewHolds())();
+  assert.equal(validated.edit.object_kind, 'reconciliation_hold');
+  assert.equal(validated.edit.object_id, 'room:living');
+  assert.equal(validated.edit.operation, 'remove');
+  assert.equal(validated.edit.expected_fingerprint, 'fingerprint');
+  assert.equal(panel._address.section, 'changes');
+});

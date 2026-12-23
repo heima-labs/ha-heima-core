@@ -4,11 +4,13 @@ import logging
 from collections import Counter, OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.configuration_reconciliation import ConfigurationReconciliationOccurrence
 from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant
+from ..contracts.operational_event import OperationalEventValue
 from ..contracts.runtime_health import RuntimeHealthOccurrence
 from .event_cycle_ingress import EventCycleIngress
 from .pending_facts import PendingNotification
@@ -25,7 +27,8 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class _Pair:
-    occurrence: RuntimeHealthOccurrence
+    occurrence: RuntimeHealthOccurrence | ConfigurationReconciliationOccurrence
+    kind: str
     delivery: PendingNotification
     admitted: bool = False
     admitted_cycle_id: int | None = None
@@ -90,7 +93,8 @@ class NotificationDelivery:
         self._cancel_retry = cancel_retry or (lambda _kind, _operation_id: None)
         self._retries: dict[tuple[str, str], _RetryState] = {}
         self._pairs: OrderedDict[str, _Pair] = OrderedDict()
-        self._seen: dict[str, bytes] = {}
+        self._seen: dict[tuple[str, str], bytes] = {}
+        self._records: dict[tuple[str, str], PendingNotification] = {}
         self._request_cycle: Callable[[], None] | None = None
         self._counters: Counter[str] = Counter()
 
@@ -108,53 +112,89 @@ class NotificationDelivery:
         if self._pairs:
             request_cycle()
 
+    @staticmethod
+    def _later_delivery_supersedes(record: ReadyNotification, later: ReadyNotification) -> bool:
+        if later.phase != "delivered":
+            return False
+        if later.notification_kind not in NOTIFICATION_KINDS:
+            return False
+        if later.fact is None:
+            return False
+        if record.fact is None:
+            return False
+        if notification_item_tag(later.notification_kind, later.fact) != notification_item_tag(
+            record.notification_kind, record.fact
+        ):
+            return False
+        return later.order > record.order
+
     def on_runtime_health(self, occurrence: RuntimeHealthOccurrence) -> None:
-        descriptor = NOTIFICATION_KINDS[SYSTEM_HEALTH.notification_kind]
+        self._on_occurrence(SYSTEM_HEALTH.notification_kind, occurrence)
+
+    def on_configuration_reconciliation(
+        self, occurrence: ConfigurationReconciliationOccurrence
+    ) -> PendingNotification | None:
+        return self._on_occurrence("configuration.reconciled", occurrence)
+
+    def _on_occurrence(
+        self, kind: str, occurrence: RuntimeHealthOccurrence | ConfigurationReconciliationOccurrence
+    ) -> PendingNotification | None:
+        descriptor = NOTIFICATION_KINDS[kind]
         try:
-            RuntimeHealthOccurrence.__post_init__(occurrence)
-            descriptor.core_adapter(occurrence, None)
+            fact = descriptor.core_adapter(occurrence, None)
             payload = canonical_json_bytes(occurrence)
         except AttributeError, TypeError, ValueError:
-            _LOGGER.warning("Heima V3 invalid system.health occurrence")
-            self._counters["system.health.invalid"] += 1
-            return
-        previous = self._seen.get(occurrence.operation_id)
+            _LOGGER.warning("Heima V3 invalid %s occurrence", kind)
+            self._counters[f"{kind}.invalid"] += 1
+            return None
+        key = (kind, occurrence.operation_id)
+        previous = self._seen.get(key)
         if previous is not None:
             if previous != payload:
-                _LOGGER.warning("Heima V3 conflicting system.health operation")
-                self._counters["system.health.conflict"] += 1
-                raise ValueError("System health operation id has conflicting content")
-            return
+                _LOGGER.warning("Heima V3 conflicting %s operation", kind)
+                self._counters[f"{kind}.conflict"] += 1
+                raise ValueError("Notification operation id has conflicting content")
+            return self._records[key]
         terminal: Literal["retired"] | None = (
-            None if occurrence.phase in descriptor.delivered_phases else "retired"
+            None
+            if cast(OperationalEventValue, fact.value).context["phase"]
+            in descriptor.delivered_phases
+            else "retired"
         )
-        pair = _Pair(occurrence, PendingNotification(occurrence.operation_id, terminal))
-        self._seen[occurrence.operation_id] = payload
+        pair = _Pair(occurrence, kind, PendingNotification(occurrence.operation_id, terminal))
+        self._seen[key] = payload
+        self._records[key] = pair.delivery
         self._pairs[occurrence.operation_id] = pair
         if not self._manifest_active() and terminal is None:
             pair.inflight = True
             self._schedule(self._deliver_memory(pair))
         elif self._request_cycle is not None:
             self._request_cycle()
+        return pair.delivery
 
     def admit_pending(
         self,
         cycle: StateCycleContext,
         coordinator: StateAcceptanceCoordinator,
-        ingress: EventCycleIngress,
+        ingress: Callable[[str], EventCycleIngress],
     ) -> None:
-        descriptor = NOTIFICATION_KINDS[SYSTEM_HEALTH.notification_kind]
         for pair in tuple(self._pairs.values()):
-            if pair.admitted or pair.inflight or pair.occurrence.detected_at > cycle.when:
+            descriptor = NOTIFICATION_KINDS[pair.kind]
+            occurred_at = descriptor.core_adapter(pair.occurrence, None).when
+            if pair.admitted:
                 continue
-            assigned = coordinator.normalize_ingress_instant(cycle, pair.occurrence.detected_at)
-            if not ingress.admit(
+            if pair.inflight:
+                continue
+            if occurred_at > cycle.when:
+                continue
+            assigned = coordinator.normalize_ingress_instant(cycle, occurred_at)
+            if not ingress(descriptor.claim_owner_id).admit(
                 descriptor.core_adapter(pair.occurrence, assigned), notification=pair.delivery
             ):
-                raise RuntimeError("Declared system.health event was not admitted")
+                raise RuntimeError(f"Declared {pair.kind} event was not admitted")
             pair.admitted = True
             pair.admitted_cycle_id = cycle.cycle_id
-            self._counters["system.health.facts_appended"] += 1
+            self._counters[f"{pair.kind}.facts_appended"] += 1
 
     def on_batch_committed(self, cycle_id: int) -> None:
         self._schedule(self.after_batch_committed(cycle_id))
@@ -185,14 +225,7 @@ class NotificationDelivery:
                 continue
             if record.phase == "delivered":
                 continue
-            if any(
-                later.phase == "delivered"
-                and later.notification_kind in NOTIFICATION_KINDS
-                and notification_item_tag(later.notification_kind)
-                == notification_item_tag(record.notification_kind)
-                and later.order > record.order
-                for later in records
-            ):
+            if any(self._later_delivery_supersedes(record, later) for later in records):
                 await self._retire_record(record)
                 continue
             await self._deliver_record(record)
@@ -206,20 +239,24 @@ class NotificationDelivery:
         )
         if not operation_ids:
             return
+        phases: dict[str, str] = {}
+        ready: dict[str, ReadyNotification] = {}
         try:
-            phases = await self._read_phases(SYSTEM_HEALTH.notification_kind, operation_ids)
+            for kind in {
+                pair.kind for pair in self._pairs.values() if pair.admitted_cycle_id == cycle_id
+            }:
+                ids = tuple(
+                    operation_id
+                    for operation_id, pair in self._pairs.items()
+                    if pair.kind == kind
+                    if pair.admitted_cycle_id == cycle_id
+                )
+                phases.update(await self._read_phases(kind, ids))
+                ready.update(
+                    {row.operation_id: row for row in await self._read_ready(kind, ids, False)}
+                )
         except Exception:
             _LOGGER.exception("Heima V3 notification outbox read failed")
-            return
-        try:
-            ready = {
-                row.operation_id: row
-                for row in await self._read_ready(
-                    SYSTEM_HEALTH.notification_kind, operation_ids, False
-                )
-            }
-        except Exception:
-            _LOGGER.exception("Heima V3 notification outbox ready read failed")
             return
         for operation_id, pair in tuple(self._pairs.items()):
             if pair.admitted_cycle_id != cycle_id:
@@ -232,12 +269,12 @@ class NotificationDelivery:
                 if pair.delivery.memory_delivered:
                     try:
                         if await self._transition(
-                            SYSTEM_HEALTH.notification_kind,
+                            pair.kind,
                             operation_id,
                             "delivered",
                             self._current_instant(),
                         ):
-                            self._counters["system.health.records_delivered"] += 1
+                            self._counters[f"{pair.kind}.records_delivered"] += 1
                     except Exception:
                         _LOGGER.exception("Heima V3 system.health delivery transition failed")
                     del self._pairs[operation_id]
@@ -248,9 +285,9 @@ class NotificationDelivery:
                 del self._pairs[operation_id]
             elif phase is not None:
                 if phase == "retired":
-                    self._counters["system.health.records_retired.audit_only"] += 1
+                    self._counters[f"{pair.kind}.records_retired.audit_only"] += 1
                 elif phase == "delivered" and not pair.transition_counted:
-                    self._counters["system.health.records_delivered"] += 1
+                    self._counters[f"{pair.kind}.records_delivered"] += 1
                 del self._pairs[operation_id]
             else:
                 del self._pairs[operation_id]
@@ -315,12 +352,12 @@ class NotificationDelivery:
             return
         pair.attempted = True
         pair.inflight = True
-        self._counters["system.health.deliveries_from_memory"] += 1
-        _LOGGER.warning("Heima V3 system.health delivery before fact commit")
+        self._counters[f"{pair.kind}.deliveries_from_memory"] += 1
+        _LOGGER.warning("Heima V3 %s delivery before fact commit", pair.kind)
         try:
             await self._deliver_fact(
-                SYSTEM_HEALTH.core_adapter(pair.occurrence, None),
-                SYSTEM_HEALTH.notification_kind,
+                NOTIFICATION_KINDS[pair.kind].core_adapter(pair.occurrence, None),
+                pair.kind,
                 pair.occurrence.operation_id,
                 pair,
             )
@@ -349,8 +386,8 @@ class NotificationDelivery:
         try:
             return await self._deliver_item(
                 fact,
-                notification_item_tag(kind),
-                notification_item_address(kind),
+                notification_item_tag(kind, fact),
+                notification_item_address(kind, fact),
                 reached,
                 fallback_only,
             )
@@ -392,7 +429,18 @@ class NotificationDelivery:
         except Exception:
             _LOGGER.exception("Heima V3 notification retirement read failed")
             return
-        tag = notification_item_tag(kind)
+        current = next(
+            (
+                record
+                for record in records
+                if (record.notification_kind, record.operation_id) == (kind, operation_id)
+            ),
+            None,
+        )
+        tag = notification_item_tag(kind) if kind == SYSTEM_HEALTH.notification_kind else None
+        if current is not None:
+            if current.fact is not None:
+                tag = notification_item_tag(kind, current.fact)
         for record in records:
             if record.phase != "ready":
                 continue
@@ -400,7 +448,9 @@ class NotificationDelivery:
                 continue
             if (record.notification_kind, record.operation_id) == (kind, operation_id):
                 continue
-            if notification_item_tag(record.notification_kind) != tag:
+            if record.fact is None:
+                continue
+            if notification_item_tag(record.notification_kind, record.fact) != tag:
                 continue
             if order is not None and record.order >= order:
                 continue
@@ -409,11 +459,17 @@ class NotificationDelivery:
     def _cancel_superseded_retries(
         self, kind: str, operation_id: str, order: tuple[str, int, int] | None
     ) -> None:
-        tag = notification_item_tag(kind)
+        current = self._retries.get((kind, operation_id))
+        tag = notification_item_tag(kind) if kind == SYSTEM_HEALTH.notification_kind else None
+        if current is not None:
+            if current.record.fact is not None:
+                tag = notification_item_tag(kind, current.record.fact)
         for key, state in tuple(self._retries.items()):
             if key == (kind, operation_id):
                 continue
-            if notification_item_tag(key[0]) != tag:
+            if state.record.fact is None:
+                continue
+            if notification_item_tag(key[0], state.record.fact) != tag:
                 continue
             if order is not None and state.record.order >= order:
                 continue

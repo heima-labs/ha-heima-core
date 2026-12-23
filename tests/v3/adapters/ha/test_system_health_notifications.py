@@ -13,6 +13,10 @@ from custom_components.heima.v3.adapters.ha.system_health_notifications import (
     load_notification_templates,
     render_system_health,
 )
+from custom_components.heima.v3.contracts.configuration_reconciliation import (
+    ConfigurationReconciliationOccurrence,
+    ReconciliationChangeCount,
+)
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
@@ -51,6 +55,7 @@ from custom_components.heima.v3.runtime.state_acceptance import (
 )
 from custom_components.heima.v3.runtime.state_producers import prepare_state_producer_generation
 from custom_components.heima.v3.runtime.system_health_notification import (
+    CONFIGURATION_RECONCILED,
     SYSTEM_HEALTH_TAG,
     system_health_fact,
 )
@@ -259,14 +264,16 @@ async def test_invalid_occurrence_produces_one_diagnostic_and_no_pair(caplog):
     assert notifications.diagnostics["system.health.invalid"] == 1
 
 
-def _admission_port(instant=EvidenceInstant("2026-12-01T10:00:02.000000+00:00")):
-    stream = EventBufferStream("system.health", Location("casa"))
+def _admission_port(
+    instant=EvidenceInstant("2026-12-01T10:00:02.000000+00:00"),
+    kind="system.health",
+    producer="layer6.system_health",
+):
+    stream = EventBufferStream(kind, Location("casa"))
     composition = compose_fact_producers(
         type_claims=(),
         state_claims=(),
-        event_declarations=(
-            EventProducerDeclaration("system.health", Location("casa"), "layer6.system_health"),
-        ),
+        event_declarations=(EventProducerDeclaration(kind, Location("casa"), producer),),
         room_ids=frozenset(),
         zone_ids=frozenset(),
     )
@@ -293,7 +300,7 @@ def _admission_port(instant=EvidenceInstant("2026-12-01T10:00:02.000000+00:00"))
         coordinator=coordinator,
         claims=EventClaimAdmission(composition, ProducerDiagnosticLedger()),
         buffer=EventOccurrenceBuffer({stream: Window(900)}),
-        producer_id="layer6.system_health",
+        producer_id=producer,
         deliver=delivered.append,
     )
     return coordinator, cycle, port, delivered
@@ -1833,3 +1840,119 @@ async def test_one_accepted_endpoint_reaches_recipient_after_another_fails():
     ]
     assert len(events) == 1
     assert events[0][1]["channel"] == "notify"
+
+
+@pytest.mark.spec("CA4-254/S13")
+@pytest.mark.asyncio
+async def test_reconciliation_fact_and_exact_retry_deliver_each_administrator_once(monkeypatch):
+    from hashlib import sha256
+
+    from custom_components.heima.v3.adapters.ha import system_health_notifications as module
+
+    generation = "composed-s13"
+    operation_id = sha256(
+        ("configuration.reconciled.operation.v1:" + generation).encode()
+    ).hexdigest()
+    event = ConfigurationReconciliationOccurrence(
+        operation_id,
+        generation,
+        (ReconciliationChangeCount("actuator", "added", "cucina", 2),),
+        NOW,
+    )
+    fact = CONFIGURATION_RECONCILED.core_adapter(event, None)
+    assert fact.fact_type == "configuration.reconciled"
+    assert fact.where == Location("casa") and fact.when == NOW
+    assert fact.how.source.source_id == "layer6.configuration_reconciliation"
+    assert fact.value.context["changes"] == (
+        '[{"change":"added","count":2,"object_kind":"actuator","room_id":"cucina"}]'
+    )
+    services = Services()
+    events = []
+    hass = SimpleNamespace(
+        config=SimpleNamespace(language="en"),
+        services=services,
+        bus=SimpleNamespace(async_fire=lambda kind, data: events.append((kind, data))),
+    )
+    monkeypatch.setattr(
+        module,
+        "import_module",
+        lambda _name: SimpleNamespace(
+            async_get=lambda _hass: SimpleNamespace(async_get_area=lambda _id: None)
+        ),
+    )
+    notifications = HASystemHealthNotifications(
+        hass,
+        None,
+        None,
+        load_notification_fallback_texts(),
+        manifest_active=lambda: False,
+        schedule=track_task,
+        active_recipients=lambda: (
+            _recipient("admin-a", "notify.a"),
+            _recipient("admin-b", "notify.b"),
+            _recipient("resident", "notify.c", administrator=False),
+        ),
+        templates=load_notification_templates(),
+    )
+    record = notifications.on_configuration_reconciliation(event)
+    assert notifications.on_configuration_reconciliation(event) is record
+    await finish_tasks()
+    assert [call[1] for call in services.calls] == ["a", "b"]
+    assert all(
+        call[2]["data"]["url"] == "/heima/system/history/composed-s13" for call in services.calls
+    )
+    assert events[0][1]["family"] == "governance"
+    assert events[0][1]["phase"] == "committed"
+    assert notifications.diagnostics["configuration.reconciled.deliveries_from_memory"] == 1
+
+
+@pytest.mark.spec("CA4-254/S22")
+@pytest.mark.asyncio
+async def test_reconciliation_release_only_appends_fact_and_retires_without_delivery(tmp_path):
+    from hashlib import sha256
+
+    generation = "composed-release"
+    event = ConfigurationReconciliationOccurrence(
+        sha256(("configuration.reconciled.operation.v1:" + generation).encode()).hexdigest(),
+        generation,
+        (ReconciliationChangeCount("room", "released", "living", 1),),
+        NOW,
+    )
+    path = tmp_path / "release-only.sqlite"
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    services = Services()
+    notifications = HASystemHealthNotifications(
+        SimpleNamespace(config=SimpleNamespace(language="en"), services=services),
+        host,
+        CycleClock(None),
+        load_notification_fallback_texts(),
+        manifest_active=lambda: True,
+        schedule=track_task,
+    )
+    notifications.attach_cycle(lambda: None)
+    notifications.on_configuration_reconciliation(event)
+    coordinator, cycle, port, delivered = _admission_port(
+        kind="configuration.reconciled", producer="layer6.configuration_reconciliation"
+    )
+    notifications.admit_pending(cycle, coordinator, port)
+    assert len(delivered) == 1
+    assert delivered[0].notification.terminal_phase == "retired"
+    assert delivered[0].fact.value.context["phase"] == "holds_released"
+
+    def commit():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(CycleFactBatchWrite("run-1", CycleCommitMarker(1, cycle.when), tuple(delivered)))
+        db.close()
+
+    try:
+        await asyncio.to_thread(commit)
+        await notifications.after_batch_committed(cycle.cycle_id)
+        assert services.calls == []
+        assert notifications.diagnostics["configuration.reconciled.records_retired.audit_only"] == 1
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "retired",
+            )
+    finally:
+        await host.aclose()

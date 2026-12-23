@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +19,8 @@ from ...runtime.notification_delivery import (
     NotificationDelivery,
     ReadyNotification,
 )
+from ...runtime.room_staging import Room
+from ...runtime.system_health_notification import NOTIFICATION_KINDS
 from ...runtime.timing import AtJobScheduler, MonotonicTimer
 from ...storage.notification_outbox_port import NotificationOutboxPort
 from ...storage.writer_host import SQLiteWriterHost
@@ -74,6 +77,49 @@ def render_system_health(
     return title, message
 
 
+def render_configuration_reconciliation(
+    fact: HouseFact,
+    locale: str,
+    resources: Mapping[str, Mapping[str, str]],
+    room_names: Mapping[str, str],
+) -> tuple[str, str]:
+    value = fact.value
+    assert isinstance(value, OperationalEventValue)
+    context = value.context
+    english = resources["en"]
+    selected = resources.get(locale, english)
+
+    def label(key: str) -> str:
+        return selected.get(key, english.get(key, key))
+
+    title = label("notification.configuration.reconciled.title")
+    prefix = label("notification.configuration.reconciled.message")
+    more = label("notification.configuration.reconciled.more")
+    entries = json.loads(str(context["changes"]))
+    parts: list[str] = []
+    for index, item in enumerate(entries):
+        kind = str(item["object_kind"])
+        kind_key = "notification.configuration.reconciled.kind." + kind
+        kind_label = selected.get(kind_key, english.get(kind_key, kind))
+        change_label = label("notification.configuration.reconciled.change." + item["change"])
+        room = item["room_id"]
+        room_name = (
+            room_names.get(room, room)
+            if room is not None
+            else label("notification.configuration.reconciled.house")
+        )
+        part = f"{item['count']} {kind_label} {change_label} {room_name}"
+        remaining = sum(int(entry["count"]) for entry in entries[index + 1 :])
+        candidate = "; ".join([*parts, part])
+        tail = f"; {more.format(count=remaining)}" if remaining else ""
+        if len((prefix + candidate + tail).encode("utf-8")) > 600:
+            omitted = sum(int(entry["count"]) for entry in entries[index:])
+            parts.append(more.format(count=omitted))
+            break
+        parts.append(part)
+    return title, prefix + "; ".join(parts)
+
+
 class HASystemHealthNotifications:
     """Bind Layer-6 notification decisions to HA and the SQLite writer."""
 
@@ -92,11 +138,13 @@ class HASystemHealthNotifications:
         active_recipients: Callable[[], tuple[NotificationRecipient, ...]] = tuple,
         templates: Mapping[str, Mapping[str, str]] | None = None,
         timer: MonotonicTimer | None = None,
+        active_rooms: Callable[[], Mapping[str, Room]] = dict,
     ) -> None:
         self._hass = hass
         self._texts = texts
         self._active_recipients = active_recipients
         self._templates = templates or {}
+        self._active_rooms = active_rooms
         self._scheduler: AtJobScheduler | None = (
             AtJobScheduler(timer) if timer is not None else None
         )
@@ -181,8 +229,13 @@ class HASystemHealthNotifications:
     def on_runtime_health(self, occurrence: Any) -> None:
         self._delivery.on_runtime_health(occurrence)
 
+    def on_configuration_reconciliation(self, occurrence: Any) -> Any:
+        return self._delivery.on_configuration_reconciliation(occurrence)
+
     def admit_pending(self, cycle: Any, coordinator: Any, ingress: Any) -> None:
-        self._delivery.admit_pending(cycle, coordinator, ingress)
+        self._delivery.admit_pending(
+            cycle, coordinator, ingress if callable(ingress) else lambda _owner: ingress
+        )
 
     def on_batch_committed(self, cycle_id: int) -> None:
         self._delivery.on_batch_committed(cycle_id)
@@ -204,10 +257,13 @@ class HASystemHealthNotifications:
         reached: frozenset[str],
         fallback_only: bool,
     ) -> DeliveryAttempt:
+        descriptor = NOTIFICATION_KINDS[fact.fact_type]
         recipients = tuple(
             recipient
             for recipient in self._active_recipients()
-            if recipient.administrator and recipient.endpoints
+            if recipient.administrator
+            and recipient.endpoints
+            and "administrators" in descriptor.audiences
         )
         if not recipients or fallback_only:
             accepted = await self._fallback(tag, address)
@@ -217,7 +273,20 @@ class HASystemHealthNotifications:
             return DeliveryAttempt("failed_fallback", reached)
 
         locale = getattr(self._hass.config, "language", "en")
-        title, message = render_system_health(fact, locale, self._templates)
+        if fact.fact_type == "system.health":
+            title, message = render_system_health(fact, locale, self._templates)
+        else:
+            rooms = self._active_rooms()
+            areas = import_module("homeassistant.helpers.area_registry").async_get(self._hass)
+            room_names = {
+                room_id: room.display_name
+                or getattr(areas.async_get_area(room.ha_area_id), "name", None)
+                or room_id
+                for room_id, room in rooms.items()
+            }
+            title, message = render_configuration_reconciliation(
+                fact, locale, self._templates, room_names
+            )
         newly_reached = set(reached)
         for recipient in recipients:
             if recipient.recipient_id in newly_reached:
@@ -249,14 +318,15 @@ class HASystemHealthNotifications:
     def _fire_event(self, fact: HouseFact, channel: str) -> None:
         value = fact.value
         assert isinstance(value, OperationalEventValue)
+        descriptor = NOTIFICATION_KINDS[fact.fact_type]
         bus = getattr(self._hass, "bus", None)
         if bus is not None:
             bus.async_fire(
                 "heima_notification",
                 {
                     "notification_kind": fact.fact_type,
-                    "family": "attention",
-                    "audiences": ["administrators"],
+                    "family": descriptor.default_family,
+                    "audiences": sorted(descriptor.audiences),
                     "phase": value.context["phase"],
                     "operation_id": value.context["operation_id"],
                     "channel": channel,

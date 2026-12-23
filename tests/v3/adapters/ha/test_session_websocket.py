@@ -19,7 +19,16 @@ class _ConfigEntries:
 
 class _Notifications:
     def __init__(
-        self, _hass, _host, _clock, _texts, *, manifest_active, active_recipients, templates
+        self,
+        _hass,
+        _host,
+        _clock,
+        _texts,
+        *,
+        manifest_active,
+        active_recipients,
+        templates,
+        active_rooms,
     ):
         self.closed = False
 
@@ -27,6 +36,9 @@ class _Notifications:
         self.closed = True
 
     def on_runtime_health(self, _occurrence):
+        pass
+
+    def on_configuration_reconciliation(self, _occurrence):
         pass
 
     def attach_cycle(self, _request_cycle):
@@ -193,6 +205,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
 
         def listen_active_composition(self, listener):
             self.active_listener = listener
+
+        def listen_configuration_reconciliation(self, _listener):
+            pass
 
         def listen_reaction_authority(self, _listener):
             return lambda: None
@@ -405,6 +420,7 @@ async def test_stored_composition_restages_after_ha_started(
         cycle_clock=None,
         aclose=lambda: None,
         listen_active_composition=lambda _listener: None,
+        listen_configuration_reconciliation=lambda _listener: None,
         listen_reaction_authority=lambda _listener: lambda: None,
     )
 

@@ -1,6 +1,6 @@
 """Exclusion edit decisions and typed error identity."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from unittest.mock import patch
 
 import pytest
@@ -53,6 +53,31 @@ def _assert_error(base, edits, inventory, object_id, field_path, code):
         error.field_path,
         error.code,
     ) == ("layer2", "derivation_exclusion", object_id, field_path, code)
+
+
+@pytest.mark.parametrize(
+    ("excluded_area", "operation"), [("living", "remove"), ("future", "replace")]
+)
+def test_room_replace_with_exclusion_has_one_active_to_candidate_diff(excluded_area, operation):
+    base, _ = successor_base()
+    room = base.registry.rooms.by_id["living"]
+    edits = [
+        successor_edit(
+            "room", "living", room, "replace", {**asdict(room), "display_name": "Lounge"}
+        ),
+        exclusion_edit(excluded_area),
+    ]
+    edits.sort(key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"]))
+    decoded = _decode(base, edits)
+    room_diffs = [
+        diff
+        for diff in decoded.changes
+        if diff["owner_layer"] == "layer2"
+        and diff["object_kind"] == "room"
+        and diff["object_id"] == "living"
+    ]
+    assert len(room_diffs) == 1
+    assert room_diffs[0]["operation"] == operation
 
 
 @pytest.mark.parametrize(

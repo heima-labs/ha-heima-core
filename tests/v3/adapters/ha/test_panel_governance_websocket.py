@@ -42,6 +42,9 @@ class _API:
     def now(self):
         return datetime(2026, 7, 14, 9, 0)
 
+    def async_get(self, _hass):
+        return SimpleNamespace(async_get_area=lambda _area_id: None)
+
 
 @pytest.mark.asyncio
 async def test_role_filtered_queries_take_identity_only_from_ha(monkeypatch):

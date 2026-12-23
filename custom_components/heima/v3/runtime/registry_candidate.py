@@ -266,7 +266,12 @@ def stage_registry_candidate(
         ),
         state_claims=fusions.producers.state_claims + actuator_channel_state_claims(actuators),
         event_declarations=actuator_event_declarations(actuators)
-        + (EventProducerDeclaration("system.health", Location("casa"), "layer6.system_health"),),
+        + (
+            EventProducerDeclaration("system.health", Location("casa"), "layer6.system_health"),
+            EventProducerDeclaration(
+                "configuration.reconciled", Location("casa"), "layer6.configuration_reconciliation"
+            ),
+        ),
         room_ids=rooms.room_ids,
         zone_ids=zones.zone_ids,
     )

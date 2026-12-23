@@ -34,6 +34,7 @@ CORE_FACT_TYPE_CLAIMS: Final = (
     FactTypeClaim("proposal.review_pending", "layer6.proposal_review", "event"),
     FactTypeClaim("reaction.consent_request", "layer6.consent_request", "event"),
     FactTypeClaim("system.health", "layer6.system_health", "event"),
+    FactTypeClaim("configuration.reconciled", "layer6.configuration_reconciliation", "event"),
     FactTypeClaim("reaction.advisory_feedback", "layer5.advisory_feedback", "event"),
 )
 
