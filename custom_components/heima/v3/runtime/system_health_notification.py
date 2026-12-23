@@ -34,6 +34,7 @@ class NotificationKindDescriptor:
     ]
     item_tag: Callable[[HouseFact | None], str]
     item_address: Callable[[HouseFact | None], str]
+    tag_without_fact: bool
 
 
 def _health_tag(_fact: HouseFact | None) -> str:
@@ -118,6 +119,7 @@ SYSTEM_HEALTH = NotificationKindDescriptor(
     _system_health_core_adapter,
     _health_tag,
     _health_address,
+    True,
 )
 CONFIGURATION_RECONCILED = NotificationKindDescriptor(
     "configuration.reconciled",
@@ -133,6 +135,7 @@ CONFIGURATION_RECONCILED = NotificationKindDescriptor(
     _reconciliation_core_adapter,
     _reconciliation_tag,
     _reconciliation_address,
+    False,
 )
 NOTIFICATION_KINDS = MappingProxyType(
     {

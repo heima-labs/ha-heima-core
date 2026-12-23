@@ -1,6 +1,7 @@
 """Fallback delivery for unconfigured system.health notifications."""
 
 import asyncio
+from dataclasses import replace
 from functools import partial
 from sqlite3 import connect
 from types import SimpleNamespace
@@ -329,8 +330,8 @@ def test_pending_pairs_keep_admission_order_and_raise_old_instant():
         RuntimeHealthOccurrence("b" * 64, 2, "restored", ("no_active_manifest",), later)
     )
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     assert [item.candidate.order for item in delivered] == [AppendOrder(1, 1), AppendOrder(1, 2)]
     assert [item.fact.when for item in delivered] == [
         EvidenceInstant("2026-12-01T10:00:00.000001+00:00"),
@@ -361,13 +362,13 @@ async def test_memory_delivery_finishes_before_pair_admission_without_blocking_c
     requests = []
     notifications.attach_cycle(lambda: requests.append("cycle"))
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     assert delivered == []
     await services.started.wait()
     assert any(not task.done() for task in _TASKS)
     services.release.set()
     await finish_tasks()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     assert len(delivered) == 1
     assert delivered[0].notification.memory_delivered
     assert requests == ["cycle", "cycle"]
@@ -512,7 +513,7 @@ async def test_committed_ready_pair_delivers_and_transitions(tmp_path):
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
 
     def commit():
         db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -569,7 +570,7 @@ async def test_restored_waits_for_first_commit_when_manifest_precedes_cycle_atta
         notifications.attach_cycle(lambda: requests.append("cycle"))
         assert requests == ["cycle"]
         coordinator, cycle, port, delivered = _admission_port()
-        notifications.admit_pending(cycle, coordinator, port)
+        notifications.admit_pending(cycle, coordinator, lambda _owner: port)
         assert len(delivered) == 1
         assert services.calls == []
 
@@ -607,7 +608,7 @@ async def test_causes_changed_is_retired_by_layer6_descriptor_without_delivery(t
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence(phase="causes_changed"))
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     assert delivered[0].notification.terminal_phase == "retired"
 
     def commit():
@@ -648,7 +649,7 @@ async def test_failed_fallback_stays_ready_until_thirty_minute_retry(tmp_path):
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
 
     def commit():
         db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -699,7 +700,7 @@ async def test_failed_batch_memory_delivery_is_not_repeated_after_retry(tmp_path
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     notifications.deliver_uncommitted()
     await finish_tasks()
     assert len(services.calls) == 1
@@ -748,7 +749,7 @@ async def test_memory_delivery_finishing_after_ready_commit_transitions_once(tmp
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     notifications.deliver_uncommitted()
     await services.started.wait()
 
@@ -794,7 +795,7 @@ async def test_ready_commit_finishing_while_memory_delivery_inflight_transitions
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     notifications.deliver_uncommitted()
     await services.started.wait()
 
@@ -842,7 +843,7 @@ async def test_no_manifest_delivery_commits_with_first_ordered_pair_batch(tmp_pa
         RuntimeHealthOccurrence("b" * 64, 2, "restored", ("no_active_manifest",), restored_at)
     )
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     assert [item.candidate.order for item in delivered] == [AppendOrder(1, 1), AppendOrder(1, 2)]
 
     path = tmp_path / "first-cycle.sqlite"
@@ -873,6 +874,56 @@ def _recipient(name, *services, administrator=True, person=None):
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("administrator", "has_endpoint", "has_audience", "expected"),
+    [
+        (True, True, True, "notify"),
+        (False, True, True, "failed_fallback"),
+        (True, False, True, "failed_fallback"),
+        (True, True, False, "failed_fallback"),
+    ],
+)
+async def test_delivery_recipient_eligibility_conditions(
+    monkeypatch, administrator, has_endpoint, has_audience, expected
+):
+    from custom_components.heima.v3.adapters.ha import system_health_notifications as module
+    from custom_components.heima.v3.runtime.system_health_notification import SYSTEM_HEALTH
+
+    recipients = (
+        _recipient(
+            "admin", *("notify.desktop",) if has_endpoint else (), administrator=administrator
+        ),
+    )
+    descriptor = replace(
+        SYSTEM_HEALTH, audiences=frozenset({"administrators"}) if has_audience else frozenset()
+    )
+    monkeypatch.setattr(module, "NOTIFICATION_KINDS", {"system.health": descriptor})
+    services = Services()
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass,
+        None,
+        None,
+        load_notification_fallback_texts(),
+        active_recipients=lambda: recipients,
+        templates=load_notification_templates(),
+    )
+
+    async def unavailable(_tag, _address):
+        return False
+
+    monkeypatch.setattr(notifications, "_fallback", unavailable)
+    result = await notifications._deliver(
+        system_health_fact(occurrence()),
+        SYSTEM_HEALTH_TAG,
+        "/heima/system/health",
+        frozenset(),
+        False,
+    )
+    assert result.channel == expected
+
+
 async def _committed_retry_owner(tmp_path, recipients, services=None, clock=None):
     path = tmp_path / "retry-delivery.sqlite"
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -898,7 +949,7 @@ async def _committed_retry_owner(tmp_path, recipients, services=None, clock=None
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
 
     def commit():
         db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -1147,7 +1198,7 @@ async def test_failed_memory_delivery_waits_for_commit_then_retries(tmp_path):
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     notifications.deliver_uncommitted()
     await finish_tasks()
     assert len(services.calls) == 1
@@ -1187,7 +1238,7 @@ async def _commit_restored(notifications, path):
     coordinator, cycle, port, delivered = _admission_port(
         EvidenceInstant("2026-12-01T10:00:04.000000+00:00")
     )
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
 
     def commit():
         db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -1392,7 +1443,7 @@ async def test_memory_restored_cancels_retry_even_when_retirement_write_fails(tm
         coordinator, cycle, port, delivered = _admission_port(
             EvidenceInstant("2026-12-01T10:00:04.000000+00:00")
         )
-        notifications.admit_pending(cycle, coordinator, port)
+        notifications.admit_pending(cycle, coordinator, lambda _owner: port)
         notifications.deliver_uncommitted()
         await finish_tasks()
         await timer.advance(30)
@@ -1592,7 +1643,7 @@ async def test_administrator_notify_delivery_uses_each_endpoint_and_closed_event
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
 
     def commit():
         db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -1672,7 +1723,7 @@ async def test_unreached_administrator_keeps_ready_record_without_event(tmp_path
     notifications.attach_cycle(lambda: None)
     notifications.on_runtime_health(occurrence())
     coordinator, cycle, port, delivered = _admission_port()
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
 
     def commit():
         db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -1847,7 +1898,7 @@ async def test_one_accepted_endpoint_reaches_recipient_after_another_fails():
 async def test_reconciliation_fact_and_exact_retry_deliver_each_administrator_once(monkeypatch):
     from hashlib import sha256
 
-    from custom_components.heima.v3.adapters.ha import system_health_notifications as module
+    from custom_components.heima.v3.adapters.ha import room_effective_names as module
 
     generation = "composed-s13"
     operation_id = sha256(
@@ -1934,7 +1985,7 @@ async def test_reconciliation_release_only_appends_fact_and_retires_without_deli
     coordinator, cycle, port, delivered = _admission_port(
         kind="configuration.reconciled", producer="layer6.configuration_reconciliation"
     )
-    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, lambda _owner: port)
     assert len(delivered) == 1
     assert delivered[0].notification.terminal_phase == "retired"
     assert delivered[0].fact.value.context["phase"] == "holds_released"

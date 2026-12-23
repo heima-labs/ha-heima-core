@@ -57,8 +57,75 @@ def test_first_system_commit_counts_each_room_under_own_id():
     title, message = render_configuration_reconciliation(
         fact, "en", load_notification_templates(), {"cucina": "Kitchen", "sala": "Lounge"}
     )
-    assert title
-    assert "Kitchen" in message and "Lounge" in message
+    assert title == "Configuration reconciled"
+    assert message == "Heima updated the configuration: Kitchen added; Lounge added"
+
+
+@pytest.mark.parametrize(
+    ("locale", "kind", "change", "room_id", "count", "expected"),
+    [
+        ("en", "actuator", "added", "cucina", 2, "2 lights added in Kitchen"),
+        ("it", "actuator", "added", "cucina", 2, "2 luci aggiunte in Cucina"),
+        ("en", "room", "added", "cucina", 1, "Kitchen added"),
+        ("it", "room", "added", "cucina", 1, "Cucina aggiunta"),
+        ("en", "room", "held", "sala", 1, "Lounge placed on hold"),
+        ("it", "room", "held", "sala", 1, "Sala sospesa"),
+        ("en", "room", "released", "living", 1, "Living released from hold"),
+        ("it", "room", "released", "living", 1, "Living sbloccata"),
+        ("en", "sensor", "removed", None, 1, "1 sensor removed at home"),
+        ("it", "sensor", "removed", None, 1, "1 sensore rimosso in casa"),
+        ("en", "unknown_kind", "added", "cucina", 1, "1 change added for unknown_kind in Kitchen"),
+        (
+            "it",
+            "unknown_kind",
+            "added",
+            "cucina",
+            1,
+            "1 modifica aggiunta per unknown_kind in Cucina",
+        ),
+    ],
+)
+def test_reconciliation_message_is_a_complete_phrase(
+    locale, kind, change, room_id, count, expected
+):
+    fact = CONFIGURATION_RECONCILED.core_adapter(
+        occurrence((ReconciliationChangeCount(kind, change, room_id, count),)), None
+    )
+    title, message = render_configuration_reconciliation(
+        fact,
+        locale,
+        load_notification_templates(),
+        {
+            "cucina": "Kitchen" if locale == "en" else "Cucina",
+            "sala": "Lounge" if locale == "en" else "Sala",
+            "living": "Living",
+        },
+    )
+    assert title == (
+        "Configuration reconciled" if locale == "en" else "Configurazione riconciliata"
+    )
+    assert (
+        message
+        == (
+            "Heima updated the configuration: "
+            if locale == "en"
+            else "Heima ha aggiornato la configurazione: "
+        )
+        + expected
+    )
+
+
+@pytest.mark.parametrize("locale", ["en", "it"])
+def test_all_reconciliation_templates_fit_byte_bounds(locale):
+    resources = load_notification_templates()[locale]
+    prefix = "notification.configuration.reconciled.v1."
+    assert len(resources[prefix + "title"].encode("utf-8")) <= 120
+    for key, phrase in resources.items():
+        if not key.startswith(prefix):
+            continue
+        for count in (1, 2):
+            rendered = phrase.format(count=count, room="A" * 80, kind="unknown_kind")
+            assert len((resources[prefix + "message"] + rendered).encode("utf-8")) <= 600
 
 
 @pytest.mark.spec("CA4-254/S22")
@@ -126,6 +193,22 @@ def test_zero_count_rejected():
         ReconciliationChangeCount("room", "added", "cucina", 0)
 
 
+@pytest.mark.parametrize(
+    ("first_room", "valid"),
+    [(None, True), ("z", False)],
+)
+def test_canonical_room_sort_uses_empty_key_for_house(first_room, valid):
+    changes = (
+        ReconciliationChangeCount("sensor", "added", first_room, 1),
+        ReconciliationChangeCount("sensor", "added", "a", 1),
+    )
+    if valid:
+        assert occurrence(changes).changes == changes
+    else:
+        with pytest.raises(ValueError, match="canonical unique order"):
+            occurrence(changes)
+
+
 @pytest.mark.spec("CA4-254/S24")
 @pytest.mark.parametrize("locale", ["en", "it"])
 def test_forty_rooms_message_fits_bound_and_counts_omitted(locale):
@@ -143,8 +226,8 @@ def test_forty_rooms_message_fits_bound_and_counts_omitted(locale):
     visible = sum(name in message for name in names.values())
     assert visible < 40
     assert (
-        load_notification_templates()[locale]["notification.configuration.reconciled.more"].format(
-            count=40 - visible
-        )
+        load_notification_templates()[locale][
+            "notification.configuration.reconciled.v1.more.other"
+        ].format(count=40 - visible)
         in message
     )

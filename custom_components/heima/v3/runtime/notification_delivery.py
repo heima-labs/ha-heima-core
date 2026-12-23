@@ -437,7 +437,7 @@ class NotificationDelivery:
             ),
             None,
         )
-        tag = notification_item_tag(kind) if kind == SYSTEM_HEALTH.notification_kind else None
+        tag = notification_item_tag(kind) if NOTIFICATION_KINDS[kind].tag_without_fact else None
         if current is not None:
             if current.fact is not None:
                 tag = notification_item_tag(kind, current.fact)
@@ -460,7 +460,7 @@ class NotificationDelivery:
         self, kind: str, operation_id: str, order: tuple[str, int, int] | None
     ) -> None:
         current = self._retries.get((kind, operation_id))
-        tag = notification_item_tag(kind) if kind == SYSTEM_HEALTH.notification_kind else None
+        tag = notification_item_tag(kind) if NOTIFICATION_KINDS[kind].tag_without_fact else None
         if current is not None:
             if current.record.fact is not None:
                 tag = notification_item_tag(kind, current.record.fact)

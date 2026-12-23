@@ -7,6 +7,7 @@ from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.house_avatar import meteorological_season, select_avatar_state
 from ...runtime.panel_governance_projection import project_panel_governance
 from .house_avatar_feed import HouseAvatarFeed
+from .room_effective_names import room_effective_names
 from .startup import HAStartupRuntime
 
 
@@ -29,13 +30,7 @@ class _Message(TypedDict):
 def _hold_names(hass: object, active: ChangeSetPreview | None) -> dict[str, str]:
     if active is None:
         return {}
-    areas = import_module("homeassistant.helpers.area_registry").async_get(hass)
-    return {
-        room_id: room.display_name
-        or getattr(areas.async_get_area(room.ha_area_id), "name", None)
-        or room_id
-        for room_id, room in active.registry.rooms.by_id.items()
-    }
+    return room_effective_names(hass, active.registry.rooms.by_id)
 
 
 def register_panel_governance_websocket(

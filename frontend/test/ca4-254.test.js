@@ -77,7 +77,7 @@ function findClick(value) {
   return null;
 }
 
-test('CA4-254/S7: Overview hold action stages a remove from the item itself', async () => {
+test('CA4-254 L8 §7: Overview hold action stages a remove from the item itself', async () => {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   const hold = {kind: 'reconciliation_hold', object_kind: 'reconciliation_hold',
     object_id: 'room:living', fingerprint: 'fingerprint', definition: {object_kind: 'room',

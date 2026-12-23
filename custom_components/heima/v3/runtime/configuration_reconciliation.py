@@ -2,12 +2,12 @@
 
 from collections import Counter
 from collections.abc import Mapping
-from hashlib import sha256
 
 from ..contracts.configuration_reconciliation import (
     ConfigurationReconciliationOccurrence,
     ReconciliationChange,
     ReconciliationChangeCount,
+    reconciliation_notification_operation_id,
 )
 from ..contracts.generations import ComposedGenerationManifest
 from .ha_inventory_snapshot import ReconciliationHold
@@ -62,9 +62,7 @@ def build_configuration_reconciliation_occurrence(
         )
     )
     return ConfigurationReconciliationOccurrence(
-        sha256(
-            ("configuration.reconciled.operation.v1:" + manifest.composed_generation_id).encode()
-        ).hexdigest(),
+        reconciliation_notification_operation_id(manifest.composed_generation_id),
         manifest.composed_generation_id,
         changes,
         manifest.effective_at,

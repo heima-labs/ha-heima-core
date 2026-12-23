@@ -50,6 +50,9 @@ class _API:
 async def test_role_filtered_queries_take_identity_only_from_ha(monkeypatch):
     api = _API()
     monkeypatch.setattr(panel_governance_websocket, "import_module", lambda _: api)
+    from custom_components.heima.v3.adapters.ha import room_effective_names
+
+    monkeypatch.setattr(room_effective_names, "import_module", lambda _: api)
     snapshot = _snapshot()
 
     async def current():

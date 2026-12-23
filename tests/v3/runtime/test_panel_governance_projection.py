@@ -105,6 +105,24 @@ def test_admin_overview_lists_each_active_hold_with_edit_identity(monkeypatch):
     assert "pending_items" not in resident
 
 
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [(None, "living"), ({"living": "Living Room"}, "Living Room")],
+)
+def test_hold_name_falls_back_to_id(monkeypatch, names, expected):
+    monkeypatch.setattr(
+        panel_governance_projection,
+        "decode_layer2_inventory",
+        lambda _archive: SimpleNamespace(
+            holds=(ReconciliationHold("room", "living", None, "staging_error", ()),)
+        ),
+    )
+    overview, _ = project_panel_governance(
+        _snapshot(), ha_user_id="admin", is_admin=True, locale="en", hold_names=names
+    )
+    assert overview["pending_items"][0]["effective_name"] == expected
+
+
 @pytest.mark.spec("CA4-219/S4")
 def test_overview_exposes_catalog_group_label_and_backend_comparison_key():
     snapshot = _snapshot(two=True)

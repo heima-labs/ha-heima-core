@@ -118,20 +118,21 @@ HEAD changes.
   Layer 6; governance delivery or audit-only retirement, active Overview holds
   with Apply the change, and one Room preview diff per Room.
 
-## Current slice — RC-5 (CA4-254), complete (2026-12-23)
+## Current slice — RC-5-FIX (CA4-254), complete (2026-12-24)
 
-Base `b04e1963`; planning HEAD `560fa250`; explicit GPT-6 Sol Medium.
+Base `aed0aab9`; planning HEAD `560fa250`; explicit GPT-6 Sol Medium.
 Tracked tree clean at start. Preserve untracked `audit.json`, `audit_home.json`,
 `docs/assets/heima-avatar-kit/`, `frontend/e2e-repro/`, and
-`playwright.repro.config.js`. F4 regression failed twice before fix, then passed.
-Changed contracts, reconciliation builder/commit handoff, Layer-6 registration,
-delivery, HA rendering, Overview projection/panel, Room diff merge and tests.
-Full V3 gate: 6,811 passed, two skipped; format/check, mypy, economy, diff check
-passed. Node: 388 passed. Mutmut scoped run on F4 merge and phase derivation
-did not collect stats: baseline in `mutants/` failed on the new resource key;
-no mutant was active. C-09: no listed compound decision in the three required
-logic files. No e2e by explicit RC-5 instruction. No open spec question or new
-implementation decision. Next: RC-6 in a new session.
+`playwright.repro.config.js`. Changed en/it templates and HA renderer, shared
+Room-name adapter, contract operation id, callable ingress, descriptor tag and
+renderer dispatch, S7 test label and Python tests. Focused suite: 108 passed;
+template tests: 25 passed. Full gate: 6,837 passed, two skipped; format/check,
+mypy, economy and diff check passed. Node: 388 passed. CA4-254 uncovered exactly
+S3, S7, S10, S17. Four compound expressions from base `b04e1963` have
+parametrized rows. C-08 exempt: remaining presentation and adapter logic.
+Mutmut baseline in `mutants/` failed on the copied panel test's old area-registry
+patch before any mutant ran; no stats collected. No e2e per prompt. No open spec
+question or new implementation decision. Next: RC-6 in a new session.
 
 Spec digest: L2 §2.11 occurrence: sha256 operation id from composed generation,
 nonempty canonical counts `(object_kind, change, room_id)`; held only newly
