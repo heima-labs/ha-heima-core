@@ -17,15 +17,17 @@ artificially.
 - Before the run, count the selected mutants (generate, then count the keys of the selected
   functions in `mutants/**/*.meta`). Above about 300, do not run: extract the changed logic into a
   smaller function, or apply C-09 (a) rows.
-- If the baseline fails inside `mutants/` with no mutant active, record the reason in one line and
-  apply C-09 (a). Do not diagnose the environment inside the slice.
+- If the baseline fails inside `mutants/` with no mutant active after `scripts/v3_mutmut_sync.py`
+  ran, record the reason in one line and apply C-09 (a). Do not diagnose the environment inside
+  the slice.
 
 ## Recipe (from R1c/R1d)
 
-1. Delete `mutants/mutmut-stats.json`, and copy every test file you changed or added into
-   `mutants/tests/...` (mutmut does not refresh an existing copy). Do not remove `mutants/`:
-   the sandbox rejects `rm -rf`, and the stats file plus the copied tests are enough after an
-   interrupted run.
+1. Delete `mutants/mutmut-stats.json`, then run
+   `.venv-v3/bin/python scripts/v3_mutmut_sync.py`. mutmut regenerates mutated sources but
+   never refreshes the tests, resources and `also_copy` paths of an existing `mutants/`; a stale
+   copy fails the no-mutant baseline (RC-5-FIX old panel test, ARCH-0 untranslated title). Do
+   not remove `mutants/`: the sandbox rejects `rm -rf`.
 2. Select by name glob: a function `custom_components.heima.v3.runtime.<module>.x_<name>*`,
    a method `...<module>.xǁ<Class>ǁ<method>*`, a whole module `...<module>.*`.
 3. Run in the background with the output redirected to a file; never print the progress
@@ -39,8 +41,8 @@ artificially.
    authority and persistence-integrity logic needs parametrized MC/DC rows and a
    `MC/DC: <test id>` line. For other logic, the mutmut line is the evidence when no
    non-equivalent survivor remains on the decision.
-5. After you strengthen tests for the printed survivors, copy the changed test files into
-   `mutants/tests/...` and rerun once, only the survivor mutants by full name
+5. After you strengthen tests for the printed survivors, run `scripts/v3_mutmut_sync.py` again
+   and rerun once, only the survivor mutants by full name
    (`mutmut run <name> <name> ...`), never the function glob. Report that result. Do not
    iterate further: a survivor still alive after that rerun gets an equivalence or contract-gap
    explanation in the commit message.

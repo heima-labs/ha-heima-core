@@ -114,6 +114,26 @@ def test_arch_s4_builder_order_is_permutation_invariant(ids):
     assert [item.object_id for item in read_layer_record(forward, "layer6").objects] == sorted(ids)
 
 
+def test_arch_s4_builder_orders_by_kind_then_id():
+    objects = [("b_kind", "a", {}, {}), ("a_kind", "z", {}, {})]
+    frame = read_layer_record(build_layer_record("layer6", objects, {}, {}), "layer6")
+    assert frame.layer == "layer6"
+    assert [(item.object_kind, item.object_id) for item in frame.objects] == [
+        ("a_kind", "z"),
+        ("b_kind", "a"),
+    ]
+
+
+@pytest.mark.parametrize(("field", "value"), (("object_kind", 1), ("object_id", 1)))
+def test_arch_s6_frame_rejects_non_text_identity(field, value):
+    row = {"object_kind": "kind", "object_id": "id", "definition": {}, "assigned": {}}
+    row[field] = value
+    raw = {"layer": "layer6", "objects": [row], "inputs": {}, "assigned": {}}
+    base = stage_layer6_recipients(frozenset())[1]
+    with pytest.raises(ValueError, match="identity"):
+        read_layer_record(StoredLayerDefinition(base.ref, canonical_json_bytes(raw)), "layer6")
+
+
 @pytest.mark.parametrize(
     ("kind", "object_id", "valid"),
     (

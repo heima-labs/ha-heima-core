@@ -117,6 +117,13 @@ HEAD changes.
 - RC-5 (CA4-254): committed system reconciliation hands count-only occurrences to
   Layer 6; governance delivery or audit-only retirement, active Overview holds
   with Apply the change, and one Room preview diff per Room.
+- ARCH-0 (`59056b16`): shared codec B (`runtime/definition_codec.py`), record
+  frame (`storage/layer_record.py`), L3/L6 B records with the L6 reader, recipient
+  `objects/*` from the record, `V3_STORAGE_FORMAT = 1` gate before schema writes.
+  Deploy needs `heima_v3.sqlite3` removed (D-ARCH-7). ARCH-0-FIX: mutmut tree sync
+  (`scripts/v3_mutmut_sync.py`, run before every `mutmut run`); scoped C-08 on the
+  ARCH-0 functions: 3 actionable survivors killed by new frame tests, the rest
+  message-only or `cast`/sort-key equivalents.
 
 ## Current slice — ARCH-0, complete (2026-12-24)
 
