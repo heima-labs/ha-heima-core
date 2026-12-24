@@ -118,7 +118,19 @@ HEAD changes.
   Layer 6; governance delivery or audit-only retirement, active Overview holds
   with Apply the change, and one Room preview diff per Room.
 
-## Current slice — RC-5-FIX (CA4-254), complete (2026-12-24)
+## Current slice — ARCH-0, not started (2026-12-24)
+
+ARCH spec approved 2026-12-24 (`docs/v3/ARCH_SPEC.md`, D-ARCH-1..12, plan section "ARCH" before
+RC-6). Next: ARCH-0 preflight inventory at HEAD with the independent verifier, then the Codex prompt
+(GPT-6 Sol). RC-6 waits for ARCH; its gaps G1–G6 are decided after ARCH. Storage restarts empty
+(no backward compatibility, D-ARCH-6).
+
+Spec digest (ARCH): one codec B; record `{layer, objects:[{object_kind, object_id, definition,
+assigned}], inputs, assigned}`, objects sorted by `(kind, id)`; L8 §6.2 definition = payload;
+`V3_STORAGE_FORMAT` in `PRAGMA user_version`, refusal before the schema transaction; one reader per
+layer; no restart behavior change (D-ARCH-9).
+
+## Previous slice — RC-5-FIX (CA4-254), complete (2026-12-24)
 
 Base `aed0aab9`; planning HEAD `560fa250`; explicit GPT-6 Sol Medium.
 Tracked tree clean at start. Preserve untracked `audit.json`, `audit_home.json`,

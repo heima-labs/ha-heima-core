@@ -57,11 +57,36 @@ with the RC-1a system commit function.
    `configuration.reconciled` (Layer 6 §9.5, §14), history link, holds as Overview items with
    "Apply the change" (D-RC5-2), `room_id` of a Room (D-RC5-3), `released` (D-RC5-4), message bound (D-RC5-5), F4 fix. Scenarios S13, S21–S24.
    Mutmut exempt: presentation.
-6. **RC-6 History entry (D-RC5-1).** Layer 8 §7 entry of one composed generation at
+**ARCH — one record format for L2–L6 (approved 2026-12-24, `docs/v3/ARCH_SPEC.md`, D-ARCH-1..12).**
+Before RC-6. All GPT-6 Sol; mutmut on `storage/` and bootstrap (C-08); every slice raises
+`V3_STORAGE_FORMAT` and the developer removes lab and production `heima_v3.sqlite3` at its deploy.
+Each slice has a mandatory preflight inventory (`rg` list in `ARCH_SPEC.md` §3, with the independent
+verifier) and the slice gate.
+- ARCH-0: shared codec module, record shape, reader frame, storage format gate (D-ARCH-7); L3 and
+  L6 records (D-ARCH-10) and their consumers. Scenarios S4, S6, S7, S13.
+- ARCH-1a: B coverage of all L2 types (D-ARCH-1), canonical order of L2 stagers (D-ARCH-4); codec A
+  still writes. Scenarios S1 (L2), S10.
+- ARCH-1b: L2 record in B with every consumer (restart D-ARCH-9, bootstrap drop, `objects/*`,
+  inventory reconciliation, D-ARCH-12, diagnostics, frontend, Fusion fingerprint); codec A and its
+  decoders removed. Scenarios S2, S8, S11, S12.
+- ARCH-2: L5 (D-ARCH-8, D-ARCH-10 for L5). Scenarios S1 (L5), S3, S9, S14.
+- ARCH-3: L4 (D-ARCH-5). Scenarios S1 (L4), S5, S15.
+
+6. **RC-6 History entry (D-RC5-1, after ARCH).** Layer 8 §7 entry of one composed generation at
    `/heima/system/history/<composed_generation_id>`: `history/diff` against the previous
    generation (actor, time, field-level diff); a system reconciliation entry shows "Heima", groups
    by Room, offers "Exclude" on added derived objects and "Apply the change" on held changes.
    Generic for every generation. Out: `history/list`, filters, object slice, restore (D-RC4-3).
+
+Tracked (ARCH, 2026-12-24) — BOOT-DROP, decide in a slice right after ARCH: bootstrap failures that
+are not droppable make Heima V3 not start: a changed HA unit of a quantitative HA-state Sensor
+(`sensor_input_staging.py` 128); a zone role or declared-context source that fails after a drop
+(plain `ValueError`, `zone_staging.py` 96-105, `declared_context_staging.py` 117-120); a guest-stay
+default that refers to a dropped Room (`KeyError` at `drop_layer2_archive_object.py` 25).
+Other ARCH tracked items: `ARCH_SPEC.md` §5.
+
+Tracked — RC-CLEAN, before CA4-255: actuator phrases in resources say "light"/"luce"; remove
+`docs/v3/testing/RC5_FIX_EVIDENCE.md`; stale mutmut baseline in `mutants/`.
 
 Tracked (RC-4 preflight, 2026-12-23, D-RC4-3): Layer 8 §7 history and restore is in no plan phase.
 When it is planned, its slice covers CA4-254 S17 and the "across restore" part of S11 (restore loads
