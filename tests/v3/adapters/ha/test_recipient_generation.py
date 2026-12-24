@@ -1,7 +1,7 @@
 """Recipient changes commit and restage with their composed generation."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from sqlite3 import connect
@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot, restart_composition
+from custom_components.heima.v3.adapters.ha.object_websocket import _objects
 from custom_components.heima.v3.adapters.ha.sensor_reader import HASensorReader
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
@@ -22,6 +23,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.layer6_recipient_staging import (
+    Layer6Generation,
     NotificationEndpoint,
     NotificationRecipient,
     recipient_definitions,
@@ -395,7 +397,72 @@ async def test_legacy_person_archive_upgrades_or_invalidates(
 def test_first_install_without_recipient_has_real_empty_layer6():
     preview = _candidate({"base_composed_generation_id": None, "edits": []})
     assert recipient_definitions(preview.records[4]) == ()
-    assert json.loads(preview.records[4].definition_bytes) == {"layer": "layer6", "recipients": []}
+    assert json.loads(preview.records[4].definition_bytes) == {
+        "layer": "layer6",
+        "objects": [],
+        "inputs": {},
+        "assigned": {},
+    }
+
+
+def test_arch_s2_recipient_object_queries_use_record_definition():
+    recipient = NotificationRecipient(
+        "installer", None, (NotificationEndpoint("notify.mobile_app_phone", False),), True
+    )
+    preview = _candidate({"base_composed_generation_id": None, "edits": [_edit(recipient)]})
+    preview = replace(
+        preview,
+        layer6=Layer6Generation(
+            preview.layer6.generation_id, preview.layer6.definition_fingerprint, ()
+        ),
+    )
+    listed = _objects(preview, "recipient")
+    assert len(listed) == 1
+    assert listed[0]["object_id"] == "installer"
+    assert listed[0]["definition"] == asdict(recipient) | {
+        "endpoints": [{"service": "notify.mobile_app_phone", "supports_actions": False}]
+    }
+    assert (
+        listed[0]["fingerprint"]
+        == "397f81a57d9b9226ffff7cf4d204eae62908d9c7c14744b71b5f9b0c65ce7019"
+    )
+    assert listed[0]["editable_fields"] is None
+
+
+@pytest.mark.asyncio
+async def test_arch_s6_empty_first_start_restart_keeps_one_composition(tmp_path, monkeypatch):
+    path = tmp_path / "heima_v3.sqlite3"
+    preview = _candidate({"base_composed_generation_id": None, "edits": []})
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            preview,
+            actor_ref="admin",
+            operation_id="arch-empty",
+            change_set_fingerprint="arch-empty",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+    finally:
+        await runtime.aclose()
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=SimpleNamespace(get=lambda _id: None)), restarted
+        )
+        assert restarted.active_composition is not None
+        for index in (1, 3, 4):
+            assert (
+                restarted.active_composition.records[index].definition_bytes
+                == preview.records[index].definition_bytes
+            )
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (1,)
+    finally:
+        await restarted.aclose()
 
 
 def test_successor_sensor_edit_keeps_person_source_until_person_replace():

@@ -376,7 +376,7 @@ def test_form_schema_is_admin_only_and_works_before_first_start(monkeypatch):
     assert admin.results[0][1]["fields"]
 
 
-def test_recipient_schema_and_object_queries(monkeypatch):
+def test_arch_s2_recipient_schema_and_object_queries(monkeypatch):
     generation, record, _ = stage_layer6_recipients(
         frozenset(),
         edits=(
@@ -429,6 +429,9 @@ def test_recipient_schema_and_object_queries(monkeypatch):
         "endpoints": [],
         "administrator": True,
     }
+    assert (
+        listed[0]["definition"] == json.loads(record.definition_bytes)["objects"][0]["definition"]
+    )
     commands["heima/v3/objects/get"](
         hass, admin, {"id": 73, "object_kind": "recipient", "object_id": "installer"}
     )

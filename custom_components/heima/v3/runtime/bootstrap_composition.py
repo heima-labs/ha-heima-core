@@ -11,7 +11,7 @@ from ..contracts.generations import ComposedGenerationManifest, LayerGenerationR
 from ..contracts.instants import format_instant
 from ..storage.decode_layer2_context import decode_layer2_context_definitions
 from ..storage.drop_layer2_archive_object import drop_layer2_archive_object
-from ..storage.empty_layer_generation import restage_empty_layer_generation
+from ..storage.empty_layer_generation import restage_empty_layer3_generation
 from ..storage.layer2_definition_archive import Layer2DefinitionArchive
 from ..storage.migrate_legacy_room_archive import migrate_legacy_room_archive
 from ..storage.read_composed_generation import UnvalidatedComposition
@@ -107,8 +107,7 @@ async def restage_bootstrap_composition(
             diagnostic.object_id,
             diagnostic.field_path,
         )
-    for index in (1,):
-        restage_empty_layer_generation(stored.layers[index])
+    restage_empty_layer3_generation(stored.layers[1])
     semantic = stage_semantic_static_candidate(
         registry,
         core_occupancy_definitions(registry),

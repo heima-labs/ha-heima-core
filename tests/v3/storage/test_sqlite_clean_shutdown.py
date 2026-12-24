@@ -36,11 +36,15 @@ from custom_components.heima.v3.storage.sqlite_process_interruption import (
     prepare_process_interruption_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.storage_format import V3_STORAGE_FORMAT
 from tests.v3.support.continuity_accounting import instant
 
 
 def prepared(path):
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    writer.run(
+        lambda connection: connection.execute(f"PRAGMA user_version = {V3_STORAGE_FORMAT}").close()
+    )
     writer.run(prepare_continuity_watermark_schema)
     writer.run(prepare_process_interruption_schema)
     writer.run(prepare_cycle_batch_schema)
@@ -75,6 +79,9 @@ def records(path):
 
 def snapshot_prepared(path, *, changed=False, old_absent=False):
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    writer.run(
+        lambda connection: connection.execute(f"PRAGMA user_version = {V3_STORAGE_FORMAT}").close()
+    )
     writer.run(prepare_continuity_watermark_schema)
     writer.run(prepare_process_interruption_schema)
     writer.run(prepare_cycle_batch_schema)

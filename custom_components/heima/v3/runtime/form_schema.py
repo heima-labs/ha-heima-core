@@ -25,9 +25,10 @@ from .actuator_staging import (
 )
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
+from .definition_codec import _kind
 from .formula_registry import RegisteredFormula
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, WeightedQuorumStrategy
-from .layer2_definition_json import _KINDS, _kind
+from .layer2_definition_json import _KINDS
 from .layer2_source_tables import ATTRIBUTE_ROWS, ENVIRONMENTAL_SLOTS
 from .layer6_recipient_staging import NotificationRecipient
 from .room_staging import Room

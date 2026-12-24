@@ -1033,7 +1033,10 @@ def test_active_configuration_and_person_redaction(setup):
     assert fields["persons"][0]["$fields"]["ha_person_id"] == "person_1"
     assert fields["persons"][0]["$fields"]["ha_user_id"] == "ha_user_1"
     assert fields["person_sources"][0]["$fields"]["entity_id"] == "person.person_1"
-    recipient = configuration["layer6"]["recipients"][0]
+    recipient_object = configuration["layer6"]["objects"][0]
+    assert recipient_object["object_kind"] == "recipient"
+    assert recipient_object["object_id"] == "person_1"
+    recipient = recipient_object["definition"]
     assert recipient["recipient_id"] == recipient["ha_person_id"] == "person_1"
     assert recipient["endpoints"][0]["service"] == "notify_target_1"
     assert result["generation"]["manifest"]["actor_ref"] == "ha_user_1"

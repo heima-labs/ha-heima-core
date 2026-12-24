@@ -21,6 +21,7 @@ from ...runtime.fusion_staging import FactRef, FormulaStrategy
 from ...runtime.goal_device_needs import derive_goal_device_needs
 from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
+from ...runtime.layer6_recipient_staging import decode_recipient, read_layer6_frame
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from ...runtime.reconciliation_hold_entry import reconciliation_hold_entry
@@ -127,12 +128,14 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         return [
             {
                 "object_kind": kind,
-                "object_id": item.recipient_id,
-                "definition": plain(asdict(item)),
-                "fingerprint": object_definition_fingerprint(kind, item),
+                "object_id": item.object_id,
+                "definition": item.definition,
+                "fingerprint": object_definition_fingerprint(
+                    kind, decode_recipient(item.definition, item.object_id)
+                ),
                 "editable_fields": None,
             }
-            for item in active.layer6.recipients
+            for item in read_layer6_frame(active.records[4]).objects
         ]
     if kind in ("reaction", "guard_profile"):
         archive = json.loads(active.records[3].definition_bytes)

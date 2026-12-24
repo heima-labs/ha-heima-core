@@ -421,9 +421,9 @@ def stage_routine_reactions(
 ) -> StagedRoutineReactions:
     """Validate first-install Layer-5 edits and archive their compiled plans."""
     if not edits:
-        from ..storage.empty_layer_generation import stage_empty_layer_generation
+        from ..storage.empty_layer_generation import stage_empty_layer5_generation
 
-        return StagedRoutineReactions(stage_empty_layer_generation("layer5"), ())
+        return StagedRoutineReactions(stage_empty_layer5_generation(), ())
     profiles: dict[str, tuple[Location, dict[str, object]]] = {}
     reactions: list[dict[str, object]] = []
     reaction_public_fields: dict[str, tuple[object, object]] = {}
@@ -807,9 +807,9 @@ def restage_routine_reactions(
     capability_results: dict[str, dict[str, object]] | None = None,
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
-    from ..storage.empty_layer_generation import stage_empty_layer_generation
+    from ..storage.empty_layer_generation import stage_empty_layer5_generation
 
-    empty = stage_empty_layer_generation("layer5")
+    empty = stage_empty_layer5_generation()
     if stored.ref == empty.ref and stored.definition_bytes == empty.definition_bytes:
         result = stage_routine_reactions(additions, registry, semantic, labels, capability_results)
         if not readded_reaction_ids:

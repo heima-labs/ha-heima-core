@@ -7,6 +7,39 @@ import pytest
 
 from custom_components import heima
 from custom_components.heima.v3.adapters.ha import session_websocket
+from custom_components.heima.v3.storage.storage_format import StorageFormatRefused
+
+
+@pytest.mark.asyncio
+async def test_arch_s13_setup_refusal_logs_one_error_without_traceback(
+    monkeypatch, caplog, tmp_path
+):
+    const = ModuleType("homeassistant.const")
+    const.EVENT_HOMEASSISTANT_STOP = "stop"
+    const.EVENT_HOMEASSISTANT_STARTED = "started"
+    monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
+    monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+    monkeypatch.setattr(heima, "load_build_identity", lambda _path: object())
+
+    async def refuse(_path):
+        raise StorageFormatRefused(0, 1)
+
+    monkeypatch.setattr(heima, "start_ha_runtime", refuse)
+
+    class Hass:
+        config = SimpleNamespace(path=lambda filename: str(tmp_path / filename))
+
+        async def async_add_executor_job(self, target):
+            return target()
+
+    with caplog.at_level("ERROR"):
+        assert not await heima.async_setup_entry(Hass(), object())
+    errors = [record for record in caplog.records if record.name == heima.__name__]
+    assert len(errors) == 1
+    assert errors[0].exc_info is None
+    assert "heima_v3.sqlite3" in errors[0].message
+    assert "0" in errors[0].message and "1" in errors[0].message
+    assert "Remove the file to start empty" in errors[0].message
 
 
 class _ConfigEntries:

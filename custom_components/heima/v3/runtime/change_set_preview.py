@@ -13,7 +13,7 @@ from ..contracts.fact_sources import FactSourceFingerprint
 from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import format_instant
 from ..contracts.location import Location
-from ..storage.empty_layer_generation import stage_empty_layer_generation
+from ..storage.empty_layer_generation import stage_empty_layer3_generation
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import (
     StagedLayerRecord,
@@ -244,7 +244,7 @@ def stage_change_set_preview(
         indirect_contracts=(),
     )
     layer2 = stage_layer2_registry_record(registry)
-    layer3 = stage_empty_layer_generation("layer3")
+    layer3 = stage_empty_layer3_generation()
     layer4 = stage_layer4_semantic_record(
         bootstrap_layer4_generation_id or f"layer4-{semantic.generation_fingerprint}", semantic
     )

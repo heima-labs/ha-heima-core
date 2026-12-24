@@ -438,7 +438,7 @@ async def test_any_bounded_repeated_unclean_start_preserves_one_gap(restarts):
 @pytest.mark.asyncio
 async def test_unwritable_path_refuses_startup(tmp_path):
     path = tmp_path / "missing" / "v3.sqlite3"
-    with pytest.raises(RuntimeError, match="schema could not be committed"):
+    with pytest.raises(RuntimeError, match="storage format could not be read"):
         await start_ha_runtime(path)
     assert not path.exists()
 

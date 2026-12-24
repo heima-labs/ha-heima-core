@@ -1,14 +1,12 @@
 """Pure staging of the recipient-only Layer-6 definition generation."""
 
-import json
-from dataclasses import asdict, dataclass
-from hashlib import sha256
+from dataclasses import dataclass
 from typing import cast
 
-from ..contracts.canonical_json import canonical_json_bytes
-from ..contracts.generations import LayerGenerationRef
+from ..storage.layer_record import LayerRecordFrame, build_layer_record, read_layer_record
 from ..storage.read_composed_generation import StoredLayerDefinition
-from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
+from ..storage.sqlite_composed_generation import StagedLayerRecord
+from .definition_codec import encode_definition
 from .staging_error import StagingErrorCode, StagingFailure
 
 
@@ -113,22 +111,42 @@ def decode_recipient(value: object, recipient_id: str) -> NotificationRecipient:
     return NotificationRecipient(recipient_id, person, tuple(endpoints), raw["administrator"])
 
 
+def read_layer6_frame(
+    stored: StoredLayerDefinition | StagedLayerRecord,
+) -> LayerRecordFrame:
+    frame = read_layer_record(stored, "layer6")
+    if frame.inputs or frame.assigned:
+        raise ValueError("Stored Layer-6 record has unexpected inputs or assigned values")
+    for item in frame.objects:
+        if item.object_kind != "recipient" or item.assigned:
+            raise ValueError("Stored Layer-6 record has invalid recipient object")
+    return frame
+
+
 def recipient_definitions(
     stored: StoredLayerDefinition | StagedLayerRecord,
 ) -> tuple[NotificationRecipient, ...]:
-    archive = json.loads(stored.definition_bytes)
-    if archive == {"layer": "layer6", "definitions": []}:
-        return ()
-    if (
-        not isinstance(archive, dict)
-        or archive.keys() != {"layer", "recipients"}
-        or archive["layer"] != "layer6"
-        or not isinstance(archive["recipients"], list)
-    ):
-        raise ValueError("Stored Layer-6 definition has invalid shape")
-    return tuple(
-        decode_recipient(item, cast(str, item["recipient_id"])) for item in archive["recipients"]
+    frame = read_layer6_frame(stored)
+    return tuple(decode_recipient(item.definition, item.object_id) for item in frame.objects)
+
+
+def _stage_recipient_record(ordered: tuple[NotificationRecipient, ...]) -> StagedLayerRecord:
+    return build_layer_record(
+        "layer6",
+        (
+            ("recipient", item.recipient_id, cast(dict[str, object], encode_definition(item)), {})
+            for item in ordered
+        ),
+        {},
+        {},
     )
+
+
+def _check_bootstrap_record(
+    record: StagedLayerRecord, stored: StoredLayerDefinition | StagedLayerRecord
+) -> None:
+    if record.ref != stored.ref or record.definition_bytes != stored.definition_bytes:
+        raise ValueError("Stored Layer-6 generation differs from staged definition")
 
 
 def stage_layer6_recipients(
@@ -217,16 +235,9 @@ def stage_layer6_recipients(
                         "Actions require mobile app",
                     )
     ordered = tuple(sorted(recipients.values(), key=lambda item: item.recipient_id))
-    definition = {"layer": "layer6", "recipients": [asdict(item) for item in ordered]}
-    fingerprint = sha256(canonical_json_bytes(definition)).hexdigest()
-    ref = LayerGenerationRef("layer6", "layer6-" + fingerprint, fingerprint)
-    record = stage_layer_record(ref, definition)
+    record = _stage_recipient_record(ordered)
+    ref = record.ref
+    fingerprint = ref.definition_fingerprint
     if bootstrap and stored is not None:
-        legacy = json.loads(stored.definition_bytes) == {"layer": "layer6", "definitions": []}
-        if legacy:
-            digest = sha256(stored.definition_bytes).hexdigest()
-            if stored.ref != LayerGenerationRef("layer6", "layer6-" + digest, digest):
-                raise ValueError("Stored empty Layer-6 generation has invalid identity")
-        elif record.ref != stored.ref or record.definition_bytes != stored.definition_bytes:
-            raise ValueError("Stored Layer-6 generation differs from staged definition")
+        _check_bootstrap_record(record, stored)
     return Layer6Generation(ref.generation_id, fingerprint, ordered), record, tuple(missing)

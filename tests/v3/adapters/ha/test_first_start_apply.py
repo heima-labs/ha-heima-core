@@ -40,9 +40,6 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
-from custom_components.heima.v3.runtime.layer6_recipient_staging import (
-    recipient_definitions,
-)
 from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
@@ -60,9 +57,11 @@ from custom_components.heima.v3.storage.decode_layer2_sensor_inventory import (
 from custom_components.heima.v3.storage.decode_layer2_spatial import (
     decode_layer2_spatial_definitions,
 )
+from custom_components.heima.v3.storage.empty_layer_generation import stage_empty_layer3_generation
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
+from custom_components.heima.v3.storage.layer_record import build_layer_record
 from custom_components.heima.v3.storage.read_composed_generation import (
     StoredLayerDefinition,
     read_latest_composed_generation,
@@ -140,7 +139,11 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
         (Path(__file__).parents[2] / "data/ca4_200_pre_room_occupancy.json").read_text()
     )
     records = tuple(
-        stage_layer_record(
+        stage_empty_layer3_generation()
+        if item["layer"] == "layer3"
+        else build_layer_record("layer6", (), {}, {})
+        if item["layer"] == "layer6"
+        else stage_layer_record(
             LayerGenerationRef(
                 item["layer"], item["generation_id"], item["definition_fingerprint"]
             ),
@@ -248,7 +251,7 @@ async def _seed_stored_composition(path, records):
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypatch):
+async def test_arch_s6_bootstrap_rejects_legacy_empty_layer6_archive(tmp_path, monkeypatch):
     preview = stage_routine(routine_change_set())
     legacy = {"layer": "layer6", "definitions": []}
     digest = sha256(canonical_json_bytes(legacy)).hexdigest()
@@ -257,27 +260,19 @@ async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypa
         stage_layer_record(LayerGenerationRef("layer6", "layer6-" + digest, digest), legacy),
     )
     path = tmp_path / "heima.sqlite3"
-    seeded = await _seed_stored_composition(path, records)
+    await _seed_stored_composition(path, records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
     restarted = await start_ha_runtime(path)
     try:
-        await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=sample_states()), restarted
-        )
-        active = restarted.active_composition
-        assert active is not None
-        manifest = active.producers.manifest
-        assert manifest.actor_ref == "system"
-        assert manifest.previous_composed_generation_id == seeded.composed_generation_id
-        assert manifest.invalidated_dependents == ()
-        assert active.records[0] == records[0]
-        assert active.records[4] == preview.records[4]
-        assert recipient_definitions(active.records[4]) == ()
+        with pytest.raises(ValueError, match="invalid frame"):
+            await restart_composition.restage_first_start_composition(
+                SimpleNamespace(states=sample_states()), restarted
+            )
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT COUNT(*) FROM composed_generations_v1"
-            ).fetchone() == (2,)
+            ).fetchone() == (1,)
     finally:
         await restarted.aclose()
 

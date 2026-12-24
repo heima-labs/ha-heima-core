@@ -60,6 +60,11 @@ from ...storage.sqlite_retention_time_floors import prepare_retention_time_floor
 from ...storage.sqlite_source_age_gaps import prepare_source_age_gap_schema
 from ...storage.sqlite_transactions import SQLiteTransactionWriter
 from ...storage.startup_interruption_gate import StartupInterruptionGate
+from ...storage.storage_format import (
+    V3_STORAGE_FORMAT,
+    StorageFormatRefused,
+    check_storage_format,
+)
 from ...storage.writer_host import SQLiteWriterHost, TransactionResult
 from .clock_recurrence import ProducerAccountingState
 from .orderly_stop import HAOrderlyStop
@@ -121,6 +126,9 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     present_indexes = frozenset(
         row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
     )
+    new_format = not present.intersection(_REQUIRED_TABLES)
+    if new_format:
+        connection.execute(f"PRAGMA user_version = {V3_STORAGE_FORMAT}")
     prepare_continuity_watermark_schema(connection)
     prepare_process_interruption_schema(connection)
     prepare_composed_generation_schema(connection)
@@ -328,6 +336,21 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
     )
     try:
         async with host.exclusive():
+            format_attempt = host.dispatch(
+                "configuration_read",
+                lambda connection: TransactionResult(
+                    check_storage_format(connection, _REQUIRED_TABLES), False
+                ),
+                write_pending=False,
+            )
+            format_completion = await host.wait(format_attempt)
+            host.settle(format_attempt, format_completion, retained=False)
+            if format_completion.error is not None:
+                raise RuntimeError(
+                    "V3 storage format could not be read"
+                ) from format_completion.error
+            if isinstance(format_completion.value, StorageFormatRefused):
+                raise format_completion.value
             schema_attempt = host.dispatch(
                 "process_interruption", _prepare_startup_schema, write_pending=True
             )

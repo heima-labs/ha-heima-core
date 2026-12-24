@@ -43,6 +43,7 @@ from .v3.runtime.health_projection import HealthProjection
 from .v3.runtime.resource_health import RuntimeResourceHealthOwner
 from .v3.runtime.resource_health_publication import RuntimeResourceHealthPublisher
 from .v3.runtime.retry_queue_policy import RetryQueueBudget, retry_queue_budget
+from .v3.storage.storage_format import StorageFormatRefused
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "heima"
@@ -94,6 +95,13 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
             await hass.async_add_executor_job(lambda: load_build_identity(Path(__file__).parent)),
         )
         runtime = await start_ha_runtime(path)
+    except StorageFormatRefused as error:
+        _LOGGER.error(
+            "Heima V3 heima_v3.sqlite3 storage format %s; expected %s. Remove the file to start empty",
+            error.found,
+            error.expected,
+        )
+        return False
     except Exception:
         _LOGGER.exception("Heima V3 startup continuity opening failed")
         return False
