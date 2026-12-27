@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from hypothesis import given, settings
@@ -11,6 +12,7 @@ from custom_components.heima.v3.contracts.canonical_json import canonical_json_b
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.actuator_staging import (
+    INITIAL_CORE_CHANNEL_BINDINGS,
     ActuatorChannel,
     ActuatorDefaults,
     ActuatorDefinition,
@@ -19,6 +21,10 @@ from custom_components.heima.v3.runtime.actuator_staging import (
 from custom_components.heima.v3.runtime.calendar_interpretation import (
     stage_calendar_interpretation,
     stage_keyword_classifier,
+)
+from custom_components.heima.v3.runtime.core_formula_bootstrap import (
+    build_core_formula_registry,
+    build_initial_core_unit_registry,
 )
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
@@ -40,6 +46,7 @@ from custom_components.heima.v3.runtime.registry_candidate import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.storage.layer2_definition_archive import (
     read_layer2_definition_archive,
 )
@@ -50,7 +57,10 @@ from custom_components.heima.v3.storage.restage_supported_layer2_archive import 
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.first_start_builders import sample_states
+from tests.v3.support.occupancy_builders import numeric_sensor_edit
 from tests.v3.support.room_builders import stage_test_registry_candidate
+from tests.v3.support.successor_builders import stage_decoded_change_set, successor_base
 
 CORE = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
 SNAPSHOT = RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
@@ -180,6 +190,99 @@ def test_arch_s10_room_input_permutations_store_and_restage_in_id_order(ids):
     )
     assert resumed.definition_bytes == candidate.definition_bytes
     assert resumed.definition_fingerprint == candidate.definition_fingerprint
+
+
+def test_arch_s10_successor_add_sorts_first_and_restages():
+    base, _ = successor_base()
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+            "edits": [numeric_sensor_edit("aaa_lux", {"scope": "room", "room_id": "living"})],
+        },
+        base,
+    )
+    sensor_ids = tuple(sensor.sensor_id for sensor in decoded.definitions.sensors)
+    assert sensor_ids == ("illuminance", "motion", "aaa_lux")
+    assert sensor_ids != tuple(sorted(sensor_ids))
+
+    base_states = sample_states()
+    added_state = SimpleNamespace(state="10", attributes={"unit_of_measurement": "lx"})
+    states = SimpleNamespace(
+        get=lambda entity_id: (
+            added_state if entity_id == "sensor.aaa_lux" else base_states.get(entity_id)
+        )
+    )
+    candidate = stage_decoded_change_set(decoded, states=states)
+    assert tuple(sensor.sensor_id for sensor in candidate.sensors.sensors) == (
+        "aaa_lux",
+        "illuminance",
+        "motion",
+    )
+    sorted_decoded = replace(
+        decoded,
+        definitions=replace(
+            decoded.definitions,
+            sensors=tuple(sorted(decoded.definitions.sensors, key=lambda sensor: sensor.sensor_id)),
+        ),
+    )
+    assert (
+        candidate.definition_bytes
+        == stage_decoded_change_set(sorted_decoded, states=states).definition_bytes
+    )
+
+    record = stage_layer2_registry_record(candidate)
+    archive = read_layer2_definition_archive(
+        StoredLayerDefinition(record.ref, record.definition_bytes)
+    )
+    resumed = restage_supported_layer2_archive(
+        archive,
+        RegistryHASnapshot(
+            {},
+            (),
+            frozenset(),
+            frozenset(),
+            {},
+            sensor_state_units={"sensor.illuminance": "lx", "sensor.aaa_lux": "lx"},
+        ),
+        core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
+        unit_registry=build_initial_core_unit_registry(),
+        formulas=build_core_formula_registry(),
+    )
+    assert resumed.definition_bytes == candidate.definition_bytes
+    assert resumed.definition_fingerprint == candidate.definition_fingerprint
+
+
+@given(st.data())
+@settings(max_examples=6)
+def test_arch_s10_successor_sensor_permutations_store_identical_bytes(data):
+    base, _ = successor_base()
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+            "edits": [numeric_sensor_edit("aaa_lux", {"scope": "room", "room_id": "living"})],
+        },
+        base,
+    )
+    assert len(decoded.definitions.sensors) == 3
+    sensors = data.draw(st.permutations(decoded.definitions.sensors))
+    base_states = sample_states()
+    added_state = SimpleNamespace(state="10", attributes={"unit_of_measurement": "lx"})
+    states = SimpleNamespace(
+        get=lambda entity_id: (
+            added_state if entity_id == "sensor.aaa_lux" else base_states.get(entity_id)
+        )
+    )
+    permuted = replace(decoded, definitions=replace(decoded.definitions, sensors=sensors))
+    sorted_decoded = replace(
+        decoded,
+        definitions=replace(
+            decoded.definitions,
+            sensors=tuple(sorted(decoded.definitions.sensors, key=lambda sensor: sensor.sensor_id)),
+        ),
+    )
+    assert stage_decoded_change_set(permuted, states=states).definition_bytes == (
+        stage_decoded_change_set(sorted_decoded, states=states).definition_bytes
+    )
 
 
 def test_changed_live_ha_or_core_binding_blocks_restart():

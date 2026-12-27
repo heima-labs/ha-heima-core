@@ -135,11 +135,11 @@ def exclusion_edit(source_id, *, operation="add", fingerprint=None, payload=None
     }
 
 
-def stage_decoded_change_set(decoded, *, with_person=False, person_source=None):
+def stage_decoded_change_set(decoded, *, with_person=False, person_source=None, states=None):
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
         snapshot = change_set_snapshot.snapshot_registry_ha(
-            SimpleNamespace(states=sample_states()),
+            SimpleNamespace(states=sample_states() if states is None else states),
             sensors=decoded.definitions.sensors,
             actuators=decoded.definitions.actuators,
         )

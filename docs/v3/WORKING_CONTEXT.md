@@ -127,22 +127,26 @@ HEAD changes.
 - ARCH-1a: codec B covers all Layer-2 kinds, inputs and calendar Sensors;
   Layer-2 stagers sort object tuples by id. Format 2; unit contracts compare by
   declared fields, including conversion ref. Full gate: 6,957 passed, two skipped.
+- ARCH-1a-FIX: successor Sensor add and six Sensor permutations prove S10
+  canonical order and stable stored bytes; both fail if the canonical sort is
+  patched to identity. Full gate: 6,959 passed, two skipped.
 
-## Current slice — ARCH-1a, complete (2026-12-27)
+## Current slice — ARCH-1a-FIX, complete (2026-12-27)
 
-Base `49be4335`; planning HEAD `560fa250` unchanged. Changed Layer-2 codec,
-canonical stager sort, quantitative unit equality, format gate, Sensor form
-labels, economy baseline and their tests. Focused codec tests: 51 passed. Full
-gate: Ruff format/check, mypy, economy, diff and 6,957 tests passed, two skipped.
-C-08: 273 scoped mutants, 269 killed; four `cast` type-only equivalents.
-No open spec question or unresolved decision. Next: start ARCH-1b in a new
-session from its approved prompt; remove `heima_v3.sqlite3` before deployment.
+Base `163148c0`; planning HEAD `560fa250` unchanged. Changed
+`tests/v3/support/successor_builders.py` (optional HA states),
+`tests/v3/storage/test_restage_supported_layer2_archive.py` (two S10 tests),
+and this handoff. Focused: two passed. Scratch identity patch: both failed for
+the intended staged-order and byte-order reasons. Full gate: Ruff format/check,
+mypy, economy, diff and 6,959 tests passed, two skipped; compound decisions pass.
+C-08 does not apply: no production function changed. No open spec question or
+unresolved decision. Next: start ARCH-1b in a new session from its approved
+prompt; remove `heima_v3.sqlite3` before deployment.
 Preserve unrelated untracked audit, avatar, prompts and E2E repro paths.
 
-Spec digest: ARCH_SPEC.md 32-48 defines B shapes, L2 kinds and sequence rules;
-52, 55-64 give record and ids; 75-80 requires stager id order; 166-172 raises
-format each ARCH slice. L1 §5/§6 `room_ids` is a set. S1 and S10 apply. Prompt
-holds field-specific checks and ordered-field list.
+Spec digest: ARCH_SPEC.md 75-80 D-ARCH-4 requires every L2 staging tuple in
+id order; ARCH_SPEC.md 218 S10 requires non-canonical input stored and rebuilt
+in canonical order.
 
 ## Previous slice — RC-5-FIX (CA4-254), complete (2026-12-24)
 
