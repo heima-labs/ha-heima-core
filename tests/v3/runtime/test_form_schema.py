@@ -383,6 +383,7 @@ def test_variants_match_canonical_tagged_and_optional_values():
     assert {tuple(variant.match.items()) for variant in binding.variants} == {
         (("kind", "state_read_binding"),),
         (("kind", "attribute_read_binding"),),
+        (("kind", "calendar_window_read_binding"),),
     }
     optional = _field(sensor.fields, "/max_source_age")
     assert {(variant.variant, tuple(variant.match.items())) for variant in optional.variants} == {
@@ -401,6 +402,7 @@ def test_variants_match_canonical_tagged_and_optional_values():
         "mapping_interpretation",
         "numeric_interpretation",
         "bucket_interpretation",
+        "calendar_interpretation",
     }
     unit_contract = _field(sensor.fields, "/unit_contract")
     assert {variant.variant for variant in unit_contract.variants} == {"null", "value"}

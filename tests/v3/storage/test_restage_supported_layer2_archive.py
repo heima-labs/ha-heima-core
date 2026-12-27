@@ -140,6 +140,48 @@ def test_supported_archive_restages_exact_candidate_and_recovery_set(policy):
     )
 
 
+@given(st.permutations(("alpha", "beta", "gamma")))
+@settings(max_examples=6)
+def test_arch_s10_room_input_permutations_store_and_restage_in_id_order(ids):
+    from custom_components.heima.v3.runtime.registry_candidate import stage_registry_candidate
+    from tests.v3.support.room_builders import room_inputs
+
+    rooms = tuple(Room(room_id, room_id, room_id.title(), 0) for room_id in ids)
+    inventory, answers = room_inputs(rooms)
+    definitions = RegistryDefinitions(
+        rooms,
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        (),
+        GuestStayDefaults(()),
+        inventory_snapshot=inventory,
+        derivation_answers=answers,
+    )
+    candidate = stage_registry_candidate(
+        "arch-s10",
+        definitions,
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+        core_channel_bindings=(),
+    )
+    assert tuple(room.room_id for room in candidate.rooms.rooms) == ("alpha", "beta", "gamma")
+    record = stage_layer2_registry_record(candidate)
+    archive = read_layer2_definition_archive(
+        StoredLayerDefinition(record.ref, record.definition_bytes)
+    )
+    resumed = restage_supported_layer2_archive(
+        archive,
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+        core_channel_bindings=(),
+    )
+    assert resumed.definition_bytes == candidate.definition_bytes
+    assert resumed.definition_fingerprint == candidate.definition_fingerprint
+
+
 def test_changed_live_ha_or_core_binding_blocks_restart():
     archive, _ = _archive()
     absent = replace(SNAPSHOT, actuator_entity_names={})

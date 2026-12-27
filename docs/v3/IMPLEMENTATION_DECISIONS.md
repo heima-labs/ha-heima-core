@@ -139,6 +139,7 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-ARCH-10 | Empty L3/L5/L6 records use the B shape with no objects; ARCH-0 splits the shared empty-record functions per layer. | 2026-12-24 | developer-approved 2026-12-24 (`ARCH_SPEC.md`) |
 | D-ARCH-11 | Consumers move in the same slice (P-13): restart, `objects/list`/`objects/get`, diagnostics, frontend `unwrap()` (removed when no payload carries codec-A tags). | 2026-12-24 | developer-approved 2026-12-24 (`ARCH_SPEC.md`) |
 | D-ARCH-12 | The D-RC2-2 reconciliation operation id encodes the snapshot with B. | 2026-12-24 | developer-approved 2026-12-24 (`ARCH_SPEC.md`) |
+| D-ARCH-13 | `StagedQuantitativeUnitContract._convert` is excluded from dataclass equality and repr. The converter is determined by the conversion ref and core unit registry; separate registry builds create distinct callables. Equality compares source and canonical units, source authority and conversion ref. No converter cache or custom equality. | 2026-12-27 | developer-approved 2026-12-27 (ARCH-1a resume 2) |
 
 ## Established conventions
 

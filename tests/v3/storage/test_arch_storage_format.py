@@ -15,7 +15,7 @@ from custom_components.heima.v3.storage.storage_format import (
 
 @pytest.mark.parametrize(
     ("has_table", "version", "refused"),
-    ((False, 1, False), (False, 0, False), (True, 1, False), (True, 0, True), (True, 2, True)),
+    ((False, 1, False), (False, 0, False), (True, 2, False), (True, 0, True), (True, 1, True)),
 )
 def test_arch_s7_format_gate_mcdc(has_table, version, refused):
     with sqlite3.connect(":memory:") as connection:
@@ -31,7 +31,7 @@ def test_arch_s7_format_gate_mcdc(has_table, version, refused):
 
 @pytest.mark.parametrize(
     ("has_table", "version", "expected"),
-    ((False, 0, 1), (False, 2, 1), (True, 1, 1), (True, 2, 2)),
+    ((False, 0, 2), (False, 1, 2), (True, 2, 2), (True, 1, 1)),
 )
 def test_arch_s7_schema_format_decision_mcdc(has_table, version, expected):
     with sqlite3.connect(":memory:") as connection:
@@ -51,14 +51,14 @@ async def test_arch_s7_new_file_sets_format_and_partial_file_restarts(tmp_path):
     runtime = await start_ha_runtime(path)
     await runtime.aclose()
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (V3_STORAGE_FORMAT,)
         connection.execute("DROP TABLE source_age_gap_boundaries_v1")
     runtime = await start_ha_runtime(path)
     await runtime.aclose()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", (0, 2))
+@pytest.mark.parametrize("version", (0, 1))
 async def test_arch_s7_s13_refusal_keeps_rows_and_skips_schema(tmp_path, monkeypatch, version):
     path = tmp_path / "heima_v3.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -76,7 +76,7 @@ async def test_arch_s7_s13_refusal_keeps_rows_and_skips_schema(tmp_path, monkeyp
     monkeypatch.setattr(startup, "_prepare_startup_schema", schema)
     with pytest.raises(StorageFormatRefused) as failure:
         await start_ha_runtime(path)
-    assert (failure.value.found, failure.value.expected) == (version, 1)
+    assert (failure.value.found, failure.value.expected) == (version, V3_STORAGE_FORMAT)
     assert calls == []
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT * FROM process_interruptions_v1").fetchall() == before

@@ -7,15 +7,29 @@ from ..contracts.location import Location
 from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
 from .actuator_staging import ActuatorDefaults, ActuatorDefinition
+from .calendar_interpretation import (
+    CalendarInterpretation,
+    stage_calendar_interpretation,
+    stage_keyword_classifier,
+)
 from .core_formula_bootstrap import build_initial_core_unit_registry
+from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
 from .definition_codec import (
     _BucketInterpretation,
     _fail,
     _MappingInterpretation,
+    _pointer,
     decode_definition,
     encode_definition,
 )
-from .fusion_staging import FusionRule
+from .fusion_staging import FusionRule, Stability
+from .ha_inventory_snapshot import (
+    DERIVATION_SOURCES,
+    DerivationAnswer,
+    DerivationExclusion,
+    HaInventorySnapshot,
+    ReconciliationHold,
+)
 from .mapping_interpretation import (
     NO_DEFAULT,
     MappingInterpretation,
@@ -26,9 +40,11 @@ from .numeric_interpretation import (
     UnitConversionRef,
     stage_quantitative_unit_contract,
 )
+from .person_producers import HAPersonSource
 from .person_staging import Person
 from .read_binding_inventory import (
     AttributeReadBinding,
+    CalendarWindowReadBinding,
     StagedSensorRead,
     StateReadBinding,
 )
@@ -37,7 +53,13 @@ from .sensor_input_staging import stage_sensor_input
 from .sensor_staging import SensorDefinition
 from .staging_error import StagingFailure
 from .topology_staging import Opening
-from .zone_staging import Zone
+from .zone_staging import Zone, ZoneRoleBinding
+
+
+@dataclass(frozen=True)
+class _CalendarInterpretation:
+    keywords: dict[str, tuple[str, ...]]
+    priority_order: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -51,10 +73,15 @@ class _UnitContract:
 @dataclass(frozen=True)
 class _Sensor:
     sensor_id: str
-    binding: StateReadBinding | AttributeReadBinding
+    binding: StateReadBinding | AttributeReadBinding | CalendarWindowReadBinding
     where: Location
     fact_type: str
-    interpretation: _MappingInterpretation | NumericInterpretation | _BucketInterpretation
+    interpretation: (
+        _MappingInterpretation
+        | NumericInterpretation
+        | _BucketInterpretation
+        | _CalendarInterpretation
+    )
     device_id: str | None
     related_opening_id: str | None
     unit: str | None
@@ -80,7 +107,88 @@ _KINDS = {
     "actuator": ActuatorDefinition,
     "actuator_defaults": ActuatorDefaults,
     "person": Person,
+    "zone_role_binding": ZoneRoleBinding,
+    "declared_context_source": DeclaredContextCalendarSource,
+    "guest_stay_defaults": GuestStayDefaults,
+    "derivation_exclusion": DerivationExclusion,
+    "reconciliation_hold": ReconciliationHold,
+    "derivation_answer": DerivationAnswer,
 }
+
+_INPUTS = {
+    "inventory_snapshot": HaInventorySnapshot,
+    "person_sources": tuple[HAPersonSource, ...],
+    "generated_stability": dict[str, Stability],
+}
+
+
+def _ordered_unique(values: tuple[str, ...], path: str) -> None:
+    previous = ""
+    for index, value in enumerate(values):
+        if value <= previous:
+            raise _fail("invalid_value", _pointer(path, str(index)))
+        previous = value
+
+
+def _check_inventory(snapshot: HaInventorySnapshot) -> None:
+    for name in ("areas", "floors", "devices", "persons"):
+        pairs = getattr(snapshot, name)
+        _ordered_unique(tuple(key for key, _ in pairs), "/" + name)
+    _ordered_unique(tuple(item.entity_id for item in snapshot.entities), "/entities")
+
+
+def _check_person_sources(sources: tuple[HAPersonSource, ...]) -> None:
+    _ordered_unique(tuple(item.ha_person_id for item in sources), "")
+
+
+def _check_kind(kind: str, spec: object) -> None:
+    if kind == "derivation_answer":
+        answer = cast(DerivationAnswer, spec)
+        if answer.key.source != "ha_area":
+            raise _fail("invalid_value", "/key/source")
+        for pointer in answer.values:
+            if pointer not in ("/display_name", "/floor", "/enclosure"):
+                raise _fail("invalid_value", _pointer("/values", pointer))
+    elif kind == "derivation_exclusion":
+        key = cast(DerivationExclusion, spec).key
+        if key.source not in DERIVATION_SOURCES:
+            raise _fail("invalid_value", "/key/source")
+        if not key.source_id:
+            raise _fail("invalid_value", "/key/source_id")
+    elif kind == "reconciliation_hold":
+        hold = cast(ReconciliationHold, spec)
+        for invalid, path in (
+            (hold.object_kind != "room", "/object_kind"),
+            (not hold.object_id, "/object_id"),
+            (hold.cause != "staging_error", "/cause"),
+            (bool(hold.consumers), "/consumers"),
+        ):
+            if invalid:
+                raise _fail("invalid_value", path)
+        if hold.held_definition is not None:
+            try:
+                room = cast(Room, decode_layer2_definition("room", hold.held_definition))
+            except StagingFailure as error:
+                raise error.prefix("/held_definition") from error
+            if room.room_id != hold.object_id:
+                raise _fail("invalid_value", "/held_definition/room_id")
+
+
+def encode_layer2_input(name: str, value: object) -> object:
+    if name not in _INPUTS:
+        raise _fail("unsupported", "/inputs")
+    return encode_definition(value)
+
+
+def decode_layer2_input(name: str, value: object) -> object:
+    if name not in _INPUTS:
+        raise _fail("unsupported", "/inputs")
+    decoded = decode_definition(value, _INPUTS[name], "")
+    if name == "inventory_snapshot":
+        _check_inventory(cast(HaInventorySnapshot, decoded))
+    elif name == "person_sources":
+        _check_person_sources(cast(tuple[HAPersonSource, ...], decoded))
+    return decoded
 
 
 def _sensor_spec(sensor: SensorDefinition) -> _Sensor:
@@ -101,7 +209,10 @@ def _sensor_spec(sensor: SensorDefinition) -> _Sensor:
         mapping = interpretation
         fallback = mapping.default
         interpretation_spec: (
-            _MappingInterpretation | NumericInterpretation | _BucketInterpretation
+            _MappingInterpretation
+            | NumericInterpretation
+            | _BucketInterpretation
+            | _CalendarInterpretation
         ) = _MappingInterpretation(
             {key: cast(bool | str, item.value) for key, item in mapping.mapping.items()},
             NO_DEFAULT
@@ -110,11 +221,15 @@ def _sensor_spec(sensor: SensorDefinition) -> _Sensor:
         )
     elif type(interpretation) is BucketInterpretation:
         interpretation_spec = _BucketInterpretation(interpretation.buckets)
+    elif type(interpretation) is CalendarInterpretation:
+        interpretation_spec = _CalendarInterpretation(
+            dict(interpretation.classifier.keywords), interpretation.classifier.priority_order
+        )
     else:
         interpretation_spec = cast(NumericInterpretation, interpretation)
     return _Sensor(
         sensor.sensor_id,
-        cast(StateReadBinding | AttributeReadBinding, source.read.binding),
+        source.read.binding,
         sensor.where,
         sensor.fact_type,
         interpretation_spec,
@@ -147,8 +262,26 @@ def decode_layer2_definition(kind: str, value: object) -> object:
         raise _fail("unsupported", "/object_kind")
     spec = decode_definition(value, _KINDS[kind], "")
     if kind != "sensor":
+        _check_kind(kind, spec)
         return spec
     sensor = cast(_Sensor, spec)
+    interpretation: (
+        _MappingInterpretation
+        | NumericInterpretation
+        | _BucketInterpretation
+        | _CalendarInterpretation
+        | CalendarInterpretation
+    ) = sensor.interpretation
+    if type(interpretation) is _CalendarInterpretation:
+        try:
+            interpretation = stage_calendar_interpretation(
+                stage_keyword_classifier(
+                    {key: list(words) for key, words in interpretation.keywords.items()},
+                    list(interpretation.priority_order),
+                )
+            )
+        except (TypeError, ValueError) as error:
+            raise _fail("invalid_value", "/interpretation") from error
     contract = sensor.unit_contract
     staged = None
     if contract is not None:
@@ -167,7 +300,7 @@ def decode_layer2_definition(kind: str, value: object) -> object:
             StagedSensorRead(sensor.sensor_id, sensor.binding),
             cast(
                 MappingInterpretation | NumericInterpretation | BucketInterpretation,
-                sensor.interpretation,
+                interpretation,
             ),
             unit_contract=staged,
             expected_unit=sensor.unit,

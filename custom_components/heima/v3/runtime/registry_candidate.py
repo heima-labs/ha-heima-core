@@ -90,6 +90,45 @@ class RegistryDefinitions:
 _SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
 
 
+def _canonical_definitions(definitions: RegistryDefinitions) -> RegistryDefinitions:
+    """Use stored object ids as the order of every staged Layer-2 tuple."""
+    return replace(
+        definitions,
+        rooms=tuple(sorted(definitions.rooms, key=lambda item: item.room_id)),
+        zones=tuple(sorted(definitions.zones, key=lambda item: item.zone_id)),
+        zone_roles=tuple(sorted(definitions.zone_roles, key=lambda item: item.role)),
+        openings=tuple(sorted(definitions.openings, key=lambda item: item.opening_id)),
+        persons=tuple(sorted(definitions.persons, key=lambda item: item.ha_person_id)),
+        sensors=tuple(sorted(definitions.sensors, key=lambda item: item.sensor_id)),
+        fusions=tuple(sorted(definitions.fusions, key=lambda item: item.fusion_id)),
+        actuators=tuple(sorted(definitions.actuators, key=lambda item: item.actuator_id)),
+        declared_context_sources=tuple(
+            sorted(definitions.declared_context_sources, key=lambda item: item.fact_type)
+        ),
+        person_sources=tuple(
+            sorted(definitions.person_sources, key=lambda item: item.ha_person_id)
+        ),
+        derivation_answers=tuple(
+            sorted(
+                definitions.derivation_answers,
+                key=lambda item: f"{item.key.source}:{item.key.source_id}",
+            )
+        ),
+        reconciliation_holds=tuple(
+            sorted(
+                definitions.reconciliation_holds,
+                key=lambda item: f"{item.object_kind}:{item.object_id}",
+            )
+        ),
+        derivation_exclusions=tuple(
+            sorted(
+                definitions.derivation_exclusions,
+                key=lambda item: f"{item.key.source}:{item.key.source_id}",
+            )
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryHASnapshot:
     area_names: Mapping[str, str]
@@ -140,6 +179,7 @@ def stage_registry_candidate(
     """Resolve one candidate without installing pointers, running HA I/O or persisting."""
     if not generation_id:
         raise StagingFailure("required", None, "Registry candidate needs a nonempty generation id")
+    definitions = _canonical_definitions(definitions)
     context_types = ("household.guest_stay", "household.planned_absence")
     if any(
         type(sensor) is SensorDefinition and sensor.fact_type in context_types

@@ -6,6 +6,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.runtime.core_formula_bootstrap import (
+    build_initial_core_unit_registry,
+)
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     Bucket,
     BucketReadResult,
@@ -96,6 +99,36 @@ def test_registered_conversion_is_exact_and_runs_before_numeric_and_bucket_outpu
     buckets = stage_bucket_interpretation((Bucket("low", pi / 2), Bucket("high", None)))
     assert buckets.decode("90", unit) == BucketReadResult(True, "low", None)
     assert buckets.decode("91", unit) == BucketReadResult(True, "high", None)
+
+
+def test_staged_unit_contract_equality_uses_declared_conversion_reference():
+    ref = UnitConversionRef("angle.degrees_to_radians.v1", "1")
+
+    def stage(registry, *, source="deg", canonical="rad", conversion=ref):
+        return stage_quantitative_unit_contract(
+            source_unit=source,
+            canonical_unit=canonical,
+            source_unit_authority="ha_state_metadata",
+            conversion_ref=conversion,
+            registry=registry,
+        )
+
+    first = stage(build_initial_core_unit_registry())
+    second = stage(build_initial_core_unit_registry())
+    assert first._convert is not second._convert
+    assert first == second
+    assert first.normalize("180") == (pi, None)
+    assert second.normalize("180") == (pi, None)
+
+    other_ref = UnitConversionRef("angle.degrees_to_radians.v2", "2")
+    other_registry = build_core_unit_conversion_registry(
+        frozenset({"deg", "rad"}),
+        (RegisteredUnitConversion(other_ref, "deg", "rad", lambda value: value * pi / 180),),
+    )
+    assert first != stage(other_registry, conversion=other_ref)
+    assert first != stage(
+        build_initial_core_unit_registry(), source="rad", canonical="rad", conversion=None
+    )
 
 
 @pytest.mark.parametrize(

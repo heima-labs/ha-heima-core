@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from types import MappingProxyType
 from typing import Literal, cast
@@ -97,7 +97,7 @@ class StagedQuantitativeUnitContract:
     canonical_unit: str
     source_unit_authority: Literal["ha_state_metadata", "declared_attribute_contract"]
     conversion_ref: UnitConversionRef | None
-    _convert: Callable[[float], float] | None
+    _convert: Callable[[float], float] | None = field(compare=False, repr=False)
 
     def __init__(self) -> None:
         raise TypeError("Stage a quantitative unit contract")

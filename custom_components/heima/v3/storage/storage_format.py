@@ -3,7 +3,7 @@
 from collections.abc import Collection
 from sqlite3 import Connection
 
-V3_STORAGE_FORMAT = 1
+V3_STORAGE_FORMAT = 2
 
 
 class StorageFormatRefused(ValueError):

@@ -124,37 +124,25 @@ HEAD changes.
   (`scripts/v3_mutmut_sync.py`, run before every `mutmut run`); scoped C-08 on the
   ARCH-0 functions: 3 actionable survivors killed by new frame tests, the rest
   message-only or `cast`/sort-key equivalents.
+- ARCH-1a: codec B covers all Layer-2 kinds, inputs and calendar Sensors;
+  Layer-2 stagers sort object tuples by id. Format 2; unit contracts compare by
+  declared fields, including conversion ref. Full gate: 6,957 passed, two skipped.
 
-## Current slice — ARCH-0, complete (2026-12-24)
+## Current slice — ARCH-1a, complete (2026-12-27)
 
-Base `078cd8c7`; planning HEAD `560fa250` unchanged. One shared B definition codec;
-L3 and L6 B records, frame reader, L6 recipient owner reader and object queries;
-pre-schema `V3_STORAGE_FORMAT = 1` gate and dedicated HA setup refusal. L5 empty
-archive stays in its current form. Changed runtime/storage, HA startup and object
-queries, relevant fixtures/tests, and code-economy baseline. Format gate causes a
-clean storage reset: deployment of ARCH-0 requires removing `heima_v3.sqlite3` on
-lab and production before startup (D-ARCH-7); no file was removed or deployed here.
+Base `49be4335`; planning HEAD `560fa250` unchanged. Changed Layer-2 codec,
+canonical stager sort, quantitative unit equality, format gate, Sensor form
+labels, economy baseline and their tests. Focused codec tests: 51 passed. Full
+gate: Ruff format/check, mypy, economy, diff and 6,957 tests passed, two skipped.
+C-08: 273 scoped mutants, 269 killed; four `cast` type-only equivalents.
+No open spec question or unresolved decision. Next: start ARCH-1b in a new
+session from its approved prompt; remove `heima_v3.sqlite3` before deployment.
+Preserve unrelated untracked audit, avatar, prompts and E2E repro paths.
 
-Focused ARCH tests: 61 passed; affected object/diagnostics tests: 94 passed.
-Full V3 gate: 6,901 passed, two skipped; Ruff format/check, mypy, economy and
-diff check passed. The economy guard count rose 712 → 721 for the new stored
-record trust boundary; baseline updated. C-08 selected 267 mutants, but the
-copied `mutants/` no-mutant baseline failed on the configuration-reconciliation
-notification title (2,176 passed before failure); no mutant result is claimed.
-Parametrized MC/DC rows cover the persistence decisions; codec B move unchanged
-and exempt from C-08. No open spec question or new implementation decision.
-Preserve the five named untracked paths. Next: ARCH-1a in a new chat, starting
-with `v3-slice-start`; do not deploy as part of that slice.
-
-Spec digest (ARCH): D-ARCH-1 one shared codec B; L2 still encodes/decodes its
-current eight kinds, with remaining B coverage in ARCH-1a. D-ARCH-2 B record
-`{layer, objects:[{object_kind, object_id, definition, assigned}], inputs,
-assigned}`, objects sorted by Python `(kind, id)`. L3 has no objects; L6 objects
-are recipients with L8 §6.2 payload and empty assigned/inputs. L3/L6 id and
-fingerprint are SHA-256 of record bytes (D-ARCH-5); old shapes are refused
-(D-ARCH-6). Format `1` gates any existing Heima table before schema writes
-(D-ARCH-7). L5 stays old until ARCH-2 (D-ARCH-10); diagnostics show B records,
-objects/list/get read L6 record definitions (D-ARCH-11).
+Spec digest: ARCH_SPEC.md 32-48 defines B shapes, L2 kinds and sequence rules;
+52, 55-64 give record and ids; 75-80 requires stager id order; 166-172 raises
+format each ARCH slice. L1 §5/§6 `room_ids` is a set. S1 and S10 apply. Prompt
+holds field-specific checks and ordered-field list.
 
 ## Previous slice — RC-5-FIX (CA4-254), complete (2026-12-24)
 
