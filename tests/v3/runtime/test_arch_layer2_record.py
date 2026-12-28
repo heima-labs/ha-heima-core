@@ -23,6 +23,7 @@ from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     DerivationAnswer,
     DerivationExclusion,
     DerivationKey,
+    HaInventorySnapshot,
     ReconciliationHold,
 )
 from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
@@ -196,7 +197,7 @@ def test_arch_layer2_reader_rejects_each_frame_violation(edit, message, rehash):
 
 def test_arch_layer2_reader_decodes_only_requested_objects():
     record = read_layer2_record(_tampered_room_record())
-    assert layer2_input(record, "inventory_snapshot")
+    assert layer2_input(record, "inventory_snapshot") == HaInventorySnapshot()
     assert layer2_objects(record, "reconciliation_hold") == (
         ReconciliationHold("room", "living", None, "staging_error", ()),
     )
