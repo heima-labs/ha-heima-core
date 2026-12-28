@@ -1167,12 +1167,15 @@ before N3. Codex works one slice at a time in this worktree.
   I8 deployment and acceptance, then I8b and I9. The Codex prompt of each slice is written at its
   start against the current HEAD; N3 is broken down into commits at its start (I8 item 5).
 
-**Release to testers (developer decision 2026-12-28).** `v3.0.0b1` (tag 2026-12-16) reached no
-tester. Testers receive the first beta after ARCH-3, BOOT-DROP and RC-6, with derived Rooms only
-(CA4-254/255 Room scope); CA4-255..258 Persons, devices and the confirmation page and GP-2 reach
-testers as beta updates. Until that release every ARCH slice resets the storage (ARCH_SPEC
-D-ARCH-7); from that release item 5 (compatibility across beta builds) applies again. Before the
-release: home deployment, the acceptance above on a clean HA, a new `v3.0.0b<N>` tag.
+**Release to testers (developer decision 2026-12-28, option B).** `v3.0.0b1` (tag 2026-12-16)
+reached no tester. Testers receive the first beta after the whole inverted configuration: ARCH-3,
+BOOT-DROP, RC-6, RC-CLEAN, CA4-255..258 (Persons, Sensors, Actuators, confirmation page) and GP-2.
+Because: testers then start with derived configuration, and no migration of hand-made Persons and
+devices into the derived form is needed (precedent D-RC1-1/2, removed by ARCH D-ARCH-6). Until that
+release every ARCH slice resets the storage (ARCH_SPEC D-ARCH-7); from that release item 5
+(compatibility across beta builds) applies again. Before the release: home deployment, the
+acceptance above on a clean HA, a new `v3.0.0b<N>` tag. Work runs in two threads: ARCH-2/ARCH-3
+implementation, and in parallel the slice plan for CA4-255..258 and GP-2 (no code until ARCH-3).
 
 ### I8b. Resident follow-up (after I8, decision 2026-12-01)
 
