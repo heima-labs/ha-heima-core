@@ -42,7 +42,9 @@ _KINDS = {
 }
 _INPUTS = {"inventory_snapshot", "person_sources", "generated_stability"}
 _EXECUTION = {"persons", "sensors", "fusions", "actuators", "core_producers"}
-_DROPPABLE = {"room", "zone", "opening", "person", "sensor", "fusion_rule", "actuator"}
+DROPPABLE_LAYER2_KINDS = frozenset(
+    {"room", "zone", "opening", "person", "sensor", "fusion_rule", "actuator"}
+)
 
 
 def _object_id(kind: str, value: object) -> str:
@@ -102,7 +104,7 @@ def build_layer2_definition(
 
 
 def read_layer2_record(stored: StoredLayerDefinition | StagedLayerRecord) -> Layer2Record:
-    """Validate the complete stored frame before exposing any Layer-2 view."""
+    """Validate the frame and inputs; decode definitions when a kind is requested."""
     LayerGenerationRef.__post_init__(stored.ref)
     frame = read_layer_record(stored, "layer2")
     if sha256(stored.definition_bytes).hexdigest() != stored.ref.definition_fingerprint:
@@ -111,9 +113,6 @@ def read_layer2_record(stored: StoredLayerDefinition | StagedLayerRecord) -> Lay
     for item in frame.objects:
         if item.object_kind not in _KINDS:
             raise ValueError("Layer-2 record has unknown object kind")
-        value = decode_layer2_definition(item.object_kind, item.definition)
-        if item.object_id != _object_id(item.object_kind, value):
-            raise ValueError("Layer-2 record object id differs from definition")
         if item.assigned:
             raise ValueError("Layer-2 record object assigned must be empty")
         if item.object_kind == "guest_stay_defaults":
@@ -151,16 +150,20 @@ def layer2_objects(
     staged_source_units: Mapping[str, str] | None = None,
     unit_registry: CoreUnitConversionRegistry | None = None,
 ) -> tuple[object, ...]:
-    return tuple(
-        decode_layer2_definition(
+    values = []
+    for item in record.frame.objects:
+        if item.object_kind != kind:
+            continue
+        value = decode_layer2_definition(
             kind,
             item.definition,
             staged_source_units=staged_source_units,
             unit_registry=unit_registry,
         )
-        for item in record.frame.objects
-        if item.object_kind == kind
-    )
+        if item.object_id != _object_id(kind, value):
+            raise ValueError("Layer-2 record object id differs from definition")
+        values.append(value)
+    return tuple(values)
 
 
 def layer2_input(record: Layer2Record, name: str) -> object:
@@ -217,8 +220,6 @@ def layer2_definitions(
 
 
 def drop_layer2_record_object(record: Layer2Record, kind: str, object_id: str) -> Layer2Record:
-    if kind not in _DROPPABLE:
-        raise ValueError("Layer-2 object kind cannot be dropped")
     retained = tuple(
         item
         for item in record.frame.objects

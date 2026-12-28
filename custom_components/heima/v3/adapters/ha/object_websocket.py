@@ -163,7 +163,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
     }
     stored_values = dict(zip(stored, layer2_objects(layer2, kind)))
     if kind in ("derivation_exclusion", "reconciliation_hold"):
-        values = layer2_objects(layer2, kind)
+        values = tuple(stored_values.values())
         if kind == "derivation_exclusion":
             return [
                 {

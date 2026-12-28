@@ -175,7 +175,7 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
         assert active.records[0].ref.generation_id == (
             "layer2-" + active.records[0].ref.definition_fingerprint
         )
-        assert "Bootstrap invalidated layer2 fusion_rule living_physical:" in caplog.text
+        assert "Bootstrap invalidated layer2 fusion_rule living_physical: conflict" in caplog.text
         assert (
             "Bootstrap invalidated layer5 consumer living_lights: configuration_invalid"
             in caplog.text

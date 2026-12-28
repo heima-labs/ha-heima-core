@@ -3,7 +3,9 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
+from hashlib import sha256
 
+from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
 from .actuator_channel_state_claims import actuator_channel_state_claims
 from .actuator_event_declarations import actuator_event_declarations
@@ -344,9 +346,6 @@ def stage_registry_candidate(
     retained_stability = {
         key: value for key, value in definitions.generated_stability.items() if key in generated_ids
     }
-    from hashlib import sha256
-
-    from ..contracts.canonical_json import canonical_json_bytes
     from .layer2_record import build_layer2_definition
 
     encoded = canonical_json_bytes(

@@ -133,28 +133,31 @@ HEAD changes.
 - ARCH-1b: Layer-2 B record and one reader replace codec A and its decoders.
   Format 3; restart, bootstrap drop, successor, reconciliation, admin reads,
   diagnostics, Fusion fingerprint and frontend use B. Full gate: 6,921 passed.
+- ARCH-1b-FIX: Layer-2 reader defers per-kind object decode and id validation;
+  restart still decodes every kind. One droppable-kind source, no redundant
+  exclusion/hold decode, import and log assertion fixes. Stored shape unchanged.
 
-## Current slice — ARCH-1b-FIX, analysis open (2026-12-28)
+## Current slice — ARCH-1b-FIX, complete (2026-12-28)
 
-ARCH-1b is committed on base `3fa968ac` (gate rerun by Claude: 6,921 passed, two
-skipped; all blocking checks passed). D-ARCH-14/15 recorded. ARCH-1b-FIX takes the
-review findings; the developer analyses and approves them before any Codex prompt.
-Findings to analyse:
-1. `runtime/layer2_record.py` `read_layer2_record` decodes every object to check
-   its id, so reconciliation, panel governance, `objects/*` and startup hold reads
-   decode the whole record per call (about 0.09 ms per object).
-2. The 7 droppable kinds are in `bootstrap_composition.py` and `_DROPPABLE` in
-   `layer2_record.py`; the non-droppable raise in the drop is reachable only from tests.
-3. `registry_candidate.py` imports `sha256` and `canonical_json_bytes` locally;
-   only the `layer2_record` import needs to be local.
-4. The CA4-200/S6 log assertion checks only a prefix; the reason is now `conflict`.
-5. `object_websocket.py` decodes exclusions and holds twice.
+Base `63a49d23`; planning HEAD `560fa250`. Changed `runtime/layer2_record.py`,
+`runtime/bootstrap_composition.py`, `runtime/registry_candidate.py`,
+`adapters/ha/object_websocket.py`, and three tests (Layer-2 record, restart
+archive, first-start apply). The new reader test failed on the base as expected.
+Focused tests: 139 passed, one skipped; final full gate: 6,922 passed, two
+skipped; Ruff, mypy, economy, diff check and compound-decisions passed.
+Scoped mutmut: 160 killed, 2 message-only and 21 unchanged-line survivors;
+one changed-line survivor killed on targeted rerun. Bootstrap drop-check mutant
+killed. No unresolved decision or spec question. No stored shape or format change.
+Layer-2 slice search found no direct record-byte decoder outside the reader.
+Next action: start ARCH-2 in a new chat with `v3-slice-start` and its preflight.
 Remove lab and production `heima_v3.sqlite3` before deploying ARCH-1b (D-ARCH-7).
 
 Spec digest: ARCH_SPEC.md 50-65 B frame, L2 kinds/ids, inputs and assigned;
 84-87 L2 generation id and byte fingerprint; 96-104 codec-A removal and B
 Fusion fingerprint; 117-151 one reader, restart units and bootstrap drop;
 156-162 consumers and reconciliation id; 166-187 format raise and slice gate.
+D-ARCH-14: non-droppable bound failure re-raises original `StagingFailure`.
+CA4-196 S11: hand-authored Room physical occupancy rule is `conflict`.
 Remaining byte readers are Layer-4 `archive_digest` and Layer-5
 `records[3]` / `layer5.definition_bytes` for ARCH-3 and ARCH-2 respectively.
 

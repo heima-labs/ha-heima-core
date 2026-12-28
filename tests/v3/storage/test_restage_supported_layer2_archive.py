@@ -30,6 +30,7 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
 from custom_components.heima.v3.runtime.layer2_record import (
+    layer2_objects,
     read_layer2_record,
 )
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
@@ -484,7 +485,7 @@ def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
         (lambda raw: sensor(raw).update(unit="°C"), None),
     ):
         with pytest.raises(StagingFailure) as caught:
-            _changed_record(archive, edit)
+            layer2_objects(_changed_record(archive, edit), "sensor")
         assert caught.value.code in {"invalid_value", "required"}
         assert caught.value.field_path == expected_path
 

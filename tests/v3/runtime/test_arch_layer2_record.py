@@ -37,6 +37,7 @@ from custom_components.heima.v3.runtime.layer2_record import (
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
+    build_core_unit_conversion_registry,
     stage_quantitative_unit_contract,
 )
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
@@ -57,6 +58,7 @@ from custom_components.heima.v3.runtime.topology_staging import Opening
 from custom_components.heima.v3.runtime.zone_staging import Zone, ZoneRoleBinding
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
+    decode_supported_layer2_definitions,
     restage_supported_layer2_archive,
 )
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
@@ -86,6 +88,25 @@ def _changed(record, edit, *, rehash=True):
     if rehash:
         ref = replace(ref, definition_fingerprint=sha256(encoded).hexdigest())
     return StoredLayerDefinition(ref, encoded)
+
+
+def _tampered_room_record():
+    def edit(raw):
+        raw["objects"][1]["object_id"] = "wrong"
+        raw["objects"].insert(
+            1,
+            {
+                "object_kind": "reconciliation_hold",
+                "object_id": "room:living",
+                "definition": encode_layer2_definition(
+                    "reconciliation_hold",
+                    ReconciliationHold("room", "living", None, "staging_error", ()),
+                ),
+                "assigned": {},
+            },
+        )
+
+    return _changed(_record(), edit)
 
 
 @settings(max_examples=20, derandomize=True)
@@ -140,7 +161,6 @@ def test_arch_s4_layer2_record_has_no_codec_a_tags():
             False,
         ),
         (lambda raw: raw["objects"][1].update(object_kind="unknown"), "unknown object kind", True),
-        (lambda raw: raw["objects"][1].update(object_id="wrong"), "object id differs", True),
         (
             lambda raw: raw["objects"][1]["assigned"].update(test=True),
             "assigned must be empty",
@@ -172,6 +192,24 @@ def test_arch_s4_layer2_record_has_no_codec_a_tags():
 def test_arch_layer2_reader_rejects_each_frame_violation(edit, message, rehash):
     with pytest.raises(ValueError, match=message):
         read_layer2_record(_changed(_record(), edit, rehash=rehash))
+
+
+def test_arch_layer2_reader_decodes_only_requested_objects():
+    record = read_layer2_record(_tampered_room_record())
+    assert layer2_input(record, "inventory_snapshot")
+    assert layer2_objects(record, "reconciliation_hold") == (
+        ReconciliationHold("room", "living", None, "staging_error", ()),
+    )
+    with pytest.raises(ValueError, match="object id differs"):
+        layer2_objects(record, "room")
+
+
+def test_arch_layer2_restart_decode_rejects_tampered_room_id():
+    record = read_layer2_record(_tampered_room_record())
+    with pytest.raises(ValueError, match="object id differs"):
+        decode_supported_layer2_definitions(
+            record, RegistryHASnapshot({}, (), frozenset(), frozenset(), {})
+        )
 
 
 @pytest.mark.parametrize(
@@ -355,13 +393,6 @@ def test_arch_s12_person_drop_removes_matching_source_only():
     ]
 
 
-def test_arch_s12_noninventory_failure_kind_cannot_drop():
-    with pytest.raises(ValueError, match="cannot be dropped"):
-        drop_layer2_record_object(
-            read_layer2_record(_record()), "guest_stay_defaults", "guest_stay_defaults"
-        )
-
-
 @pytest.mark.parametrize(
     "mode", ("no_contract", "ha_state_metadata", "declared_attribute_contract")
 )
@@ -396,3 +427,30 @@ def test_arch_s8_stored_state_units_select_only_ha_metadata(mode):
     assert stored_state_source_units(record) == (
         {"sensor.angle": "deg"} if mode == "ha_state_metadata" else {}
     )
+
+
+def test_arch_layer2_objects_uses_supplied_unit_registry():
+    registry = build_core_unit_conversion_registry(frozenset({"custom_unit"}), ())
+    contract = stage_quantitative_unit_contract(
+        source_unit="custom_unit",
+        canonical_unit="custom_unit",
+        source_unit_authority="declared_attribute_contract",
+        conversion_ref=None,
+        registry=registry,
+    )
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("measure", AttributeReadBinding("sensor.measure", "value")),
+            NumericInterpretation(),
+            unit_contract=contract,
+            expected_unit="custom_unit",
+        ),
+        Location("casa"),
+        "lab.measure",
+    )
+    record = read_layer2_record(
+        layer2_record_with_objects(
+            (("sensor", "measure", encode_layer2_definition("sensor", sensor)),)
+        )
+    )
+    assert layer2_objects(record, "sensor", unit_registry=registry) == (sensor,)

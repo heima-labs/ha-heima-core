@@ -23,7 +23,12 @@ from .change_set_preview import (
 )
 from .composed_impact import ComposedImpactEntry
 from .core_formula_bootstrap import build_core_formula_registry
-from .layer2_record import Layer2Record, drop_layer2_record_object, layer2_objects
+from .layer2_record import (
+    DROPPABLE_LAYER2_KINDS,
+    Layer2Record,
+    drop_layer2_record_object,
+    layer2_objects,
+)
 from .layer6_recipient_staging import recipient_definitions
 from .numeric_interpretation import CoreUnitConversionRegistry
 from .person_staging import Person
@@ -76,15 +81,7 @@ async def restage_bootstrap_composition(
                 or failure.object_id is None
             ):
                 raise
-            if failure.object_kind not in {
-                "room",
-                "zone",
-                "opening",
-                "person",
-                "sensor",
-                "fusion_rule",
-                "actuator",
-            }:
+            if failure.object_kind not in DROPPABLE_LAYER2_KINDS:
                 raise
             working_archive = drop_layer2_record_object(
                 working_archive, failure.object_kind, failure.object_id
