@@ -1167,6 +1167,13 @@ before N3. Codex works one slice at a time in this worktree.
   I8 deployment and acceptance, then I8b and I9. The Codex prompt of each slice is written at its
   start against the current HEAD; N3 is broken down into commits at its start (I8 item 5).
 
+**Release to testers (developer decision 2026-12-28).** `v3.0.0b1` (tag 2026-12-16) reached no
+tester. Testers receive the first beta after ARCH-3, BOOT-DROP and RC-6, with derived Rooms only
+(CA4-254/255 Room scope); CA4-255..258 Persons, devices and the confirmation page and GP-2 reach
+testers as beta updates. Until that release every ARCH slice resets the storage (ARCH_SPEC
+D-ARCH-7); from that release item 5 (compatibility across beta builds) applies again. Before the
+release: home deployment, the acceptance above on a clean HA, a new `v3.0.0b<N>` tag.
+
 ### I8b. Resident follow-up (after I8, decision 2026-12-01)
 
 `reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1):
