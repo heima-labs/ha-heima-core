@@ -1029,10 +1029,13 @@ def test_active_configuration_and_person_redaction(setup):
     configuration = result["generation"]["configuration"]
     assert set(configuration) == {record.ref.layer for record in runtime.active_composition.records}
     assert "guest_stay_defaults" in str(configuration["layer2"])
-    fields = configuration["layer2"]["definitions"]["$fields"]
-    assert fields["persons"][0]["$fields"]["ha_person_id"] == "person_1"
-    assert fields["persons"][0]["$fields"]["ha_user_id"] == "ha_user_1"
-    assert fields["person_sources"][0]["$fields"]["entity_id"] == "person.person_1"
+    layer2 = configuration["layer2"]
+    person = next(
+        item["definition"] for item in layer2["objects"] if item["object_kind"] == "person"
+    )
+    assert person["ha_person_id"] == "person_1"
+    assert person["ha_user_id"] == "ha_user_1"
+    assert layer2["inputs"]["person_sources"][0]["entity_id"] == "person.person_1"
     recipient_object = configuration["layer6"]["objects"][0]
     assert recipient_object["object_kind"] == "recipient"
     assert recipient_object["object_id"] == "person_1"

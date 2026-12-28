@@ -326,9 +326,9 @@ def _covered_rooms(
 
 def _canonical_resolved_formula_plan(plan: ResolvedFormulaPlan) -> str:
     """Include every validator-resolved semantic field, including enrichment."""
-    from .registry_definition_fingerprint import _project
+    from .definition_codec import encode_definition
 
-    return canonical_json_bytes(_project(plan, set())).decode("utf-8")
+    return canonical_json_bytes(encode_definition(plan)).decode("utf-8")
 
 
 def _fusion_semantic_fingerprint(

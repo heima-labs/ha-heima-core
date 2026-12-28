@@ -5,16 +5,6 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import cast
 
-from ..storage.decode_layer2_actuator import decode_layer2_actuator_definitions
-from ..storage.decode_layer2_context import decode_layer2_context_definitions
-from ..storage.decode_layer2_fusion import (
-    decode_layer2_fusions,
-    decode_layer2_generated_stability,
-)
-from ..storage.decode_layer2_inventory import decode_layer2_inventory
-from ..storage.decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
-from ..storage.decode_layer2_spatial import decode_layer2_spatial_definitions
-from ..storage.layer2_definition_archive import read_layer2_definition_archive
 from ..storage.read_composed_generation import StoredLayerDefinition
 from .actuator_staging import ActuatorDefaults
 from .change_set_preview import ChangeSetPreview
@@ -28,7 +18,6 @@ from .change_set_staging import (
     _zone,
     fingerprint_change_set,
 )
-from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fusion_staging import (
     Stability,
     generated_stability_default,
@@ -42,6 +31,7 @@ from .ha_inventory_snapshot import (
     ReconciliationHold,
 )
 from .layer2_definition_json import decode_layer2_definition, encode_layer2_definition
+from .layer2_record import layer2_definitions, read_layer2_record
 from .layer5_definition_json import encode_layer5_definition
 from .layer6_recipient_staging import decode_recipient, recipient_definitions
 from .object_definition_fingerprint import object_definition_fingerprint
@@ -200,13 +190,9 @@ def decode_successor_change_set(
             None,
             "Edited object is absent from the session change set",
         )
-    archive = read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
-    spatial = decode_layer2_spatial_definitions(archive)
-    inventory_snapshot = decode_layer2_inventory(archive)
-    context = decode_layer2_context_definitions(archive)
-    sensors = decode_layer2_sensor_inventory(
+    archive = read_layer2_record(cast(StoredLayerDefinition, active.records[0]))
+    definitions = layer2_definitions(
         archive,
-        unit_registry=build_initial_core_unit_registry(),
         # Staged HA-state unit contracts guarantee a StateReadBinding (sensor_input_staging).
         staged_source_units={
             cast(StateReadBinding, sensor.sensor_input.read.binding).entity_id: unit.source_unit
@@ -215,26 +201,24 @@ def decode_successor_change_set(
             and unit.source_unit_authority == "ha_state_metadata"
         },
     )
-    fusions = decode_layer2_fusions(archive)
-    generated_stability = decode_layer2_generated_stability(archive)
-    actuators = decode_layer2_actuator_definitions(archive)
-    actuator_defaults = context.actuator_defaults
-    rooms_by_id = {room.room_id: room for room in spatial.rooms}
+    generated_stability = dict(definitions.generated_stability)
+    actuator_defaults = definitions.actuator_defaults
+    rooms_by_id = {room.room_id: room for room in definitions.rooms}
     area_by_room_id = {
         room_id: DerivationKey("ha_area", area_id)
         for area_id, room_id in derived_room_ids(
-            spatial.rooms, inventory_snapshot.snapshot, inventory_snapshot.exclusions
+            definitions.rooms, definitions.inventory_snapshot, definitions.derivation_exclusions
         ).items()
     }
-    answers_by_key = {answer.key: answer for answer in inventory_snapshot.answers}
+    answers_by_key = {answer.key: answer for answer in definitions.derivation_answers}
     removed_holds: set[str] = set()
-    exclusions_by_key = {item.key: item for item in inventory_snapshot.exclusions}
-    zones_by_id = {zone.zone_id: zone for zone in spatial.zones}
-    openings_by_id = {opening.opening_id: opening for opening in spatial.openings}
-    sensors_by_id = {sensor.sensor_id: sensor for sensor in sensors.sensors}
-    fusions_by_id = {rule.fusion_id: rule for rule in fusions.rules}
-    actuators_by_id = {actuator.actuator_id: actuator for actuator in actuators.actuators}
-    persons_by_id = {person.ha_person_id: person for person in context.persons}
+    exclusions_by_key = {item.key: item for item in definitions.derivation_exclusions}
+    zones_by_id = {zone.zone_id: zone for zone in definitions.zones}
+    openings_by_id = {opening.opening_id: opening for opening in definitions.openings}
+    sensors_by_id = {sensor.sensor_id: sensor for sensor in definitions.sensors}
+    fusions_by_id = {rule.fusion_id: rule for rule in definitions.fusions}
+    actuators_by_id = {actuator.actuator_id: actuator for actuator in definitions.actuators}
+    persons_by_id = {person.ha_person_id: person for person in definitions.persons}
     stored_layer5 = cast(StoredLayerDefinition, active.records[3])
     layer5_archive = json.loads(stored_layer5.definition_bytes)
     layer5_objects = {
@@ -347,7 +331,7 @@ def decode_successor_change_set(
                 held_room = next(
                     (
                         hold
-                        for hold in inventory_snapshot.holds
+                        for hold in definitions.reconciliation_holds
                         if hold.object_kind == "room"
                         and (
                             room_derivation_key(rooms_by_id[hold.object_id])
@@ -384,7 +368,7 @@ def decode_successor_change_set(
                 previous_exclusion = next(
                     (
                         item
-                        for item in inventory_snapshot.exclusions
+                        for item in definitions.derivation_exclusions
                         if f"{item.key.source}:{item.key.source_id}" == object_id
                     ),
                     None,
@@ -407,7 +391,7 @@ def decode_successor_change_set(
                 )
             continue
         if (layer, kind) == ("layer2", "reconciliation_hold"):
-            previous_hold = _remove_reconciliation_hold(raw, inventory_snapshot.holds)
+            previous_hold = _remove_reconciliation_hold(raw, definitions.reconciliation_holds)
             removed_holds.add(object_id)
             changes.append(
                 object_diff(layer, kind, object_id, operation, asdict(previous_hold), {})
@@ -419,7 +403,7 @@ def decode_successor_change_set(
                     "conflict", "/object_kind", "A Room is derived from the HA snapshot"
                 ).bind_edit(raw)
             previous_room = rooms_by_id.get(object_id)
-            _reject_held_room_replace(inventory_snapshot.holds, object_id, raw)
+            _reject_held_room_replace(definitions.reconciliation_holds, object_id, raw)
             if previous_room is None:
                 raise StagingFailure("unknown_reference", "/object_id", "Room is absent").bind_edit(
                     raw
@@ -787,18 +771,18 @@ def decode_successor_change_set(
     definitions = RegistryDefinitions(
         tuple(rooms_by_id.values()),
         tuple(zones_by_id.values()),
-        spatial.zone_roles,
+        definitions.zone_roles,
         tuple(openings_by_id.values()),
         tuple(persons_by_id.values()),
         tuple(sensors_by_id.values()),
         tuple(fusions_by_id.values()),
         tuple(actuators_by_id.values()),
-        context.calendar_sources,
-        context.guest_stay_defaults,
+        definitions.declared_context_sources,
+        definitions.guest_stay_defaults,
         generated_stability,
         tuple(
             source
-            for source in context.person_sources
+            for source in definitions.person_sources
             if source.ha_person_id in persons_by_id
             and not any(
                 edit["owner_layer"] == "layer2"
@@ -809,7 +793,7 @@ def decode_successor_change_set(
             )
         ),
         actuator_defaults,
-        inventory_snapshot.snapshot,
+        definitions.inventory_snapshot,
         tuple(
             sorted(
                 answers_by_key.values(),
@@ -818,7 +802,7 @@ def decode_successor_change_set(
         ),
         tuple(
             hold
-            for hold in inventory_snapshot.holds
+            for hold in definitions.reconciliation_holds
             if f"{hold.object_kind}:{hold.object_id}" not in removed_holds
         ),
         tuple(

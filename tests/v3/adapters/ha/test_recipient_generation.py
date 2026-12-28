@@ -86,7 +86,7 @@ def _remove_archived_person_sources(path):
             "SELECT definition_bytes FROM layer_generations_v1 WHERE layer = 'layer2'"
         ).fetchone()
         definition = json.loads(encoded)
-        definition["definitions"]["$fields"].pop("person_sources", None)
+        definition["inputs"]["person_sources"] = []
         legacy_bytes = canonical_json_bytes(definition)
         legacy_digest = sha256(legacy_bytes).hexdigest()
         connection.execute(
@@ -190,10 +190,7 @@ async def test_first_install_replace_remove_and_restart(tmp_path, monkeypatch):
             restarted.active_composition.records[0].definition_bytes
             == preview.records[0].definition_bytes
         )
-        assert (
-            "person_sources"
-            not in json.loads(preview.records[0].definition_bytes)["definitions"]["$fields"]
-        )
+        assert "person_sources" in json.loads(preview.records[0].definition_bytes)["inputs"]
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT COUNT(*) FROM composed_generations_v1"
@@ -375,12 +372,7 @@ async def test_legacy_person_archive_upgrades_or_invalidates(
             assert caplog.text.count("ha_user_link_changed p1") == 1
             assert caplog.text.count("ha_user_absent p1") == 1
             assert (
-                len(
-                    json.loads(active.records[0].definition_bytes)["definitions"]["$fields"][
-                        "person_sources"
-                    ]
-                )
-                == 1
+                len(json.loads(active.records[0].definition_bytes)["inputs"]["person_sources"]) == 1
             )
         else:
             assert "layer2:person:p1" in active.producers.manifest.invalidated_dependents
@@ -498,9 +490,9 @@ def test_successor_sensor_edit_keeps_person_source_until_person_replace():
     )
     assert staged_sensor.person_producers.household_rule is not None
     assert (
-        json.loads(staged_sensor.definition_bytes)["definitions"]["$fields"]["person_sources"][0][
-            "$fields"
-        ]["device_tracker_count"]
+        json.loads(staged_sensor.definition_bytes)["inputs"]["person_sources"][0][
+            "device_tracker_count"
+        ]
         == 1
     )
     replacement = {
@@ -519,9 +511,9 @@ def test_successor_sensor_edit_keeps_person_source_until_person_replace():
     )
     assert staged_person.person_producers.household_rule is None
     assert (
-        json.loads(staged_person.definition_bytes)["definitions"]["$fields"]["person_sources"][0][
-            "$fields"
-        ]["device_tracker_count"]
+        json.loads(staged_person.definition_bytes)["inputs"]["person_sources"][0][
+            "device_tracker_count"
+        ]
         == 0
     )
 

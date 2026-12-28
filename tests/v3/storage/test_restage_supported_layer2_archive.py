@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +29,9 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
 )
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
@@ -46,10 +50,8 @@ from custom_components.heima.v3.runtime.registry_candidate import (
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
     restage_supported_layer2_archive,
@@ -61,6 +63,15 @@ from tests.v3.support.first_start_builders import sample_states
 from tests.v3.support.occupancy_builders import numeric_sensor_edit
 from tests.v3.support.room_builders import stage_test_registry_candidate
 from tests.v3.support.successor_builders import stage_decoded_change_set, successor_base
+
+
+def _changed_record(archive, edit):
+    raw = json.loads(archive.definition_bytes)
+    edit(raw)
+    encoded = canonical_json_bytes(raw)
+    ref = replace(archive.ref, definition_fingerprint=sha256(encoded).hexdigest())
+    return read_layer2_record(StoredLayerDefinition(ref, encoded))
+
 
 CORE = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
 SNAPSHOT = RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
@@ -112,9 +123,7 @@ def _archive(policy="reconcile", defaults=None):
         core_channel_bindings=(CORE,),
     )
     record = stage_layer2_registry_record(original)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     return archive, original
 
 
@@ -180,9 +189,7 @@ def test_arch_s10_room_input_permutations_store_and_restage_in_id_order(ids):
     )
     assert tuple(room.room_id for room in candidate.rooms.rooms) == ("alpha", "beta", "gamma")
     record = stage_layer2_registry_record(candidate)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     resumed = restage_supported_layer2_archive(
         archive,
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
@@ -231,9 +238,7 @@ def test_arch_s10_successor_add_sorts_first_and_restages():
     )
 
     record = stage_layer2_registry_record(candidate)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     resumed = restage_supported_layer2_archive(
         archive,
         RegistryHASnapshot(
@@ -296,16 +301,36 @@ def test_changed_live_ha_or_core_binding_blocks_restart():
 
 def test_stored_resolved_execution_drift_blocks_restart():
     archive, _ = _archive()
-    resolved = json.loads(archive.resolved_execution_bytes)
-    resolved["sensors"]["power"] = "0" * 64
-    altered = replace(archive, resolved_execution_bytes=canonical_json_bytes(resolved))
+    altered = _changed_record(
+        archive,
+        lambda raw: raw["assigned"]["resolved_execution"]["sensors"].update(power="0" * 64),
+    )
     with pytest.raises(ValueError, match="differs from stored archive"):
         restage_supported_layer2_archive(altered, SNAPSHOT, core_channel_bindings=(CORE,))
 
 
+@pytest.mark.parametrize("drift", ("none", "bytes", "fingerprint"))
+def test_arch_layer2_restage_compare_mcdc(drift):
+    archive, original = _archive()
+    if drift == "bytes":
+        archive = replace(archive, definition_bytes=b"{}")
+    if drift == "fingerprint":
+        archive = replace(archive, ref=replace(archive.ref, definition_fingerprint="0" * 64))
+    if drift == "none":
+        assert (
+            restage_supported_layer2_archive(
+                archive, SNAPSHOT, core_channel_bindings=(CORE,)
+            ).definition_bytes
+            == original.definition_bytes
+        )
+    else:
+        with pytest.raises(ValueError, match="differs from stored archive"):
+            restage_supported_layer2_archive(archive, SNAPSHOT, core_channel_bindings=(CORE,))
+
+
 @given(st.permutations((0, 1)))
 @settings(max_examples=2)
-def test_mixed_sensor_inventory_restages_in_original_order(order):
+def test_arch_s8_mixed_sensor_inventory_restages_in_original_order(order):
     archive, original = _archive()
     existing = original.sensors.sensors[0]
     registry = build_core_unit_conversion_registry(frozenset({"°C"}), ())
@@ -353,9 +378,7 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
         "layer2-g2", definitions, unit_snapshot, core_channel_bindings=(CORE,)
     )
     record = stage_layer2_registry_record(candidate)
-    mixed = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    mixed = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     resumed = restage_supported_layer2_archive(
         mixed,
         unit_snapshot,
@@ -367,25 +390,30 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
     )
     assert resumed.definition_fingerprint == candidate.definition_fingerprint
     assert resumed.sensors.value_contracts == candidate.sensors.value_contracts
-    with pytest.raises(ValueError, match="core units and HA unit snapshot"):
+    with pytest.raises(StagingFailure, match="HA state unit must match"):
         restage_supported_layer2_archive(mixed, SNAPSHOT, core_channel_bindings=(CORE,))
     with pytest.raises(ValueError, match="staged source contract"):
         restage_supported_layer2_archive(
             mixed, SNAPSHOT, core_channel_bindings=(CORE,), unit_registry=registry
         )
-    with pytest.raises(ValueError, match="core units and HA unit snapshot"):
+    assert (
         restage_supported_layer2_archive(
-            mixed,
-            unit_snapshot,
-            core_channel_bindings=(CORE,),
-        )
-    with pytest.raises(ValueError, match="staged source contract"):
+            mixed, unit_snapshot, core_channel_bindings=(CORE,)
+        ).definition_fingerprint
+        == candidate.definition_fingerprint
+    )
+    with pytest.raises(StagingFailure, match="staged source contract") as changed:
         restage_supported_layer2_archive(
             mixed,
             replace(unit_snapshot, sensor_state_units={"sensor.temperature": "°F"}),
             core_channel_bindings=(CORE,),
             unit_registry=registry,
         )
+    assert (changed.value.owner_layer, changed.value.object_kind, changed.value.object_id) == (
+        None,
+        None,
+        None,
+    )
 
 
 def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
@@ -424,9 +452,7 @@ def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
         "layer2-calendar", definitions, snapshot, core_channel_bindings=(CORE,)
     )
     record = stage_layer2_registry_record(candidate)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     resumed = restage_supported_layer2_archive(archive, snapshot, core_channel_bindings=(CORE,))
     assert resumed.definition_fingerprint == candidate.definition_fingerprint
     assert resumed.sensors.value_contracts == candidate.sensors.value_contracts
@@ -437,37 +463,30 @@ def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
         == "holiday"
     )
 
-    raw = json.loads(archive.definitions_bytes)
-    classifier_fields = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"][
-        "interpretation"
-    ]["$fields"]["classifier"]["$fields"]
-    classifier_fields["priority_order"] = ["holiday"]
-    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
-    with pytest.raises(ValueError, match="exactly once"):
-        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
+    def sensor(raw):
+        return next(
+            item["definition"] for item in raw["objects"] if item["object_kind"] == "sensor"
+        )
 
-    raw = json.loads(archive.definitions_bytes)
-    classifier_fields = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"][
-        "interpretation"
-    ]["$fields"]["classifier"]["$fields"]
-    classifier_fields["keywords"] = {"$map": []}
-    classifier_fields["priority_order"] = []
-    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
-    with pytest.raises(ValueError, match="nonempty category"):
-        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
-
-    raw = json.loads(archive.definitions_bytes)
-    calendar_input = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"]
-    calendar_input["unit_contract"] = {"unknown": True}
-    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
-    with pytest.raises(ValueError, match="cannot carry a unit contract"):
-        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
-
-    raw = json.loads(archive.definitions_bytes)
-    raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"]["expected_unit"] = "°C"
-    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
-    with pytest.raises(ValueError, match="cannot carry a unit contract"):
-        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
+    for edit, expected_path in (
+        (
+            lambda raw: sensor(raw)["interpretation"].update(priority_order=["holiday"]),
+            "/interpretation",
+        ),
+        (
+            lambda raw: sensor(raw)["interpretation"].update(keywords={}, priority_order=[]),
+            "/interpretation",
+        ),
+        (
+            lambda raw: sensor(raw).update(unit_contract={"unknown": True}),
+            "/unit_contract/canonical_unit",
+        ),
+        (lambda raw: sensor(raw).update(unit="°C"), None),
+    ):
+        with pytest.raises(StagingFailure) as caught:
+            _changed_record(archive, edit)
+        assert caught.value.code in {"invalid_value", "required"}
+        assert caught.value.field_path == expected_path
 
 
 @given(st.sampled_from(["never", "reconcile", "require_confirmation"]))

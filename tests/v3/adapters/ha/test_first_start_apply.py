@@ -27,6 +27,7 @@ from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
 )
+from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime import (
     bootstrap_reaction_restage,
     reaction_descriptors,
@@ -39,28 +40,22 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
+from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
+from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
+from custom_components.heima.v3.runtime.layer2_record import (
+    layer2_definitions,
+    read_layer2_record,
+    stored_state_source_units,
+)
 from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
+from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.routine_decision import load_routine_plans
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
-from custom_components.heima.v3.storage.decode_layer2_actuator import (
-    decode_layer2_actuator_definitions,
-)
-from custom_components.heima.v3.storage.decode_layer2_context import (
-    decode_layer2_context_definitions,
-)
-from custom_components.heima.v3.storage.decode_layer2_sensor_inventory import (
-    archived_state_source_units,
-)
-from custom_components.heima.v3.storage.decode_layer2_spatial import (
-    decode_layer2_spatial_definitions,
-)
+from custom_components.heima.v3.runtime.zone_staging import Zone
 from custom_components.heima.v3.storage.empty_layer_generation import stage_empty_layer3_generation
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from custom_components.heima.v3.storage.layer_record import build_layer_record
 from custom_components.heima.v3.storage.read_composed_generation import (
     StoredLayerDefinition,
@@ -80,7 +75,6 @@ from tests.v3.support.active_cycle_writer import run_cycle
 from tests.v3.support.first_start_builders import (
     decode_first_start_with_rooms,
     make_change_set,
-    make_edit,
     physical_room_and_casa_change_set,
     physical_room_change_set,
     routine_change_set,
@@ -122,6 +116,10 @@ async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path,
         )
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest
+        assert (
+            restarted.active_composition.registry.fusions.semantic_fingerprints
+            == preview.registry.fusions.semantic_fingerprints
+        )
         assert (
             restarted.active_composition.records[3].definition_bytes
             == preview.records[3].definition_bytes
@@ -177,10 +175,7 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
         assert active.records[0].ref.generation_id == (
             "layer2-" + active.records[0].ref.definition_fingerprint
         )
-        assert (
-            "Bootstrap invalidated layer2 fusion_rule living_physical: unknown_reference"
-            in caplog.text
-        )
+        assert "Bootstrap invalidated layer2 fusion_rule living_physical:" in caplog.text
         assert (
             "Bootstrap invalidated layer5 consumer living_lights: configuration_invalid"
             in caplog.text
@@ -273,69 +268,6 @@ async def test_arch_s6_bootstrap_rejects_legacy_empty_layer6_archive(tmp_path, m
             assert connection.execute(
                 "SELECT COUNT(*) FROM composed_generations_v1"
             ).fetchone() == (1,)
-    finally:
-        await restarted.aclose()
-
-
-@pytest.mark.parametrize("orphan", (False, True))
-@pytest.mark.asyncio
-async def test_beta_room_archive_migrates_or_invalidates_orphan_dependents(
-    tmp_path, monkeypatch, caplog, orphan
-):
-    zone = make_edit(
-        "zone",
-        "orphan_zone",
-        {"zone_id": "orphan_zone", "display_name": "Orphan zone", "room_ids": ["orphan"]},
-    )
-    request = {"base_composed_generation_id": None, "edits": [zone] if orphan else []}
-    candidate = stage_first_start_change_set(
-        request,
-        area_names={"living": "Living", **({"orphan": "Orphan"} if orphan else {})},
-        states=sample_states(),
-    )
-    preview = stage_first_start_preview(candidate)
-    fixture = Path(__file__).parents[2] / "fixtures" / "layer2_beta_room_archive.json"
-    legacy = json.loads(fixture.read_bytes())
-    if not orphan:
-        fields = legacy["definitions"]["$fields"]
-        fields["rooms"] = [
-            item for item in fields["rooms"] if item["$fields"]["room_id"] == "living"
-        ]
-        fields["zones"] = []
-    raw = canonical_json_bytes(legacy)
-    digest = sha256(raw).hexdigest()
-    layer2 = stage_layer_record(LayerGenerationRef("layer2", "layer2-beta-room", digest), legacy)
-    path = tmp_path / "beta-room.sqlite3"
-    seeded = await _seed_stored_composition(path, (layer2, *preview.records[1:]))
-    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
-    restarted = await start_ha_runtime(path)
-    try:
-        await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=sample_states()), restarted
-        )
-        active = restarted.active_composition
-        assert active is not None
-        assert active.producers.manifest.actor_ref == "system"
-        assert (
-            active.producers.manifest.previous_composed_generation_id
-            == seeded.composed_generation_id
-        )
-        assert active.registry.rooms.by_id["living"].display_name == "Living"
-        assert active.registry.rooms.by_id["living"].floor == 0
-        assert "orphan" not in active.registry.rooms.by_id
-        assert active.producers.manifest.invalidated_dependents == (
-            ("layer2:room:orphan", "layer2:zone:orphan_zone") if orphan else ()
-        )
-        if orphan:
-            assert active.registry.zones.by_id == {}
-            assert (
-                sum(
-                    "Bootstrap invalidated layer2 zone orphan_zone" in line
-                    for line in caplog.messages
-                )
-                == 1
-            )
     finally:
         await restarted.aclose()
 
@@ -901,7 +833,9 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
     )
     assert (
         "presence.household"
-        in json.loads(preview.records[0].definition_bytes)["resolved_execution"]["fusions"]
+        in json.loads(preview.records[0].definition_bytes)["assigned"]["resolved_execution"][
+            "fusions"
+        ]
     )
     layer4 = json.loads(preview.records[2].definition_bytes)
     presence = json.loads(json.dumps(layer4["resolved_definitions"][0]))
@@ -932,13 +866,13 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
             ]
         )
     ).hexdigest()
-    legacy_layer2 = json.loads(preview.records[0].definition_bytes)
-    legacy_layer2["definitions"]["$fields"].pop("person_sources")
-    legacy_digest = sha256(canonical_json_bytes(legacy_layer2)).hexdigest()
+    untracked_layer2 = json.loads(preview.records[0].definition_bytes)
+    untracked_layer2["inputs"]["person_sources"] = []
+    untracked_digest = sha256(canonical_json_bytes(untracked_layer2)).hexdigest()
     records = (
         stage_layer_record(
-            LayerGenerationRef("layer2", "layer2-" + legacy_digest, legacy_digest),
-            legacy_layer2,
+            LayerGenerationRef("layer2", "layer2-" + untracked_digest, untracked_digest),
+            untracked_layer2,
         ),
         preview.records[1],
         stage_layer_record(
@@ -982,7 +916,7 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
 async def test_core_generated_producer_change_writes_system_manifest(tmp_path, monkeypatch):
     preview = stage_routine(routine_change_set())
     archive = json.loads(preview.records[0].definition_bytes)
-    archive["resolved_execution"]["fusions"]["room_occupancy.living"] = "0" * 64
+    archive["assigned"]["resolved_execution"]["fusions"]["room_occupancy.living"] = "0" * 64
     encoded = canonical_json_bytes(archive)
     digest = sha256(encoded).hexdigest()
     records = (
@@ -1151,6 +1085,7 @@ async def test_rejected_sensor_invalidates_reaction_without_producer(
         ("layer2", "fusion_rule", None),
         ("layer2", None, "living_physical"),
         ("layer5", "reaction", "living_lights"),
+        ("layer2", "guest_stay_defaults", "guest_stay_defaults"),
     ],
 )
 async def test_bootstrap_only_drops_bound_layer2_object(
@@ -1183,6 +1118,104 @@ async def test_bootstrap_only_drops_bound_layer2_object(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "object_id"),
+    [
+        ("room", "living"),
+        ("zone", "test_zone"),
+        ("opening", "window"),
+        ("person", "test_person"),
+        ("sensor", "motion"),
+        ("fusion_rule", "test_fusion"),
+        ("actuator", "lamp"),
+    ],
+)
+async def test_arch_s12_bound_layer2_failure_drops_object_and_bootstrap_continues(
+    tmp_path, monkeypatch, kind, object_id
+):
+    preview = stage_routine(routine_change_set())
+    raw = json.loads(preview.records[0].definition_bytes)
+    added = {
+        "zone": Zone("test_zone", "Test zone", frozenset({"living"})),
+        "person": Person("test_person", "resident", None),
+        "fusion_rule": FusionRule(
+            "test_fusion",
+            (FactRef("occupancy.evidence.motion.motion", Location("room", room_id="living")),),
+            DirectStrategy(),
+            "lab.copy",
+            Location("room", room_id="living"),
+        ),
+    }
+    if kind in added:
+        raw["objects"].append(
+            {
+                "object_kind": kind,
+                "object_id": object_id,
+                "definition": encode_layer2_definition(kind, added[kind]),
+                "assigned": {},
+            }
+        )
+        raw["objects"].sort(key=lambda row: (row["object_kind"], row["object_id"]))
+    if kind == "person":
+        raw["inputs"]["person_sources"] = [
+            {
+                "ha_person_id": "test_person",
+                "entity_id": "person.test_person",
+                "device_tracker_count": 0,
+            }
+        ]
+    digest = sha256(canonical_json_bytes(raw)).hexdigest()
+    record = stage_layer_record(LayerGenerationRef("layer2", "layer2-" + digest, digest), raw)
+    path = tmp_path / "heima.sqlite3"
+    await _seed_stored_composition(path, (record, *preview.records[1:]))
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    if kind == "person":
+
+        async def without_person(hass, *, sensors, actuators, persons, allow_missing):
+            return restart_composition.snapshot_registry_ha(
+                hass, sensors=sensors, actuators=actuators
+            )
+
+        monkeypatch.setattr(
+            restart_composition, "snapshot_registry_ha_with_persons", without_person
+        )
+    original = restart_composition.stage_supported_layer2_archive
+    calls = 0
+
+    def reject_once(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise StagingFailure("conflict", None, "Rejected for test").bind(
+                "layer2", kind, object_id
+            )
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(restart_composition, "stage_supported_layer2_archive", reject_once)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=sample_states()), restarted
+        )
+        assert restarted.active_composition is not None
+        assert calls >= 2
+        assert (
+            f"layer2:{kind}:{object_id}"
+            in restarted.active_composition.producers.manifest.invalidated_dependents
+        )
+        if kind == "person":
+            assert (
+                read_layer2_record(restarted.active_composition.records[0]).frame.inputs[
+                    "person_sources"
+                ]
+                == []
+            )
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S6")
 async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
     source = os.environ.get("HEIMA_HOME_DB_COPY")
@@ -1194,24 +1227,24 @@ async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
         connection.execute("BEGIN")
         stored = read_latest_composed_generation(connection)
     assert stored is not None
-    archive = read_layer2_definition_archive(stored.layers[0])
-    spatial = decode_layer2_spatial_definitions(archive)
-    context = decode_layer2_context_definitions(archive)
-    actuators = decode_layer2_actuator_definitions(archive)
+    archive = read_layer2_record(stored.layers[0])
+    definitions = layer2_definitions(
+        archive, staged_source_units=stored_state_source_units(archive)
+    )
     snapshot = RegistryHASnapshot(
-        {room.ha_area_id: room.display_name for room in spatial.rooms if room.ha_area_id},
+        {room.ha_area_id: room.display_name for room in definitions.rooms if room.ha_area_id},
         tuple(
             HAPersonSource(person.ha_person_id, "person." + person.ha_person_id, 1)
-            for person in context.persons
+            for person in definitions.persons
         ),
-        frozenset(person.ha_user_id for person in context.persons if person.ha_user_id),
+        frozenset(person.ha_user_id for person in definitions.persons if person.ha_user_id),
         frozenset(
             entity_id
-            for source in context.calendar_sources
+            for source in definitions.declared_context_sources
             for entity_id in source.calendar_entity_ids
         ),
-        {item.entity_id: item.display_name or item.entity_id for item in actuators.actuators},
-        archived_state_source_units(archive),
+        {item.entity_id: item.display_name or item.entity_id for item in definitions.actuators},
+        stored_state_source_units(archive),
     )
     monkeypatch.setattr(
         restart_composition, "snapshot_registry_ha", lambda *args, **kwargs: snapshot

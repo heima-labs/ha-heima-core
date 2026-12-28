@@ -466,63 +466,13 @@ export function makeEdit(kind, objectId, payload) {
 }
 
 export function unwrap(value) {
-    if (Array.isArray(value)) return value.map(unwrap);
-    if (value === null || typeof value !== 'object') return value;
-    if (Object.hasOwn(value, '$fields')) return unwrap(value.$fields);
-    if (Object.hasOwn(value, '$map')) return Object.fromEntries(
-      value.$map.map(([key, item]) => [key, unwrap(item)]));
-    if (Object.hasOwn(value, '$set')) return value.$set.map(unwrap);
-    if (value.$type === 'PreparedPayload') return unwrap(value.value);
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unwrap(item)]));
+  if (Array.isArray(value)) return value.map(unwrap);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unwrap(item)]));
 }
 
 export function savedPayload(kind, definition) {
-  if (ownerLayer(kind) === 'layer2' || kind === 'reaction' || kind === 'guard_profile' || kind === 'recipient') return unwrap(definition);
-  const fields = definition?.$fields || definition;
-  const row = unwrap(fields);
-  if (kind === 'room' || kind === 'person') return row;
-  if (kind === 'sensor' && row.sensor_input.unit_contract) return {
-    sensor_id: row.sensor_input.read.sensor_id,
-    entity_id: row.sensor_input.read.binding.entity_id,
-    where: {scope: row.where.scope, room_id: row.where.room_id},
-    fact_type: row.fact_type,
-    unit: row.sensor_input.unit_contract.canonical_unit,
-  };
-  if (kind === 'fusion_rule' && row.strategy.formula_id === HYSTERESIS) return {
-    fusion_id: row.fusion_id, formula_id: HYSTERESIS,
-    input: {fact_type: row.inputs[0].fact_type,
-      where: {scope: row.inputs[0].where.scope, room_id: row.inputs[0].where.room_id}},
-    configuration: row.strategy.configuration,
-    produces: row.produces,
-  };
-  if (kind === 'sensor') return {
-    sensor_id: row.sensor_input.read.sensor_id,
-    entity_id: row.sensor_input.read.binding.entity_id,
-    where: {scope: row.where.scope, room_id: row.where.room_id},
-    fact_type: row.fact_type,
-    mapping: row.sensor_input.interpretation.mapping,
-    default: row.sensor_input.interpretation.default,
-    physical_evidence_admission: row.physical_evidence_admission,
-    physical_evidence_vacancy: row.physical_evidence_vacancy,
-    correlation_group: row.correlation_group,
-    recovery_observation: row.recovery_observation,
-  };
-  if (kind === 'actuator') return {
-    actuator_id: row.actuator_id, entity_id: row.entity_id,
-    where: {scope: row.where.scope, room_id: row.where.room_id},
-    hold_duration: row.hold_duration?.seconds ?? null,
-    channels: row.channels,
-  };
-  if (kind === 'fusion_rule') return {
-    fusion_id: row.fusion_id,
-    inputs: row.inputs.map(input => ({fact_type: input.fact_type,
-      where: {scope: input.where.scope, room_id: input.where.room_id}})),
-    configuration: row.strategy.configuration,
-    where: {scope: row.where.scope, room_id: row.where.room_id},
-    stability: Object.fromEntries(['to_true', 'to_false', 'unavailable_grace'].map(key =>
-      [key, row.stability[key]?.seconds ?? null])),
-  };
-  return null;
+  return unwrap(definition);
 }
 
 export function savedEdit(current, operation, payload = null) {

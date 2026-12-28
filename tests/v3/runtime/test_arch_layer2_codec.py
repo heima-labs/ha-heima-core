@@ -40,6 +40,7 @@ from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     ReconciliationHold,
 )
 from custom_components.heima.v3.runtime.layer2_definition_json import (
+    _staged_source_unit,
     decode_layer2_definition,
     decode_layer2_input,
     encode_layer2_definition,
@@ -53,6 +54,7 @@ from custom_components.heima.v3.runtime.numeric_interpretation import (
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.read_binding_inventory import (
+    AttributeReadBinding,
     CalendarWindowReadBinding,
     StagedSensorRead,
     StateReadBinding,
@@ -368,3 +370,44 @@ def test_arch_s1_person_source_order_check():
     with pytest.raises(StagingFailure) as failure:
         decode_layer2_input("person_sources", encode_layer2_input("person_sources", sources))
     assert (failure.value.code, failure.value.field_path) == ("invalid_value", "/1")
+
+
+@pytest.mark.parametrize(
+    ("binding", "authority", "contract_present", "units", "expected"),
+    [
+        (
+            StateReadBinding("sensor.angle"),
+            "ha_state_metadata",
+            True,
+            {"sensor.angle": "deg"},
+            "deg",
+        ),
+        (
+            AttributeReadBinding("sensor.angle", "bearing"),
+            "ha_state_metadata",
+            True,
+            {"sensor.angle": "deg"},
+            None,
+        ),
+        (
+            StateReadBinding("sensor.angle"),
+            "ha_state_metadata",
+            False,
+            {"sensor.angle": "deg"},
+            None,
+        ),
+        (
+            StateReadBinding("sensor.angle"),
+            "declared_attribute_contract",
+            True,
+            {"sensor.angle": "deg"},
+            None,
+        ),
+        (StateReadBinding("sensor.angle"), "ha_state_metadata", True, {}, None),
+        (StateReadBinding("sensor.angle"), "ha_state_metadata", True, None, "declared"),
+    ],
+)
+def test_arch_unit_selection_mcdc(binding, authority, contract_present, units, expected):
+    sensor = SimpleNamespace(binding=binding, unit="declared")
+    contract = SimpleNamespace(source_unit_authority=authority) if contract_present else None
+    assert _staged_source_unit(sensor, contract, units) == expected

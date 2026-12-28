@@ -33,6 +33,9 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FormulaStrategy,
     qualifying_hazard_fusion,
 )
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
@@ -58,9 +61,6 @@ from custom_components.heima.v3.runtime.routine_decision import (
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import qualifying_weather_sensor
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from custom_components.heima.v3.storage.read_composed_generation import (
     StoredLayerDefinition,
 )
@@ -526,7 +526,7 @@ def test_canonical_unit_change_breaks_bound_reading():
 def test_bootstrap_classifies_stored_wind_guard_against_candidate_sensor():
     change_set = _change_set()
     base = _stage(change_set)
-    archive = read_layer2_definition_archive(
+    archive = read_layer2_record(
         StoredLayerDefinition(base.records[0].ref, base.records[0].definition_bytes)
     )
 

@@ -5,10 +5,10 @@ from dataclasses import dataclass
 
 from ..runtime.actuator_staging import CoreChannelBinding
 from ..runtime.formula_registry import CoreFormulaRegistry
+from ..runtime.layer2_record import read_layer2_record
 from ..runtime.numeric_interpretation import CoreUnitConversionRegistry
 from ..runtime.registry_candidate import RegistryCandidate, RegistryHASnapshot
 from ..runtime.semantic_signal_route_staging import RegisteredIndirectRoute
-from .layer2_definition_archive import read_layer2_definition_archive
 from .read_composed_generation import StoredLayerDefinition
 from .restage_layer4_archive import RestagedLayer4Archive, restage_layer4_archive
 from .restage_supported_layer2_archive import restage_supported_layer2_archive
@@ -36,7 +36,7 @@ def restage_layer2_layer4_pair(
     Other layer records, consumer invalidations and the manifest remain the
     responsibility of the composed bootstrap owner.
     """
-    archive = read_layer2_definition_archive(layer2_record)
+    archive = read_layer2_record(layer2_record)
     layer2 = restage_supported_layer2_archive(
         archive,
         snapshot,

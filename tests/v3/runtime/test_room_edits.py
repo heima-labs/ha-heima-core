@@ -15,17 +15,18 @@ from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     HaInventorySnapshot,
     ReconciliationHold,
 )
+from custom_components.heima.v3.runtime.layer2_record import (
+    layer2_definitions,
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     _record_room_changes,
     decode_successor_change_set,
 )
-from custom_components.heima.v3.storage.decode_layer2_inventory import decode_layer2_inventory
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from tests.v3.support.first_start_builders import sample_states
+from tests.v3.support.layer2_record_views import inventory_view
 from tests.v3.support.successor_builders import successor_base, successor_edit, successor_preview
 
 
@@ -138,7 +139,7 @@ def test_exclusion_of_underived_key_is_accepted():
 @pytest.mark.spec("CA4-254/S12")
 def test_suffixed_held_addition_requires_matching_exclusion_remove():
     base, _ = successor_base()
-    inventory = decode_layer2_inventory(read_layer2_definition_archive(base.records[0]))
+    inventory = inventory_view(read_layer2_record(base.records[0]))
     held = replace(
         inventory,
         snapshot=HaInventorySnapshot(areas=(("casa", None),)),
@@ -154,8 +155,12 @@ def test_suffixed_held_addition_requires_matching_exclusion_remove():
     }
     envelope = {"base_composed_generation_id": base.producers.manifest.composed_generation_id}
     with patch(
-        "custom_components.heima.v3.runtime.successor_change_set.decode_layer2_inventory",
-        return_value=held,
+        "custom_components.heima.v3.runtime.successor_change_set.layer2_definitions",
+        return_value=replace(
+            layer2_definitions(read_layer2_record(base.records[0])),
+            inventory_snapshot=held.snapshot,
+            reconciliation_holds=held.holds,
+        ),
     ):
         with pytest.raises(StagingFailure) as failure:
             decode_successor_change_set({**envelope, "edits": [exclusion]}, base)

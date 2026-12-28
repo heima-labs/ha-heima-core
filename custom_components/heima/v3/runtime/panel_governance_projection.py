@@ -4,10 +4,10 @@ import json
 from collections.abc import Mapping
 from typing import cast
 
-from ..storage.decode_layer2_inventory import decode_layer2_inventory
-from ..storage.layer2_definition_archive import read_layer2_definition_archive
 from ..storage.read_composed_generation import StoredLayerDefinition
+from .ha_inventory_snapshot import ReconciliationHold
 from .house_avatar import AvatarState, Season
+from .layer2_record import layer2_objects, read_layer2_record
 from .reaction_presentation import render_reaction_name
 from .reconciliation_hold_entry import reconciliation_hold_entry
 from .room_staging import presentation_name_key
@@ -48,8 +48,12 @@ def project_panel_governance(
     if active is None:
         return overview, todo
     if is_admin:
-        inventory = decode_layer2_inventory(
-            read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
+        holds = cast(
+            tuple[ReconciliationHold, ...],
+            layer2_objects(
+                read_layer2_record(cast(StoredLayerDefinition, active.records[0])),
+                "reconciliation_hold",
+            ),
         )
         overview["pending_items"] = [
             {
@@ -58,7 +62,7 @@ def project_panel_governance(
                 "effective_name": (hold_names or {}).get(hold.object_id, hold.object_id),
                 "held_addition": hold.held_definition is None,
             }
-            for hold in inventory.holds
+            for hold in holds
         ]
     assert snapshot.modes is not None
     modes = {reaction_id: mode for reaction_id, _, mode in snapshot.modes.active_modes}

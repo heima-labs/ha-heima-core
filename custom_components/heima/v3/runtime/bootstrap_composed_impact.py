@@ -4,17 +4,12 @@ from collections.abc import Callable, Mapping
 from typing import cast
 
 from ..contracts.location import Location, ScopeKind
-from ..storage.decode_layer2_fusion import decode_layer2_fusions
-from ..storage.decode_layer2_sensor_inventory import (
-    archived_state_source_units,
-    decode_layer2_sensor_inventory,
-)
-from ..storage.layer2_definition_archive import Layer2DefinitionArchive
 from ..storage.read_composed_generation import StoredLayerDefinition, _decode
 from ..storage.sqlite_composed_generation import stage_layer_record
 from .composed_impact import ComposedImpactEntry, ImpactClassification
-from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fact_consumer_impact import ProducerValueSignature
+from .fusion_staging import FusionRule
+from .layer2_record import Layer2Record, layer2_objects, stored_state_source_units
 from .light_state_translation import ROOM_VACANCY_RETURN_DELAY
 from .reaction_guard_capabilities import validate_opening_security_binding, validate_weather_binding
 from .registry_candidate import RegistryCandidate
@@ -22,6 +17,7 @@ from .registry_producer_signatures import registry_producer_signatures
 from .routine_decision import load_routine_plans
 from .routine_reaction_staging import validate_routine_channel_member
 from .semantic_static_candidate import StagedSemanticStaticCandidate
+from .sensor_staging import SensorDefinition
 from .staging_error import StagingFailure
 
 
@@ -38,17 +34,19 @@ def _location(raw: object) -> Location:
 
 
 def _old_layer2_fingerprints(
-    archive: Layer2DefinitionArchive, current: RegistryCandidate
+    archive: Layer2Record, current: RegistryCandidate
 ) -> Mapping[tuple[str, Location], str]:
-    execution = cast(dict[str, dict[str, str]], _decode(archive.resolved_execution_bytes))
+    execution = cast(dict[str, dict[str, str]], archive.frame.assigned["resolved_execution"])
     old: dict[tuple[str, Location], str] = {}
-    for sensor in decode_layer2_sensor_inventory(
-        archive,
-        unit_registry=build_initial_core_unit_registry(),
-        staged_source_units=archived_state_source_units(archive),
-    ).sensors:
+    for sensor in cast(
+        tuple[SensorDefinition, ...],
+        layer2_objects(archive, "sensor", staged_source_units=stored_state_source_units(archive)),
+    ):
         old[(sensor.fact_type, sensor.where)] = execution["sensors"][sensor.sensor_id]
-    declared = {rule.fusion_id: rule for rule in decode_layer2_fusions(archive).rules}
+    declared = {
+        rule.fusion_id: rule
+        for rule in cast(tuple[FusionRule, ...], layer2_objects(archive, "fusion_rule"))
+    }
     current_rules = current.fusions.by_id
     for rule_id, fingerprint in execution["fusions"].items():
         rule = declared.get(rule_id) or current_rules.get(rule_id)
@@ -88,7 +86,7 @@ def _opening_security_bootstrap_impact(
 
 
 def classify_bootstrap_impacts(
-    archive: Layer2DefinitionArchive,
+    archive: Layer2Record,
     old_layer4: StoredLayerDefinition,
     old_layer5: StoredLayerDefinition,
     registry: RegistryCandidate,
@@ -238,7 +236,7 @@ def classify_bootstrap_impacts(
 
     plans = load_routine_plans(stage_layer_record(old_layer5.ref, layer5_archive))
     definitions = cast(list[dict[str, object]], layer5_archive["definitions"])
-    old_execution = cast(dict[str, dict[str, str]], _decode(archive.resolved_execution_bytes))
+    old_execution = cast(dict[str, dict[str, str]], archive.frame.assigned["resolved_execution"])
     for plan, item in zip(
         plans, sorted(definitions, key=lambda row: cast(str, row["reaction_id"]))
     ):

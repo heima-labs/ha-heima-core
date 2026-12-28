@@ -29,6 +29,9 @@ from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     HaInventorySnapshot,
 )
 from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -36,10 +39,6 @@ from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnap
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.runtime.topology_staging import Opening
-from custom_components.heima.v3.storage.decode_layer2_inventory import decode_layer2_inventory
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
     restage_supported_layer2_archive,
 )
@@ -52,6 +51,7 @@ from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
 )
 from tests.v3.storage.test_sqlite_recovery_checkpoint import make_prepared
 from tests.v3.support.first_start_builders import routine_change_set
+from tests.v3.support.layer2_record_views import inventory_view
 from tests.v3.support.occupancy_builders import numeric_sensor_edit
 from tests.v3.support.registry_solar_candidate import build_definitions, build_snapshot
 from tests.v3.support.successor_builders import successor_edit
@@ -218,14 +218,14 @@ async def test_exclusion_survives_reconciliation_and_restart_then_restores_answe
         assert "living" not in runtime.active_composition.registry.rooms.by_id
         before_bytes = runtime.active_composition.records[0].definition_bytes
         active = runtime.active_composition
-        archive = read_layer2_definition_archive(active.records[0])
+        archive = read_layer2_record(active.records[0])
         request = {
             "base_composed_generation_id": active.producers.manifest.composed_generation_id,
             "edits": [
                 successor_edit(
                     "derivation_exclusion",
                     item["object_id"],
-                    decode_layer2_inventory(archive).exclusions[0],
+                    inventory_view(archive).exclusions[0],
                     "remove",
                     None,
                 )
@@ -248,7 +248,7 @@ async def test_exclusion_survives_reconciliation_and_restart_then_restores_answe
         await runtime.aclose()
     restarted = await start_ha_runtime(path)
     try:
-        archive = read_layer2_definition_archive(restarted.stored_composition.layers[0])
+        archive = read_layer2_record(restarted.stored_composition.layers[0])
         staged = restage_supported_layer2_archive(
             archive,
             _ha_snapshot(),
@@ -309,7 +309,7 @@ async def test_empty_first_start_and_non_derived_change_do_not_write(tmp_path):
         assert _count(path) == 1
         active = runtime.active_composition
         assert active is not None
-        stored = decode_layer2_inventory(read_layer2_definition_archive(active.records[0]))
+        stored = inventory_view(read_layer2_record(active.records[0]))
         assert stored.snapshot.floors == (("ground", 0),)
     finally:
         await runtime.aclose()
@@ -527,13 +527,8 @@ async def test_two_removed_rooms_are_held_in_separate_rounds(tmp_path):
             base_composed_generation_id=admin.composed_generation_id,
             operation_id="remove-both",
         )
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        holds = decode_layer2_inventory(
-            read_layer2_definition_archive(runtime.active_composition.records[0])
-        ).holds
+        holds = inventory_view(read_layer2_record(runtime.active_composition.records[0])).holds
         assert tuple(hold.object_id for hold in holds) == ("cucina", "living")
         assert set(runtime.active_composition.registry.rooms.by_id) == {"cucina", "living"}
         assert _count(path) == 3
@@ -596,13 +591,8 @@ async def test_existing_hold_does_not_hide_later_room_change(tmp_path):
             base_composed_generation_id=held_a.composed_generation_id,
             operation_id="remove-z",
         )
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        holds = decode_layer2_inventory(
-            read_layer2_definition_archive(runtime.active_composition.records[0])
-        ).holds
+        holds = inventory_view(read_layer2_record(runtime.active_composition.records[0])).holds
         assert tuple(hold.object_id for hold in holds) == ("a", "z")
     finally:
         await runtime.aclose()
@@ -712,13 +702,8 @@ async def test_returned_area_ends_hold_at_recorded_floor_answer(tmp_path):
             base_composed_generation_id=held.composed_generation_id,
             operation_id="area-returned",
         )
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        assert not decode_layer2_inventory(
-            read_layer2_definition_archive(runtime.active_composition.records[0])
-        ).holds
+        assert not inventory_view(read_layer2_record(runtime.active_composition.records[0])).holds
         assert runtime.active_composition.registry.rooms.by_id["living"].floor == 2
     finally:
         await runtime.aclose()
@@ -750,12 +735,9 @@ async def test_removed_authored_room_is_held_while_other_area_commits_and_then_r
             "params": {"reference_kind": "ha_area"},
         }
         assert current.warnings[0].as_dict() == current.registry.rooms.diagnostics[0].as_dict()
-        archive = read_layer2_definition_archive(current.records[0])
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
+        archive = read_layer2_record(current.records[0])
 
-        hold = decode_layer2_inventory(archive).holds[0]
+        hold = inventory_view(archive).holds[0]
         assert (hold.object_kind, hold.object_id, hold.cause, hold.consumers) == (
             "room",
             "living",
@@ -777,9 +759,7 @@ async def test_removed_authored_room_is_held_while_other_area_commits_and_then_r
             (item.object_kind, item.change, item.room_id, item.count)
             for item in occurrences[-1].changes
         ] == [("room", "released", "living", 1)]
-        assert not decode_layer2_inventory(
-            read_layer2_definition_archive(runtime.active_composition.records[0])
-        ).holds
+        assert not inventory_view(read_layer2_record(runtime.active_composition.records[0])).holds
     finally:
         await runtime.aclose()
 
@@ -797,11 +777,8 @@ async def test_removing_hold_alone_reveals_opening_failure(tmp_path):
         )
         assert _count(tmp_path / "remove-hold.sqlite3") == 3
         active = runtime.active_composition
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        hold = inventory_view(read_layer2_record(active.records[0])).holds[0]
         request = {
             "base_composed_generation_id": active.producers.manifest.composed_generation_id,
             "edits": [
@@ -846,7 +823,7 @@ async def test_restart_restages_stored_hold_byte_identically(tmp_path):
     await runtime.aclose()
     restarted = await start_ha_runtime(path)
     try:
-        archive = read_layer2_definition_archive(restarted.stored_composition.layers[0])
+        archive = read_layer2_record(restarted.stored_composition.layers[0])
         staged = restage_supported_layer2_archive(
             archive,
             ha_snapshot,
@@ -1018,14 +995,11 @@ async def test_between_floor_window_holds_one_floor_change(tmp_path):
         )
         rooms = runtime.active_composition.registry.rooms.by_id
         assert (rooms["cucina"].floor, rooms["living"].floor, rooms["study"].floor) == (0, 0, 1)
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
         assert tuple(
             hold.object_id
-            for hold in decode_layer2_inventory(
-                read_layer2_definition_archive(runtime.active_composition.records[0])
+            for hold in inventory_view(
+                read_layer2_record(runtime.active_composition.records[0])
             ).holds
         ) == ("cucina",)
     finally:
@@ -1064,11 +1038,8 @@ async def test_opening_and_hold_remove_commit_together(tmp_path):
             operation_id="remove-area",
         )
         active = runtime.active_composition
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        hold = inventory_view(read_layer2_record(active.records[0])).holds[0]
         opening = active.registry.topology.by_opening_id["window"]
         request = {
             "base_composed_generation_id": active.producers.manifest.composed_generation_id,
@@ -1110,9 +1081,7 @@ async def test_opening_and_hold_remove_commit_together(tmp_path):
             reviewed_fingerprint=preview.impact.fingerprint,
         )
         assert "living" not in runtime.active_composition.registry.rooms.by_id
-        assert not decode_layer2_inventory(
-            read_layer2_definition_archive(runtime.active_composition.records[0])
-        ).holds
+        assert not inventory_view(read_layer2_record(runtime.active_composition.records[0])).holds
     finally:
         await runtime.aclose()
 
@@ -1128,7 +1097,7 @@ async def test_exclusion_requires_held_room_remove_in_same_change_set(tmp_path):
             operation_id="area-leaves",
         )
         active = runtime.active_composition
-        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        hold = inventory_view(read_layer2_record(active.records[0])).holds[0]
         base = active.producers.manifest.composed_generation_id
         exclusion = {
             "owner_layer": "layer2",
@@ -1171,11 +1140,8 @@ async def test_held_room_replace_and_nonremove_hold_edits_reject(tmp_path):
             operation_id="remove-area",
         )
         active = runtime.active_composition
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        hold = decode_layer2_inventory(read_layer2_definition_archive(active.records[0])).holds[0]
+        hold = inventory_view(read_layer2_record(active.records[0])).holds[0]
         room = active.registry.rooms.by_id["living"]
         base = active.producers.manifest.composed_generation_id
         room_edit = {
@@ -1303,13 +1269,8 @@ async def test_stored_hold_survives_when_opening_cause_disappears(tmp_path):
             base_composed_generation_id=removed.composed_generation_id,
             operation_id="still-held",
         )
-        from custom_components.heima.v3.storage.decode_layer2_inventory import (
-            decode_layer2_inventory,
-        )
 
-        holds = decode_layer2_inventory(
-            read_layer2_definition_archive(runtime.active_composition.records[0])
-        ).holds
+        holds = inventory_view(read_layer2_record(runtime.active_composition.records[0])).holds
         assert tuple(hold.object_id for hold in holds) == ("living",)
     finally:
         await runtime.aclose()
@@ -1739,7 +1700,7 @@ async def test_restart_restages_room_snapshot_and_answers_byte_identically(tmp_p
         await runtime.aclose()
     restarted = await start_ha_runtime(path)
     try:
-        archive = read_layer2_definition_archive(restarted.stored_composition.layers[0])
+        archive = read_layer2_record(restarted.stored_composition.layers[0])
         staged = restage_supported_layer2_archive(
             archive,
             _ha_snapshot(),

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from hashlib import sha256
 
 import pytest
 from hypothesis import given
@@ -16,6 +17,9 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
     FormulaStrategy,
     FusionRule,
+)
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
 )
 from custom_components.heima.v3.runtime.numeric_formula_binding import (
     register_core_numeric_formulas,
@@ -37,9 +41,6 @@ from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
     restage_supported_layer2_archive,
@@ -186,9 +187,7 @@ def test_property_numeric_formula_contract_follows_source_unit(unit):
 def test_numeric_formula_archive_restages_same_dag_and_contracts():
     original = _candidate()
     record = stage_layer2_registry_record(original)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     formulas = CoreFormulaRegistry()
     register_core_numeric_formulas(formulas)
     formulas.freeze()
@@ -209,13 +208,12 @@ def test_numeric_formula_archive_restages_same_dag_and_contracts():
     assert resumed.definition_fingerprint == original.definition_fingerprint
     assert resumed.fusions.evaluation_order == ("delta", "hot")
     assert resumed.fusions.value_contracts == original.fusions.value_contracts
+    assert resumed.fusions.semantic_fingerprints == original.fusions.semantic_fingerprints
 
 
 def test_numeric_formula_archive_requires_registered_formula_and_valid_configuration():
     record = stage_layer2_registry_record(_candidate())
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     snapshot = RegistryHASnapshot(
         {},
         (),
@@ -233,14 +231,19 @@ def test_numeric_formula_archive_requires_registered_formula_and_valid_configura
             unit_registry=units,
         )
 
-    raw = json.loads(archive.definitions_bytes)
-    formula_fields = raw["$fields"]["fusions"][0]["$fields"]["strategy"]["$fields"]
-    formula_fields["configuration"] = {"$map": [["source_unit", "°C"], ["source_unit", "%"]]}
-    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
+    raw = json.loads(archive.definition_bytes)
+    formula = next(item for item in raw["objects"] if item["object_id"] == "delta")
+    formula["definition"]["strategy"]["configuration"] = {"source_unit": []}
+    encoded = canonical_json_bytes(raw)
+    altered = read_layer2_record(
+        StoredLayerDefinition(
+            replace(archive.ref, definition_fingerprint=sha256(encoded).hexdigest()), encoded
+        )
+    )
     formulas = CoreFormulaRegistry()
     register_core_numeric_formulas(formulas)
     formulas.freeze()
-    with pytest.raises(ValueError, match="duplicate keys"):
+    with pytest.raises(ValueError, match="source_unit|configuration"):
         restage_supported_layer2_archive(
             altered,
             snapshot,

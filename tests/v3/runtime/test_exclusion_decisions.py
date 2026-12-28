@@ -11,15 +11,15 @@ from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
     HaInventorySnapshot,
     ReconciliationHold,
 )
+from custom_components.heima.v3.runtime.layer2_record import (
+    layer2_definitions,
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
-from custom_components.heima.v3.storage.decode_layer2_inventory import decode_layer2_inventory
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from tests.v3.support.successor_builders import exclusion_edit, successor_base, successor_edit
 
 
@@ -31,15 +31,20 @@ def _decode(base, edits, inventory=None):
     if inventory is None:
         return decode_successor_change_set(request, base)
     with patch(
-        "custom_components.heima.v3.runtime.successor_change_set.decode_layer2_inventory",
+        "custom_components.heima.v3.runtime.successor_change_set.layer2_definitions",
         return_value=inventory,
     ):
         return decode_successor_change_set(request, base)
 
 
 def _inventory(base, **changes):
-    stored = decode_layer2_inventory(read_layer2_definition_archive(base.records[0]))
-    return replace(stored, **changes)
+    stored = layer2_definitions(read_layer2_record(base.records[0]))
+    names = {
+        "snapshot": "inventory_snapshot",
+        "holds": "reconciliation_holds",
+        "exclusions": "derivation_exclusions",
+    }
+    return replace(stored, **{names.get(key, key): value for key, value in changes.items()})
 
 
 def _assert_error(base, edits, inventory, object_id, field_path, code):

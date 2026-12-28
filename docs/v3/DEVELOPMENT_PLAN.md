@@ -69,6 +69,8 @@ verifier) and the slice gate.
 - ARCH-1b: L2 record in B with every consumer (restart D-ARCH-9, bootstrap drop, `objects/*`,
   inventory reconciliation, D-ARCH-12, diagnostics, frontend, Fusion fingerprint); codec A and its
   decoders removed. Scenarios S2, S8, S11, S12.
+- ARCH-1b-FIX: review findings of ARCH-1b (reader cost on hot paths, droppable-kind source,
+  import and test nits); analysed and approved before the Codex prompt.
 - ARCH-2: L5 (D-ARCH-8, D-ARCH-10 for L5). Scenarios S1 (L5), S3, S9, S14.
 - ARCH-3: L4 (D-ARCH-5). Scenarios S1 (L4), S5, S15.
 

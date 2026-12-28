@@ -81,9 +81,10 @@ def test_admin_overview_lists_each_active_hold_with_edit_identity(monkeypatch):
     )
     monkeypatch.setattr(
         panel_governance_projection,
-        "decode_layer2_inventory",
-        lambda _archive: SimpleNamespace(holds=holds),
+        "read_layer2_record",
+        lambda _archive: None,
     )
+    monkeypatch.setattr(panel_governance_projection, "layer2_objects", lambda _record, _kind: holds)
     overview, _ = project_panel_governance(
         snapshot,
         ha_user_id="admin",
@@ -112,10 +113,13 @@ def test_admin_overview_lists_each_active_hold_with_edit_identity(monkeypatch):
 def test_hold_name_falls_back_to_id(monkeypatch, names, expected):
     monkeypatch.setattr(
         panel_governance_projection,
-        "decode_layer2_inventory",
-        lambda _archive: SimpleNamespace(
-            holds=(ReconciliationHold("room", "living", None, "staging_error", ()),)
-        ),
+        "read_layer2_record",
+        lambda _archive: None,
+    )
+    monkeypatch.setattr(
+        panel_governance_projection,
+        "layer2_objects",
+        lambda _record, _kind: (ReconciliationHold("room", "living", None, "staging_error", ()),),
     )
     overview, _ = project_panel_governance(
         _snapshot(), ha_user_id="admin", is_admin=True, locale="en", hold_names=names

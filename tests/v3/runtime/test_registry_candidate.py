@@ -40,9 +40,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
 )
-from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
-    canonical_registry_definition,
-)
 from custom_components.heima.v3.runtime.registry_impact import (
     compare_layer2_candidates,
     plan_layer2_cutover,
@@ -426,15 +423,6 @@ def test_definition_fingerprint_records_display_edit_without_semantic_reset():
     first_area = _stage(_definitions(), _snapshot(area_names={"unused": "North"}))
     second_area = _stage(_definitions(), _snapshot(area_names={"unused": "South"}))
     assert first_area.definition_fingerprint == second_area.definition_fingerprint
-
-
-def test_definition_fingerprint_requires_both_validated_inputs():
-    definitions = _definitions()
-    candidate = _stage(definitions)
-    with pytest.raises(TypeError, match="validated definitions"):
-        canonical_registry_definition(object(), candidate)
-    with pytest.raises(TypeError, match="validated definitions"):
-        canonical_registry_definition(definitions, object())
 
 
 def test_definition_fingerprint_includes_resolved_core_person_membership():

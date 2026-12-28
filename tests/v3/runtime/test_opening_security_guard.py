@@ -27,6 +27,9 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
 )
 from custom_components.heima.v3.runtime.fact_consumer_impact import ProducerValueSignature
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.mapping_interpretation import (
     NO_DEFAULT,
     stage_mapping_interpretation,
@@ -47,9 +50,6 @@ from custom_components.heima.v3.runtime.routine_decision import (
     action_guard_facts,
     failed_action_guards,
     load_routine_plans,
-)
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
 )
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from tests.v3.support.active_cycle_writer import drain, run_cycle
@@ -761,7 +761,7 @@ def test_alarm_add_breaks_null_guard_and_bootstrap():
         for entry in preview.impact.entries
         if entry.layer == "layer5"
     }
-    archive = read_layer2_definition_archive(
+    archive = read_layer2_record(
         StoredLayerDefinition(base.records[0].ref, base.records[0].definition_bytes)
     )
     impacts = classify_bootstrap_impacts(
@@ -828,7 +828,7 @@ def test_alarm_producer_change_is_semantic_only():
         for entry in preview.impact.entries
         if entry.layer == "layer5"
     }
-    archive = read_layer2_definition_archive(
+    archive = read_layer2_record(
         StoredLayerDefinition(base.records[0].ref, base.records[0].definition_bytes)
     )
     unchanged = classify_bootstrap_impacts(

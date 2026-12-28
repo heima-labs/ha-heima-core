@@ -15,7 +15,13 @@ from custom_components.heima.v3.storage.storage_format import (
 
 @pytest.mark.parametrize(
     ("has_table", "version", "refused"),
-    ((False, 1, False), (False, 0, False), (True, 2, False), (True, 0, True), (True, 1, True)),
+    (
+        (False, 1, False),
+        (False, 0, False),
+        (True, V3_STORAGE_FORMAT, False),
+        (True, 0, True),
+        (True, 1, True),
+    ),
 )
 def test_arch_s7_format_gate_mcdc(has_table, version, refused):
     with sqlite3.connect(":memory:") as connection:
@@ -31,7 +37,12 @@ def test_arch_s7_format_gate_mcdc(has_table, version, refused):
 
 @pytest.mark.parametrize(
     ("has_table", "version", "expected"),
-    ((False, 0, 2), (False, 1, 2), (True, 2, 2), (True, 1, 1)),
+    (
+        (False, 0, V3_STORAGE_FORMAT),
+        (False, 1, V3_STORAGE_FORMAT),
+        (True, V3_STORAGE_FORMAT, V3_STORAGE_FORMAT),
+        (True, 1, 1),
+    ),
 )
 def test_arch_s7_schema_format_decision_mcdc(has_table, version, expected):
     with sqlite3.connect(":memory:") as connection:

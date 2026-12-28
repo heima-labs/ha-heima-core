@@ -58,7 +58,6 @@ from .recovery_generation_handoff import (
     RecoveryGenerationHandoff,
     compose_recovery_generation_handoff,
 )
-from .registry_definition_fingerprint import canonical_registry_definition
 from .room_staging import Room, StagedRoomInventory, stage_rooms
 from .sensor_staging import SensorCandidate, SensorDefinition, stage_sensor_candidates
 from .staging_error import StagingFailure
@@ -345,15 +344,23 @@ def stage_registry_candidate(
     retained_stability = {
         key: value for key, value in definitions.generated_stability.items() if key in generated_ids
     }
-    encoded, fingerprint = canonical_registry_definition(
-        replace(
-            definitions,
-            rooms=rooms.rooms,
-            generated_stability=retained_stability,
-            person_sources=selected_sources,
-        ),
-        candidate,
+    from hashlib import sha256
+
+    from ..contracts.canonical_json import canonical_json_bytes
+    from .layer2_record import build_layer2_definition
+
+    encoded = canonical_json_bytes(
+        build_layer2_definition(
+            replace(
+                definitions,
+                rooms=rooms.rooms,
+                generated_stability=retained_stability,
+                person_sources=selected_sources,
+            ),
+            candidate,
+        )
     )
+    fingerprint = sha256(encoded).hexdigest()
     object.__setattr__(candidate, "definition_bytes", encoded)
     object.__setattr__(candidate, "definition_fingerprint", fingerprint)
     return candidate

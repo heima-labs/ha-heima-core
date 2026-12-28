@@ -130,23 +130,33 @@ HEAD changes.
 - ARCH-1a-FIX: successor Sensor add and six Sensor permutations prove S10
   canonical order and stable stored bytes; both fail if the canonical sort is
   patched to identity. Full gate: 6,959 passed, two skipped.
+- ARCH-1b: Layer-2 B record and one reader replace codec A and its decoders.
+  Format 3; restart, bootstrap drop, successor, reconciliation, admin reads,
+  diagnostics, Fusion fingerprint and frontend use B. Full gate: 6,921 passed.
 
-## Current slice — ARCH-1a-FIX, complete (2026-12-27)
+## Current slice — ARCH-1b-FIX, analysis open (2026-12-28)
 
-Base `163148c0`; planning HEAD `560fa250` unchanged. Changed
-`tests/v3/support/successor_builders.py` (optional HA states),
-`tests/v3/storage/test_restage_supported_layer2_archive.py` (two S10 tests),
-and this handoff. Focused: two passed. Scratch identity patch: both failed for
-the intended staged-order and byte-order reasons. Full gate: Ruff format/check,
-mypy, economy, diff and 6,959 tests passed, two skipped; compound decisions pass.
-C-08 does not apply: no production function changed. No open spec question or
-unresolved decision. Next: start ARCH-1b in a new session from its approved
-prompt; remove `heima_v3.sqlite3` before deployment.
-Preserve unrelated untracked audit, avatar, prompts and E2E repro paths.
+ARCH-1b is committed on base `3fa968ac` (gate rerun by Claude: 6,921 passed, two
+skipped; all blocking checks passed). D-ARCH-14/15 recorded. ARCH-1b-FIX takes the
+review findings; the developer analyses and approves them before any Codex prompt.
+Findings to analyse:
+1. `runtime/layer2_record.py` `read_layer2_record` decodes every object to check
+   its id, so reconciliation, panel governance, `objects/*` and startup hold reads
+   decode the whole record per call (about 0.09 ms per object).
+2. The 7 droppable kinds are in `bootstrap_composition.py` and `_DROPPABLE` in
+   `layer2_record.py`; the non-droppable raise in the drop is reachable only from tests.
+3. `registry_candidate.py` imports `sha256` and `canonical_json_bytes` locally;
+   only the `layer2_record` import needs to be local.
+4. The CA4-200/S6 log assertion checks only a prefix; the reason is now `conflict`.
+5. `object_websocket.py` decodes exclusions and holds twice.
+Remove lab and production `heima_v3.sqlite3` before deploying ARCH-1b (D-ARCH-7).
 
-Spec digest: ARCH_SPEC.md 75-80 D-ARCH-4 requires every L2 staging tuple in
-id order; ARCH_SPEC.md 218 S10 requires non-canonical input stored and rebuilt
-in canonical order.
+Spec digest: ARCH_SPEC.md 50-65 B frame, L2 kinds/ids, inputs and assigned;
+84-87 L2 generation id and byte fingerprint; 96-104 codec-A removal and B
+Fusion fingerprint; 117-151 one reader, restart units and bootstrap drop;
+156-162 consumers and reconciliation id; 166-187 format raise and slice gate.
+Remaining byte readers are Layer-4 `archive_digest` and Layer-5
+`records[3]` / `layer5.definition_bytes` for ARCH-3 and ARCH-2 respectively.
 
 ## Previous slice — RC-5-FIX (CA4-254), complete (2026-12-24)
 

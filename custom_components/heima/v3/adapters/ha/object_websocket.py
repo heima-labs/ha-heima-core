@@ -19,7 +19,9 @@ from ...runtime.configuration_suggestions import (
 from ...runtime.form_schema import SchemaReferences, form_schema, plain
 from ...runtime.fusion_staging import FactRef, FormulaStrategy
 from ...runtime.goal_device_needs import derive_goal_device_needs
+from ...runtime.ha_inventory_snapshot import DerivationExclusion, ReconciliationHold
 from ...runtime.layer2_definition_json import encode_layer2_definition
+from ...runtime.layer2_record import layer2_objects, read_layer2_record
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.layer6_recipient_staging import decode_recipient, read_layer6_frame
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
@@ -29,8 +31,6 @@ from ...runtime.registry_producer_signatures import registry_producer_signatures
 from ...runtime.room_staging import room_derivation_key
 from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
 from ...runtime.successor_change_set import decode_successor_change_set
-from ...storage.decode_layer2_inventory import decode_layer2_inventory
-from ...storage.layer2_definition_archive import read_layer2_definition_archive
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .change_set_snapshot import _HassWithServices, snapshot_notify_services
 from .startup import HAStartupRuntime
@@ -108,22 +108,6 @@ def _suggestion_key(value: object) -> SuggestionKey | None:
 
 
 def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
-    if kind in ("derivation_exclusion", "reconciliation_hold"):
-        inventory = decode_layer2_inventory(
-            read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
-        )
-        if kind == "derivation_exclusion":
-            return [
-                {
-                    "object_kind": kind,
-                    "object_id": f"{item.key.source}:{item.key.source_id}",
-                    "definition": asdict(item),
-                    "fingerprint": object_definition_fingerprint(kind, item),
-                    "editable_fields": [],
-                }
-                for item in inventory.exclusions
-            ]
-        return [reconciliation_hold_entry(item) for item in inventory.holds]
     if kind == "recipient":
         return [
             {
@@ -160,6 +144,44 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             }
             for item in archive.get(key, ())
         ]
+    if kind not in {
+        "room",
+        "zone",
+        "opening",
+        "sensor",
+        "fusion_rule",
+        "person",
+        "actuator",
+        "actuator_defaults",
+        "derivation_exclusion",
+        "reconciliation_hold",
+    }:
+        return []
+    layer2 = read_layer2_record(cast(StoredLayerDefinition, active.records[0]))
+    stored = {
+        item.object_id: item.definition for item in layer2.frame.objects if item.object_kind == kind
+    }
+    stored_values = dict(zip(stored, layer2_objects(layer2, kind)))
+    if kind in ("derivation_exclusion", "reconciliation_hold"):
+        values = layer2_objects(layer2, kind)
+        if kind == "derivation_exclusion":
+            return [
+                {
+                    "object_kind": kind,
+                    "object_id": f"{item.key.source}:{item.key.source_id}",
+                    "definition": stored[f"{item.key.source}:{item.key.source_id}"],
+                    "fingerprint": object_definition_fingerprint(kind, item),
+                    "editable_fields": [],
+                }
+                for item in cast(tuple[DerivationExclusion, ...], values)
+            ]
+        return [
+            {
+                **reconciliation_hold_entry(item),
+                "definition": stored[f"{item.object_kind}:{item.object_id}"],
+            }
+            for item in cast(tuple[ReconciliationHold, ...], values)
+        ]
     registry = active.registry
     definitions: Mapping[str, object]
     if kind == "room":
@@ -182,12 +204,10 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             {
                 "object_kind": kind,
                 "object_id": kind,
-                "definition": encode_layer2_definition(
-                    kind, ActuatorDefaults() if defaults is None else defaults
-                ),
+                "definition": stored.get(kind, encode_layer2_definition(kind, ActuatorDefaults())),
                 "fingerprint": None
                 if defaults is None
-                else object_definition_fingerprint(kind, defaults),
+                else object_definition_fingerprint(kind, stored_values[kind]),
                 "authored": defaults is not None,
                 "editable_fields": None,
             }
@@ -208,8 +228,10 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         {
             "object_kind": kind,
             "object_id": object_id,
-            "definition": encode_layer2_definition(kind, definition),
-            "fingerprint": object_definition_fingerprint(kind, definition),
+            "definition": stored.get(object_id, encode_layer2_definition(kind, definition)),
+            "fingerprint": object_definition_fingerprint(
+                kind, stored_values.get(object_id, definition)
+            ),
             "editable_fields": (
                 ["/display_name", "/enclosure", "/floor"]
                 if kind == "room"

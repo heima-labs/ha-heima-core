@@ -1,5 +1,6 @@
 """Layer-8 JSON image of the administrator-authored Layer-2 dataclasses."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -36,7 +37,9 @@ from .mapping_interpretation import (
 )
 from .numeric_interpretation import (
     BucketInterpretation,
+    CoreUnitConversionRegistry,
     NumericInterpretation,
+    StagedQuantitativeUnitContract,
     UnitConversionRef,
     stage_quantitative_unit_contract,
 )
@@ -256,7 +259,30 @@ def encode_layer2_definition(kind: str, value: object) -> dict[str, object]:
     return cast(dict[str, object], encode_definition(source))
 
 
-def decode_layer2_definition(kind: str, value: object) -> object:
+def _staged_source_unit(
+    sensor: _Sensor,
+    contract: StagedQuantitativeUnitContract | None,
+    staged_source_units: Mapping[str, str] | None,
+) -> str | None:
+    if staged_source_units is None:
+        return sensor.unit
+    binding = sensor.binding
+    if (
+        isinstance(binding, StateReadBinding)
+        and contract is not None
+        and contract.source_unit_authority == "ha_state_metadata"
+    ):
+        return staged_source_units.get(binding.entity_id)
+    return None
+
+
+def decode_layer2_definition(
+    kind: str,
+    value: object,
+    *,
+    staged_source_units: Mapping[str, str] | None = None,
+    unit_registry: CoreUnitConversionRegistry | None = None,
+) -> object:
     """Validate every declared field and stage the internal Sensor representation."""
     if kind not in _KINDS:
         raise _fail("unsupported", "/object_kind")
@@ -291,7 +317,9 @@ def decode_layer2_definition(kind: str, value: object) -> object:
                 canonical_unit=contract.canonical_unit,
                 source_unit_authority=contract.source_unit_authority,
                 conversion_ref=contract.conversion_ref,
-                registry=build_initial_core_unit_registry(),
+                registry=unit_registry
+                if unit_registry is not None
+                else build_initial_core_unit_registry(),
             )
         except (TypeError, ValueError) as error:
             raise StagingFailure("invalid_value", "/unit_contract", str(error)) from error
@@ -304,7 +332,7 @@ def decode_layer2_definition(kind: str, value: object) -> object:
             ),
             unit_contract=staged,
             expected_unit=sensor.unit,
-            staged_source_unit=sensor.unit,
+            staged_source_unit=_staged_source_unit(sensor, staged, staged_source_units),
         )
         return SensorDefinition(
             source,

@@ -351,8 +351,9 @@ test('Layer-2 saved definitions round trip exact direct dataclass JSON', () => {
     recovery_observation: 'observed',
     correlation_group: 'pir', display_name: null};
   assert.deepEqual(savedPayload('sensor', definition), definition);
-  const wrapped = {$type: 'staged', $fields: {room_ids: {$set: ['a', 'b']}}};
-  assert.deepEqual(savedPayload('room', wrapped), {room_ids: ['a', 'b']});
+  const room = {room_ids: ['a', 'b']};
+  assert.deepEqual(savedPayload('room', room), room);
+  assert.notStrictEqual(savedPayload('room', room), room);
   assert.deepEqual(newPayload('actuator').hold_duration, {seconds: 1800});
   assert.deepEqual(newPayload('fusion_rule').strategy, {kind: 'formula_strategy', formula_id: PHYSICAL_EVIDENCE,
     configuration: {bindings: [{input_index: 0, role: 'primary', true_weight: 1, false_weight: 1,
@@ -374,11 +375,11 @@ test('saved Layer-5 objects use only editable configuration', () => {
 });
 
 test('unwrapped saved definition retains fields omitted by the edit form', () => {
-  const definition = {$fields: {
-    binding: {$fields: {source: 'weather', entity_id: 'sensor.weather'}},
-    inputs: [{$fields: {previous_cycle: false, value: null}}],
+  const definition = {
+    binding: {source: 'weather', entity_id: 'sensor.weather'},
+    inputs: [{previous_cycle: false, value: null}],
     empty: [], optional: null,
-  }};
+  };
   assert.deepEqual(unwrap(definition), {
     binding: {source: 'weather', entity_id: 'sensor.weather'},
     inputs: [{previous_cycle: false, value: null}], empty: [], optional: null,

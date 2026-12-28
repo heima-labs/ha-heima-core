@@ -27,6 +27,13 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
     FusionRule,
 )
+from custom_components.heima.v3.runtime.ha_inventory_snapshot import (
+    DerivationExclusion,
+    DerivationKey,
+    ReconciliationHold,
+)
+from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
+from custom_components.heima.v3.runtime.layer2_record import layer2_objects, read_layer2_record
 from custom_components.heima.v3.runtime.layer6_recipient_staging import stage_layer6_recipients
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
@@ -52,6 +59,7 @@ from tests.v3.support.first_start_builders import (
     stage_first_start_preview,
     stage_routine,
 )
+from tests.v3.support.layer2_record_views import layer2_record_with_objects
 from tests.v3.support.successor_builders import successor_edit
 
 
@@ -59,9 +67,14 @@ from tests.v3.support.successor_builders import successor_edit
 def test_zone_list_exposes_display_name_for_reference_choices():
     zone = Zone("upstairs", "Upstairs", frozenset({"bedroom"}))
     active = SimpleNamespace(
+        records=(
+            layer2_record_with_objects(
+                (("zone", "upstairs", encode_layer2_definition("zone", zone)),)
+            ),
+        ),
         registry=SimpleNamespace(
             zones=SimpleNamespace(by_id={"upstairs": zone}), generated_ids=frozenset()
-        )
+        ),
     )
     objects = object_websocket._objects(active, "zone")
     assert objects[0]["definition"]["display_name"] == "Upstairs"
@@ -70,16 +83,117 @@ def test_zone_list_exposes_display_name_for_reference_choices():
 @pytest.mark.spec("CA4-239/S1")
 @pytest.mark.spec("CA4-239/S2")
 def test_actuator_defaults_list_shows_effective_value_and_authored_state():
-    active = SimpleNamespace(registry=SimpleNamespace(actuator_defaults=None))
+    active = SimpleNamespace(
+        records=(layer2_record_with_objects(()),),
+        registry=SimpleNamespace(actuator_defaults=None),
+    )
     item = object_websocket._objects(active, "actuator_defaults")[0]
     assert item["definition"] == {"hold_duration": {"seconds": 1800}}
     assert item["authored"] is False and item["fingerprint"] is None
     defaults = ActuatorDefaults(Window(600))
     active.registry.actuator_defaults = defaults
+    active.records = (
+        layer2_record_with_objects(
+            (
+                (
+                    "actuator_defaults",
+                    "actuator_defaults",
+                    encode_layer2_definition("actuator_defaults", defaults),
+                ),
+            )
+        ),
+    )
     item = object_websocket._objects(active, "actuator_defaults")[0]
     assert item["definition"] == {"hold_duration": {"seconds": 600}}
     assert item["authored"] is True
     assert item["fingerprint"] == object_definition_fingerprint("actuator_defaults", defaults)
+
+
+def test_arch_s2_served_layer2_definitions_are_record_objects():
+    active = stage_routine(routine_change_set())
+    record = read_layer2_record(active.records[0])
+    for kind in ("room", "opening", "sensor", "actuator"):
+        stored = {
+            item.object_id: item.definition
+            for item in record.frame.objects
+            if item.object_kind == kind
+        }
+        values = layer2_objects(record, kind)
+        for item, value in zip(object_websocket._objects(active, kind), values):
+            assert item["definition"] == stored[item["object_id"]]
+            assert item["fingerprint"] == object_definition_fingerprint(kind, value)
+
+    zone = Zone("upper", "Upper", frozenset({"living"}))
+    person = Person("p1", "resident", None)
+    fusion = FusionRule(
+        "direct",
+        (FactRef("lab.motion", Location("casa")),),
+        DirectStrategy(),
+        "lab.copy",
+        Location("casa"),
+    )
+    defaults = ActuatorDefaults(Window(600))
+    exclusion = DerivationExclusion(DerivationKey("ha_area", "living"))
+    hold = ReconciliationHold("room", "living", None, "staging_error", ())
+    extra = (
+        ("zone", "upper", zone),
+        ("person", "p1", person),
+        ("fusion_rule", "direct", fusion),
+        ("actuator_defaults", "actuator_defaults", defaults),
+        ("derivation_exclusion", "ha_area:living", exclusion),
+        ("reconciliation_hold", "room:living", hold),
+    )
+    staged = layer2_record_with_objects(
+        tuple(
+            (kind, object_id, encode_layer2_definition(kind, value))
+            for kind, object_id, value in extra
+        )
+    )
+    synthetic = SimpleNamespace(
+        records=(staged, None, None, SimpleNamespace(definition_bytes=b'{"definitions":[]}')),
+        registry=SimpleNamespace(
+            zones=SimpleNamespace(by_id={"upper": zone}),
+            persons=SimpleNamespace(by_person_id={"p1": person}),
+            fusions=SimpleNamespace(by_id={"direct": fusion}),
+            actuator_defaults=defaults,
+            generated_ids=frozenset(),
+        ),
+    )
+    frame = read_layer2_record(staged).frame
+    for kind, object_id, value in extra:
+        item = object_websocket._objects(synthetic, kind)[0]
+        stored = next(
+            row.definition
+            for row in frame.objects
+            if (row.object_kind, row.object_id) == (kind, object_id)
+        )
+        assert item["definition"] == stored
+        assert item["fingerprint"] == object_definition_fingerprint(kind, value)
+
+
+def test_arch_s2_unchanged_room_replace_revalidates_same_fingerprint():
+    from tests.v3.support.successor_builders import successor_base
+
+    active, _ = successor_base()
+    item = object_websocket._objects(active, "room")[0]
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "room",
+        "object_id": item["object_id"],
+        "operation": "replace",
+        "expected_fingerprint": item["fingerprint"],
+        "payload": item["definition"],
+    }
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [edit],
+        },
+        active,
+    )
+    assert (
+        object_definition_fingerprint("room", decoded.definitions.rooms[0]) == item["fingerprint"]
+    )
 
 
 @pytest.mark.spec("CA4-193/S11")
@@ -1334,7 +1448,18 @@ def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     )
     person = Person("ha-person", "resident", "ha-user")
     active = SimpleNamespace(
-        records=(),
+        records=(
+            layer2_record_with_objects(
+                (
+                    (
+                        "fusion_rule",
+                        "physical_living",
+                        encode_layer2_definition("fusion_rule", fusion),
+                    ),
+                    ("person", "ha-person", encode_layer2_definition("person", person)),
+                )
+            ),
+        ),
         registry=SimpleNamespace(
             generated_ids=frozenset(),
             fusions=SimpleNamespace(by_id={"physical_living": fusion}),

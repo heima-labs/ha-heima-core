@@ -104,7 +104,7 @@ def test_rejects_missing_lower_claim_before_semantic_restage():
 
 def test_rejects_corrupt_lower_record_before_semantic_restage():
     lower, semantic = _records()
-    corrupt = replace(lower, definition_bytes=b"{}")
+    corrupt = replace(lower, definition_bytes=lower.definition_bytes + b" ")
     with pytest.raises(ValueError, match="fingerprint"):
         restage_layer2_layer4_pair(
             corrupt,

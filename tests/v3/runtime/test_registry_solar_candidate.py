@@ -8,8 +8,8 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
 )
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
@@ -95,9 +95,7 @@ def test_declared_sensor_cannot_take_reserved_sun_identity():
 def test_solar_archive_restages_exact_execution_and_rejects_changed_observer():
     original = _stage()
     record = stage_layer2_registry_record(original)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     restored = restage_supported_layer2_archive(
         archive,
         _snapshot(),
@@ -106,6 +104,7 @@ def test_solar_archive_restages_exact_execution_and_rejects_changed_observer():
         formulas=build_core_formula_registry(),
     )
     assert restored.definition_bytes == original.definition_bytes
+    assert restored.fusions.semantic_fingerprints == original.fusions.semantic_fingerprints
     with pytest.raises(ValueError, match="differs from stored archive"):
         restage_supported_layer2_archive(
             archive,

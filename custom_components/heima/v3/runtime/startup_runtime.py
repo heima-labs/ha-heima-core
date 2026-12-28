@@ -16,8 +16,6 @@ from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import EvidenceInstant, format_instant
 from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..storage.composed_generation_writer import ComposedGenerationWriter
-from ..storage.decode_layer2_inventory import decode_layer2_inventory
-from ..storage.layer2_definition_archive import read_layer2_definition_archive
 from ..storage.queued_fact_codec import FactValueDecoder, LatestStateHeader
 from ..storage.read_composed_generation import (
     StoredLayerDefinition,
@@ -67,6 +65,7 @@ from .declared_context_staging import GuestStayDefaults
 from .ha_inventory_snapshot import HaInventorySnapshot, ReconciliationHold
 from .intake_evidence import CompleteIntakeEvidence
 from .layer2_definition_json import encode_layer2_definition
+from .layer2_record import layer2_objects, read_layer2_record
 from .layer5_invalidations import layer5_invalidations
 from .previous_cycle import PreviousCycleOwner
 from .queue_loss import GlobalQueueLoss
@@ -491,9 +490,7 @@ class StartupRuntimeCore:
                         inventory_snapshot=inventory,
                     )
                 else:
-                    archive = read_layer2_definition_archive(
-                        cast(StoredLayerDefinition, active.records[0])
-                    )
+                    archive = read_layer2_record(cast(StoredLayerDefinition, active.records[0]))
                     definitions = replace(
                         decode_supported_layer2_definitions(
                             archive,
@@ -599,11 +596,13 @@ class StartupRuntimeCore:
                 active_holds = (
                     ()
                     if active is None
-                    else decode_layer2_inventory(
-                        read_layer2_definition_archive(
-                            cast(StoredLayerDefinition, active.records[0])
-                        )
-                    ).holds
+                    else cast(
+                        tuple[ReconciliationHold, ...],
+                        layer2_objects(
+                            read_layer2_record(cast(StoredLayerDefinition, active.records[0])),
+                            "reconciliation_hold",
+                        ),
+                    )
                 )
                 if registry.rooms.by_id == active_rooms:
                     if tuple(holds[key] for key in sorted(holds)) == active_holds:

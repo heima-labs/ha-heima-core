@@ -5,15 +5,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
+from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.generations import ComposedGenerationManifest, LayerGenerationRef
 from ..contracts.instants import format_instant
-from ..storage.decode_layer2_context import decode_layer2_context_definitions
-from ..storage.drop_layer2_archive_object import drop_layer2_archive_object
 from ..storage.empty_layer_generation import restage_empty_layer3_generation
-from ..storage.layer2_definition_archive import Layer2DefinitionArchive
-from ..storage.migrate_legacy_room_archive import migrate_legacy_room_archive
 from ..storage.read_composed_generation import UnvalidatedComposition
 from ..storage.restage_supported_layer2_archive import stage_supported_layer2_archive
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
@@ -26,8 +23,10 @@ from .change_set_preview import (
 )
 from .composed_impact import ComposedImpactEntry
 from .core_formula_bootstrap import build_core_formula_registry
+from .layer2_record import Layer2Record, drop_layer2_record_object, layer2_objects
 from .layer6_recipient_staging import recipient_definitions
 from .numeric_interpretation import CoreUnitConversionRegistry
+from .person_staging import Person
 from .registry_candidate import RegistryCandidate, RegistryHASnapshot
 from .semantic_static_candidate import stage_semantic_static_candidate
 from .staging_error import StagingFailure
@@ -39,7 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 async def restage_bootstrap_composition(
     runtime: StartupRuntimeCore,
     stored: UnvalidatedComposition,
-    archive: Layer2DefinitionArchive,
+    archive: Layer2Record,
     snapshot: RegistryHASnapshot,
     unit_registry: CoreUnitConversionRegistry,
     labels: Mapping[str, Mapping[str, str]],
@@ -48,7 +47,7 @@ async def restage_bootstrap_composition(
     """Stage the stored image and publish a verified or system-upgraded image."""
     rejected: list[tuple[str, str, str]] = []
     live_person_ids = frozenset(source.ha_person_id for source in snapshot.person_sources)
-    for person in decode_layer2_context_definitions(archive).persons:
+    for person in cast(tuple[Person, ...], layer2_objects(archive, "person")):
         person_id = person.ha_person_id
         if person_id not in live_person_ids:
             _LOGGER.warning("Heima V3 Person diagnostics: ha_person_absent %s", person_id)
@@ -59,10 +58,7 @@ async def restage_bootstrap_composition(
             _LOGGER.warning("Heima V3 Person diagnostics: ha_user_link_changed %s", person_id)
         if person.ha_user_id is not None and person.ha_user_id not in snapshot.user_ids:
             _LOGGER.warning("Heima V3 Person diagnostics: ha_user_absent %s", person_id)
-    working_archive, missing_area_objects = migrate_legacy_room_archive(archive)
-    rejected.extend(
-        (kind, object_id, "unknown_reference") for kind, object_id in missing_area_objects
-    )
+    working_archive = archive
     while True:
         try:
             registry = stage_layer2(
@@ -80,7 +76,17 @@ async def restage_bootstrap_composition(
                 or failure.object_id is None
             ):
                 raise
-            working_archive = drop_layer2_archive_object(
+            if failure.object_kind not in {
+                "room",
+                "zone",
+                "opening",
+                "person",
+                "sensor",
+                "fusion_rule",
+                "actuator",
+            }:
+                raise
+            working_archive = drop_layer2_record_object(
                 working_archive, failure.object_kind, failure.object_id
             )
             rejected.append((failure.object_kind, failure.object_id, failure.code))

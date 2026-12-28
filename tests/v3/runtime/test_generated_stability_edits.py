@@ -1,5 +1,6 @@
 """Successor edits retain only Stability on core-derived Fusion rules."""
 
+import json
 from copy import deepcopy
 
 import pytest
@@ -11,15 +12,15 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
     build_initial_core_unit_registry,
 )
 from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
+from custom_components.heima.v3.runtime.layer2_record import (
+    read_layer2_record,
+)
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
-from custom_components.heima.v3.storage.layer2_definition_archive import (
-    read_layer2_definition_archive,
-)
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
     restage_supported_layer2_archive,
@@ -156,7 +157,7 @@ def test_last_room_sensor_removal_drops_override():
     }
     absent = _preview(_decode(edited, remove))
     assert "room_occupancy.living" not in absent.registry.generated_ids
-    assert "generated_stability" not in absent.registry.definition_bytes.decode()
+    assert json.loads(absent.registry.definition_bytes)["inputs"]["generated_stability"] == {}
     payload = encode_layer2_definition("sensor", active.registry.sensors.by_id["motion"])
     add = {**remove, "operation": "add", "expected_fingerprint": None, "payload": payload}
     restored = _preview(_decode(absent, add))
@@ -201,9 +202,7 @@ def test_generated_edit_restages_from_archive_byte_identically():
     active, _ = successor_base()
     candidate = stage_decoded_change_set(_decode(active, _edit(active)))
     record = stage_layer2_registry_record(candidate)
-    archive = read_layer2_definition_archive(
-        StoredLayerDefinition(record.ref, record.definition_bytes)
-    )
+    archive = read_layer2_record(StoredLayerDefinition(record.ref, record.definition_bytes))
     snapshot = RegistryHASnapshot(
         {}, (), frozenset(), frozenset(), {}, {"sensor.illuminance": "lx"}
     )

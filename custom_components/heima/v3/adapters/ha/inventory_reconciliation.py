@@ -12,12 +12,11 @@ from ...contracts.canonical_json import canonical_json_bytes
 from ...runtime.configuration_suggestions import is_group_entity
 from ...runtime.ha_inventory_snapshot import HaEntityRecord, HaInventorySnapshot
 from ...runtime.health_projection import HealthProjection
+from ...runtime.layer2_definition_json import encode_layer2_input
+from ...runtime.layer2_record import layer2_input, read_layer2_record
 from ...runtime.persistence_health import DurableWriteOutcome
-from ...runtime.registry_definition_fingerprint import project_registry_definition
 from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
 from ...runtime.startup_runtime import SystemCompositionWriteFailure
-from ...storage.decode_layer2_inventory import decode_layer2_inventory
-from ...storage.layer2_definition_archive import read_layer2_definition_archive
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry, HAStateView
 from .change_set_snapshot import _person_collections, snapshot_registry_ha_with_persons
@@ -129,7 +128,7 @@ def reconciliation_operation_id(base: str | None, snapshot: HaInventorySnapshot)
         canonical_json_bytes(
             {
                 "base_composed_generation_id": base,
-                "snapshot": project_registry_definition(snapshot),
+                "snapshot": encode_layer2_input("inventory_snapshot", snapshot),
             }
         )
     ).hexdigest()
@@ -160,9 +159,13 @@ class HAInventoryReconciler:
         stored = (
             HaInventorySnapshot()
             if active is None
-            else decode_layer2_inventory(
-                read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
-            ).snapshot
+            else cast(
+                HaInventorySnapshot,
+                layer2_input(
+                    read_layer2_record(cast(StoredLayerDefinition, active.records[0])),
+                    "inventory_snapshot",
+                ),
+            )
         )
         self.snapshot = snapshot_inventory(self._hass, stored)
         self._entity_index = {row.entity_id: row for row in self.snapshot.entities}
@@ -266,9 +269,13 @@ class HAInventoryReconciler:
             stored = (
                 HaInventorySnapshot()
                 if active is None
-                else decode_layer2_inventory(
-                    read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
-                ).snapshot
+                else cast(
+                    HaInventorySnapshot,
+                    layer2_input(
+                        read_layer2_record(cast(StoredLayerDefinition, active.records[0])),
+                        "inventory_snapshot",
+                    ),
+                )
             )
             if inventory == stored:
                 self._resolve_pending()

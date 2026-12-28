@@ -35,12 +35,26 @@ def build_layer_record(
     assigned: dict[str, object],
 ) -> StagedLayerRecord:
     """Sort object identities and derive the L3/L5/L6 content identity."""
+    definition = layer_record_definition(layer, objects, inputs, assigned)
+    fingerprint = sha256(canonical_json_bytes(definition)).hexdigest()
+    return stage_layer_record(
+        LayerGenerationRef(layer, f"{layer}-{fingerprint}", fingerprint), definition
+    )
+
+
+def layer_record_definition(
+    layer: ConfigurationLayer,
+    objects: Iterable[tuple[str, str, dict[str, object], dict[str, object]]],
+    inputs: dict[str, object],
+    assigned: dict[str, object],
+) -> dict[str, object]:
+    """Assemble the shared canonical frame without choosing a generation id."""
     ordered = sorted(objects, key=lambda item: (item[0], item[1]))
     if any(not kind or not object_id for kind, object_id, _, _ in ordered):
         raise ValueError("Layer record object identities must be non-empty")
     if len({(kind, object_id) for kind, object_id, _, _ in ordered}) != len(ordered):
         raise ValueError("Layer record object identities must be unique")
-    definition = {
+    definition: dict[str, object] = {
         "layer": layer,
         "objects": [
             {
@@ -54,10 +68,7 @@ def build_layer_record(
         "inputs": inputs,
         "assigned": assigned,
     }
-    fingerprint = sha256(canonical_json_bytes(definition)).hexdigest()
-    return stage_layer_record(
-        LayerGenerationRef(layer, f"{layer}-{fingerprint}", fingerprint), definition
-    )
+    return definition
 
 
 def read_layer_record(
